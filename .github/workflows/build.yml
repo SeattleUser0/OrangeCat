@@ -128,6 +128,12 @@ jobs:
           if [ "$modok" != 0 ]; then echo "::error title=module build failed::see the module $m notice"; modfail=1; fi
         done
         if [ "$modfail" != 0 ]; then exit 1; fi
+        # (exp/relocs, Part 2a, throwaway) the relocation experiment: the three shipping modules linked again at base 0 with their relocations kept
+        # (OC_RELOC_EXP=1), the list applied for each start and compared with the variants byte for byte (tools/module_relocs.py). The packages above are unchanged.
+        for m in shapes prophet wheel; do OC_RELOC_EXP=1 python3 tools/build.py --module $m > /dev/null 2>&1 || { echo "::error title=relocation experiment::$m build"; exit 1; }; done
+        relok=0; python3 tools/module_relocs.py shapes prophet wheel > build/relocs.txt 2>&1 || relok=1
+        echo "::notice title=relocation experiment::$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' build/relocs.txt)"
+        if [ "$relok" != 0 ]; then echo "::error title=relocation experiment::a variant was not reproduced"; exit 1; fi
         # (rev 18, Orange Cat 0.14.0) the engine candidates gate (tools/engine_gate.py, docs/orangecat/ENGINE_CANDIDATES.md): the CI rows of every module's table
         # (sizes, .data/.bss, state, voices, hot set and per-sample tables, placement, loop cost), the Rhodes port linked and measured though it fits no start
         # (no .ocm). build/gate/*.json for tests/engine_gate_test.py; the tables as a notice and in the packages artifact

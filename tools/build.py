@@ -638,6 +638,12 @@ SECTIONS {{
                 break
         if hit == -2:
             continue
+        if os.environ.get("OC_RELOC_EXP") == "1" and hit < 0:
+            # (exp/relocs, Part 2a) the same link at base 0 with this variant's pad, its relocations kept (-q): tools/module_relocs.py
+            # rebuilds the variant from it and a relocation list. Off by default: the normal build is unchanged.
+            ld0 = mdir / f"{name}.{start}.r0.ld"
+            ld0.write_text(ld.read_text().replace(f"ORIGIN = {base:#x}", "ORIGIN = 0x0"))
+            tc("pi32v2/bin/ld", "-q", "--gc-sections", "-e", "_modstart", "-T", ld0, obj, "-o", mdir / f"{name}.{start}.r0.elf")
         if hit >= 0:
             errors.append(f"{name}@{start}: no layout of {TAIL_PAD_TRIES} avoids the update loader's record test (sector {hit} tail); not written")
             continue
