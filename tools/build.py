@@ -872,6 +872,8 @@ def main():
         # the editor; the editor identity "ORANGE CAT v0.4.9-1234ab" fills its 24 bytes (6 digits of the commit)
         vf = SRC / "VERSION"
         VERSION = ("v" + vf.read_text().strip() + "-" + revision[:6]) if vf.exists() else "dev-" + revision
+        if os.environ.get("OC_PREVIEW") == "1":   # (branch ui-preview only) "v0.16-PREVIEW-1234ab": the editor identity "ORANGE CAT v0.16-PREVIEW" fills its 24 bytes
+            VERSION = "v" + ".".join(vf.read_text().strip().split(".")[:2]) + "-PREVIEW-" + revision[:6]
         name = f"melodee-nightly.fwsc"
     if a.module:                    # (Orange Cat 0.10.0) a module only needs the toolchain and build/gen
         errors, notes = build_module(a.module)
