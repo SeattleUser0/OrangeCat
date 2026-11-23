@@ -126,10 +126,20 @@ async function handshake(link, tries = 3) {
 // and nothing is written to a unit that appears later until Install is pressed again.
 export const FIRST_START_MS = 300000;
 export const LATE_BACK_MS = 10 * 60000;
+// (Round 32, r32-ret, found on the unit: q4b a1-standard) a press keeps the MIDIAccess it was granted, and Chrome did not add a port a device brought after that: the
+// resume (begun with the update loader's port "Orange Cat FM-1 Update") wrote the whole image, the kernel had 0.15.0's "Orange Cat FM-1" 7 s after the write, and the
+// page looked at the old access's ports for 15 minutes (the same in 3 of 3 resumes; the "132 s" of the 7.51 addendum was the driver's fresh browser, the unit was back in
+// 7 s). So a wait asks for the ports again on every look it finds nothing (reaccess: the page's navigator.requestMIDIAccess), and later steps use that access.
 export class Updater {
-  constructor(access, log) {
+  constructor(access, log, reaccess = null) {
     this.access = access;
     this.log = log || (() => {});
+    this.reaccess = reaccess;
+  }
+  // a fresh MIDIAccess (the ports present now) when the page gave a way to get one; the old one is kept if it fails
+  async refresh() {
+    if (!this.reaccess) return;
+    try { const a = await this.reaccess(); if (a && a.inputs && a.outputs) this.access = a; } catch (_) { /* the access as it was */ }
   }
   now() { return Date.now(); }          // (the tests run the waits on a clock of their own)
   pause(ms) { return sleep(ms); }
@@ -164,6 +174,7 @@ export class Updater {
       const dev = await this.find(filter);
       if (dev) return dev;
       await this.pause(1000);
+      await this.refresh();
     }
     return null;
   }

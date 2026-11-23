@@ -730,8 +730,9 @@ const refuseLoader = (id) => id === STOCK_LOADER ? sayK("loaderStock") : id === 
 // (Round 32, BUILD.md 7.54) startLoader: the loader identity the press found at its start (the unit in update mode), or null (the unit running). The
 // press decides once: begun in update mode it resumes, or ends with leftUpdate when the loader is gone by now (nothing written), never a full install
 // of a running unit in the same press; begun with the unit running it installs as before.
+const midiAgain = () => navigator.requestMIDIAccess({ sysex: true });   /* (Round 32, r32-ret) the ports present now: Chrome may not add a port that appears after an access was granted (fm1ota.js Updater) */
 async function flashFirmware(midi, product, f, startLoader = null, more = false) {   /* more: a pack or modules follow in this press (the noreturn text says only they are left) */
-  const up = new Updater(midi, log);
+  const up = new Updater(midi, log, midiAgain);
   const total = 74 + 1167;
   const step = (k, a) => {
     log(`${k} ${a ?? ""}`);
@@ -769,6 +770,7 @@ async function openUnit(midi, waitMs = 60000) {
     }
     if (Date.now() > end) return null;
     await new Promise((r) => setTimeout(r, 1000));
+    try { midi = await midiAgain(); } catch (_) { /* the access as it was */ }   /* (Round 32, r32-ret) a port that came after the access: a fresh one lists it */
   }
 }
 const getFile = async (url) => {
@@ -954,7 +956,7 @@ async function leaveMelodee(target) {
     let midi;
     try { midi = await navigator.requestMIDIAccess({sysex:true}); } catch (e) { sayK("denied"); return; }
     if (transit) { sayK("transitLoading"); selected = await fetchTransitPackage(); }
-    const up = new Updater(midi, log);
+    const up = new Updater(midi, log, midiAgain);
     const step = (k, n) => {
       log(`${k} ${n ?? ""}`);
       if (["start","verify","loader","write","reboot","done"].includes(k)) sayK(k);

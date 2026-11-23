@@ -906,6 +906,56 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
             assert.ok(c.backAt - 150000 <= 5000, "the resume went on as the unit answered: " + c.backAt);
             assert.ok(f.sum && f.sum.module.every((m) => m === "installed" || m === "current"), "the modules after a resume: " + pg.element("status").textContent);
           }
+          // 1i. (Round 32, r32-ret, found on the unit: q4b a1-standard) 0.15.0 Standard over the Nightly from the live page (b00462b6). The kernel had the update loader
+          //     ("Orange Cat FM-1 Update") 3 s after the press and 0.15.0 ("Orange Cat FM-1", FM-1_900) 7 s after the write; the page saw neither: noloader at 30 s, and in
+          //     the driver's fresh browser the resume wrote the whole image, then looked 5 + 10 minutes and ended "did not come back". The browser as Chrome behaved there:
+          //     a MIDIAccess holds the ports present when it was granted (a port it holds goes disconnected and comes back, the same object); a USB MIDI device that
+          //     appears later is not added to it; a new requestMIDIAccess lists the ports present then. The real Updater's find and handshake on those ports, both
+          //     paths, the unit back as 0.15.0 7 s after the write. b00462b6: noloader (install), noreturn after 15 minutes (resume).
+          {
+            const OTA = await import("./fm1ota.js");
+            const HSQ = [0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7];
+            const chrome = (update, backAfter) => {
+              const c = {t: 0, phase: update ? "ota" : "running", wroteAt: null, accesses: 0, installs: 0, backAt: null};
+              const PORTS = {app: {name: "Orange Cat FM-1 MIDI 1", identity: "FM-1_900"}, upd: {name: "Orange Cat FM-1 Update MIDI 1", identity: MELODEE_LOADER}};
+              const present = (k) => k === "upd" ? c.phase === "ota" : c.phase === "running" || (c.phase === "written" && c.t - c.wroteAt >= backAfter);
+              const reply = (text) => { const t = [...new TextEncoder().encode(text)]; return [0xF0, ...OTA.pack7([0, 0x59, 0x11, 0, 0, 0, ...t, ...new Array(28 - t.length).fill(0)]), 0xF7]; };
+              const access = () => {                    // the ports present now, and only those, for good
+                c.accesses++;
+                const inputs = new Map(), outputs = new Map();
+                for (const k of Object.keys(PORTS).filter(present)) {
+                  const input = {name: PORTS[k].name, onmidimessage: null, get state() { return present(k) ? "connected" : "disconnected"; }, open: async () => input};
+                  const output = {name: PORTS[k].name, get state() { return input.state; }, open: async () => output,
+                    send(d) {
+                      if (!present(k)) throw new Error("InvalidStateError");
+                      if (d.length === HSQ.length && d.every((b, i) => b === HSQ[i])) setTimeout(() => { if (present(k) && input.onmidimessage) input.onmidimessage({data: Uint8Array.from(reply(PORTS[k].identity))}); }, 1);
+                    }};
+                  inputs.set(k + "-in", input); outputs.set(k + "-out", output);
+                }
+                return {inputs, outputs};
+              };
+              class OnChrome extends OTA.Updater {
+                now() { return c.t; }
+                async pause(ms) { c.t += ms; }
+                async install(...a) { c.installs++; return super.install(...a); }
+                async serve(link, image, finishAddr) { if (finishAddr === 0xE0000000) { c.phase = "ota"; c.t += 3000; } return {served: 1, finished: true}; }   // step 1: the loader staged (the port 3 s later)
+                async write(ota, image, step) { step("write", 1); c.phase = "written"; c.wroteAt = c.t; return {served: 1148, finished: true}; }   // step 2: the whole image written
+                async find(filter) { const r = await super.find(filter); if (r && c.phase === "written" && c.backAt == null) c.backAt = c.t - c.wroteAt; return r; }
+              }
+              return {c, OnChrome, requestMIDIAccess: async () => access()};
+            };
+            for (const update of [false, true]) {
+              const {c, OnChrome, requestMIDIAccess} = chrome(update, 7000);
+              const {pg, f} = await openFlow({extra: {Updater: OnChrome, navigator: {language: "en", requestMIDIAccess}}});
+              await goFlow(pg);
+              const what = (update ? "the resume (the press begun in update mode)" : "the install (the Nightly running at the press)") + ": ";
+              assert.equal(c.installs, update ? 0 : 1, what + "the path");
+              assert.equal(c.phase, "written", what + "the image written: " + pg.element("status").textContent);
+              assert.ok(c.backAt != null && c.backAt >= 7000 && c.backAt <= 12000, what + "the page found 0.15.0 as it answered (7 s after the write), not after its waits: " + c.backAt + " | " + pg.element("status").textContent);
+              assert.ok(f.sum && f.fw === 1 && f.sum.firmware === "installed", what + "the press went on to the module stage: " + pg.element("status").textContent);
+              assert.match(pg.element("status").textContent, /^Result: Firmware: installed/, what + pg.element("status").textContent);
+            }
+          }
           // (3) a press that ended before the module stage (an older page, a lost link): the unit runs this package's image (MOD_INFO's fw), its modules as the new firmware
           //     left them. The next press leaves the firmware as it is, writes the missing modules and asks nothing; a press that lost the link part way through the modules,
           //     the same: the next press writes only the modules not yet there
