@@ -41,16 +41,19 @@
 //        [--retry-wait 10] [--return-wait 20] [--probe-wait 90]   (seconds before the fresh browser that reads the unit; the second after "did not come back")
 //        [--remove fxlayer] [--ticks +reverbmodes,-fxlayer]
 //   node tools/hw/cdp_install.mjs --url URL --stock FM-1.fwsc [--out DIR] [--minutes 25]
+//  - (Round 32, r32-ret) --midi-probe: every browser of the run records, once a second, the page's MIDIAccess ports, a fresh requestMIDIAccess's, their statechange
+//    events and the kernel's ALSA clients into OUT/midi-probe.jsonl (tools/hw/midi_probe.mjs); read only, the page's own work unchanged
 // The last line printed is one JSON object: {attempts: [...], final, ok}. Close every other program on the FM-1's port first.
 import { spawn } from "child_process";
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync, readdirSync, readFileSync } from "fs";
 import { tmpdir } from "os";
 import { resolve } from "path";
+import { PAGE_SCRIPT, startProbe } from "./midi_probe.mjs";
 
 const args = process.argv.slice(2), opt = {};
 for (let i = 0; i < args.length; i++) {
   const k = args[i].replace(/^--/, "");
-  if (["decline", "ask"].includes(k)) opt[k] = true; else opt[k] = args[++i];
+  if (["decline", "ask", "midi-probe"].includes(k)) opt[k] = true; else opt[k] = args[++i];
 }
 if (opt.ask) { console.error("cdp_install: --ask is gone (Round 32: no prompt; every run is unattended): give --answers FILE (tools/hw/q4_answers_example.json)"); process.exit(2); }
 // (Round 32, the owner's hard limit: one install attempt per build, SPEC.md 13.1) --retries other than 1 is refused: there is no second attempt
@@ -100,7 +103,9 @@ const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 // loaded; closeBrowser ends the old one first (its exit awaited: it lets go of the port). A fresh browser starts only once nothing answers on the
 // debugging port, so a browser that lingers is never the one talked to.
 let chrome = null, ws = null, id = 0, pending = new Map(), dialogs = [];
+let stopProbe = null, browsers = 0;                                   // (r32-ret) --midi-probe: the probe of the browser now open
 const closeBrowser = async () => {
+  if (stopProbe) { const s = stopProbe; stopProbe = null; await s(); }
   try { ws && ws.close(); } catch (_) {}
   ws = null;
   const c = chrome; chrome = null;
@@ -126,8 +131,11 @@ const openBrowser = async () => {
   await send("Browser.grantPermissions", { origin: new URL(url).origin, permissions: ["midi", "midiSysex"] });
   await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
   await send("Page.enable"); await send("Runtime.enable"); await send("DOM.enable");
+  browsers++;
+  if (opt["midi-probe"]) await send("Page.addScriptToEvaluateOnNewDocument", { source: PAGE_SCRIPT });
   await send("Page.navigate", { url });
   await sleep(4000);
+  if (opt["midi-probe"]) { stopProbe = startProbe({ ev, file: resolve(out, "midi-probe.jsonl"), browser: browsers }); say(`--midi-probe: browser ${browsers} recorded into ${resolve(out, "midi-probe.jsonl")}`); }
 };
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const onMessage = async (m) => {
