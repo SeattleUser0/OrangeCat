@@ -36,7 +36,8 @@ tables (web/app/lib/fw_tables.js, generated from tests/web_tables.c with the Nig
      by the firmware's own descriptor, the tail's octave bands and decay on made-up signals, the control's note 1 s before the mute, the verdict
      (REAL DROP / NOT REPRODUCED / UNCLEAR / INVALID); its main on a fake unit, guard, recorders, clock and /proc (run_watch's watch and
      marker): a flat run NOT REPRODUCED, a falling one REAL DROP, a chrome or a make started mid-run INVALID (with what the data reads), a suite
-     at the start refused before the marker
+     at the start refused before the marker; the soak's preflight run; a control whose quiet never settles in 60 s or whose return is not 10 dB
+     over its floor not judgeable (UNCLEAR, said); --clock ext through PcClock with every clock counted
   ~/fm1-hw/hwvenv/bin/python3 tools/hw/qual_selfcheck.py        (exit 0: every check passed)
 """
 import contextlib
@@ -2436,9 +2437,11 @@ def shimmer_checks():
           and src.index("busy = W.start_check()") < src.index("stale = M.claim(mk)") < src.index("W.start(WATCH_S)") < src.index("res = UG.run_guarded(g, body)")
           < src.index("removed = M.release()") and "finally:\n        st[\"events\"] = W.stop()" in src,
           "shimmer: qual_soak's watch and marker (run_watch.py): the PC checked before the marker, the marker before the guard (the backup), released in the finally")
-    check(src.index("Q.start_problem(tab, \"REV\", latch0)") < src.index("g.save(bank=Q.BANK)") < src.index("Q.write_load(") < src.index('ctl0 = controls("control-start")')
-          < src.index("r = u.req(74, [2])") < src.index('ctl1 = controls("control-end")') and "Q.return_capture(u, f\"{A.out}/{A.label}-t{k:02d}\"" in src,
-          "shimmer: the REV checks before the save, qual_soak's load, the control before the start and after the stop, qual_soak's capture every period")
+    check(src.index("Q.governor_line()") < src.index("Q.start_problem(tab, \"REV\", latch0)") < src.index("g.save(bank=Q.BANK)") < src.index("Q.write_load(")
+          < src.index("pre = Q.preflight(") < src.index('transport_stop("preflight")') < src.index('ctl0 = controls("control-start")')
+          < src.index('transport_stop("hold")') < src.index('ctl1 = controls("control-end")') and "Q.return_capture(u, f\"{A.out}/{A.label}-t{k:02d}\"" in src
+          and "Q.PcClock(u.send)" in src,
+          "shimmer: the governor read and the REV checks before the save, qual_soak's load, the soak's preflight, the control after it (stopped) and after the hold, qual_soak's capture every period, qual_soak's PcClock for ext")
     p = subprocess.run([sys.executable, os.path.join(HERE, "soak", "shimmer_hold.py"), "--help"], capture_output=True, text=True)
     check(p.returncode == 0 and "REAL DROP" in p.stdout and "NOT REPRODUCED" in p.stdout, "shimmer_hold.py --help")
     for levels, want, during in (((0.03, 0.03, 0.03), "NOT REPRODUCED", None), ((0.03, 0.02, 0.012), "REAL DROP", None),
@@ -2446,13 +2449,18 @@ def shimmer_checks():
                                  ((0.03, 0.02, 0.012), "INVALID", (4300, ["make", "suite-run"]))):
         what = f"a mock run (fake unit, guard, captures, clock and /proc; tail levels {levels}" + (f", {during[1][0]} started mid-run" if during else "") + f"): {want}"
         attempt("shimmer: " + what, lambda levels=levels, want=want, during=during: shimmer_mock_run(S, Q, LoadU, fw, levels, want, during))
+    for kw, want, what in ((dict(quiet="falling"), "UNCLEAR", "the tail still falling after 60 s: the control not judgeable"),
+                           (dict(ctl_floor=0.03), "UNCLEAR", "a control 4 dB over its floor (not 10): not judgeable"),
+                           (dict(clock="ext"), "NOT REPRODUCED", "--clock ext: the PC's clock, every clock counted (B1R1's conditions)")):
+        attempt(f"shimmer: a mock run, {what}: {want}", lambda kw=kw, want=want: shimmer_mock_run(S, Q, LoadU, fw, (0.03,) * 3, want, **kw))
     attempt("shimmer: a suite at the start refuses before the marker and the backup", lambda: shimmer_mock_run(S, Q, LoadU, fw, (0.03,) * 3, "refused",
                                                                                                       (4500, ["sh", "tests/run_tests.sh", "--fast"]), before=True))
 
 
-def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False):
-    """shimmer_hold.main on a fake unit (every command the run sends), a fake guard, fake recorders (the tail's level per capture from `levels`,
-    the controls at a fixed level) and a fake clock: the rows, the controls, the state's parts, the verdict, the marker gone"""
+def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False, clock="int", quiet="settles", ctl_floor=0.0005):
+    """shimmer_hold.main on a fake unit (every command the run sends), a fake guard, fake recorders (the tail's level per capture from `levels`;
+    the quiet before a control settling at -66 dBFS or still falling 1 dB a second; a control's floor `ctl_floor` before its note, 0.05 after),
+    a fake clock (and for ext a fake PcClock): the rows, the controls, the state's parts, the verdict, the marker gone"""
     import capture as C
     fx = [{"id": 1, "kind": 1, "state": 7, "uses": 0}, {"id": 2, "kind": 2, "state": 7, "uses": 0}, {"id": 3, "kind": 3, "state": 7, "uses": 0}]
     n5_ = lambda v: [(v >> (7 * j)) & 127 for j in range(5)]
@@ -2471,6 +2479,8 @@ def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False):
                 return [14] + n5_(0) + n5_(0) + sum((n5_(v) for v in (2, 1, 3, 2, 0, 1)), []) + n5_(0) * 18
             if cmd == 72:
                 return [0]
+            if cmd == 103:
+                return n5_(pcs["clk"].sent if pcs.get("clk") else 0) + [0] * 12
             if cmd == 74:
                 self.chain = {1: self.chain, 2: 1, 3: 0}.get(a[0], self.chain)
                 return [a[0], 0, 0, self.chain]
@@ -2480,18 +2490,38 @@ def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False):
 
         def modules(self): return None
         def pack_state(self): return None
-        def send(self, m): self.sent.append(m)
+        def send(self, m):
+            self.sent.append(m)
+            if m.type == "note_on":
+                self.note_t = clk["t"]
         def stats(self, reset=False): return {"worst_us": 1500, "late": 0}
 
         def trk_off(self, mask=None):
             return {"arena": 100000, "used": 60000, "peak": 70000, "failures": 0, "state_bytes": [11000, 960, 960, 960], "blocks_waited": 0, "voices": [1, 0, 0, 0]}
     u = RunU(fw)
+    u.note_t = None
     clk = {"t": 0.0}
-    caps = {"n": 0}
+    caps = {"n": 0, "quiet": 0}
+    pcs = {}
+
+    class FakePcClock:
+        """48 clocks a second of the fake clock, each one received (CLOCK_STATS' pulses = sent)"""
+        def __init__(self, send):
+            self.gap_max_ms, self.stop_, self.t0, self.t1 = 21.0, threading.Event(), None, None
+
+        def start(self):
+            self.t0 = clk["t"]; pcs["clk"] = self
+
+        def stop(self):
+            self.t1 = clk["t"]
+
+        @property
+        def sent(self):
+            return int(((self.t1 if self.t1 is not None else clk["t"]) - self.t0) * 48) if self.t0 is not None else 0
 
     class Rec:
         def __init__(self, path, source="usb", seconds=None):
-            self.src, self.t0 = source, clk["t"]
+            self.src, self.t0, self.path = source, clk["t"], str(path)
 
         def start(self): return self
 
@@ -2500,12 +2530,19 @@ def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False):
             n = int((clk["t"] - self.t0 + 0.3) * rate)
             rng = np.random.default_rng(caps["n"])
             if self.src == "usb":
-                k = caps["n"]; caps["n"] += 1
-                if during and not before and k == 2:
-                    fp.add(during[0], during[1], start=7000)
-                name = "ctl" if k == 0 or k == 4 else "t"
-                lev = 0.05 if name == "ctl" else levels[k - 1]
-                x = rng.normal(0, lev, n)
+                caps["n"] += 1
+                base = os.path.basename(self.path)
+                if "-quiet" in base:
+                    caps[base] = caps.get(base, 0) + 1          # (each control's quiet: from the stop, falling 1 dB a second when not settling)
+                    x = rng.normal(0, 0.0005 if quiet == "settles" else 0.05 * 10 ** (-caps[base] / 20), n)
+                elif "control" in base:
+                    t_note = (u.note_t or clk["t"]) - self.t0
+                    x = np.where(np.arange(n) / rate < t_note, rng.normal(0, ctl_floor, n), rng.normal(0, 0.05, n))
+                else:
+                    k = int(base.split("-t")[-1][:2])
+                    if during and not before and k == 1:
+                        fp.add(during[0], during[1], start=7000)
+                    x = rng.normal(0, levels[k], n)
                 return np.stack([x, x], axis=1), rate
             return np.stack([rng.normal(0, 0.05, n)] * 2, axis=1), rate
 
@@ -2525,7 +2562,7 @@ def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False):
             self.verified = {"verify": "ok", "mismatches": []}; return True
 
         def close(self): pass
-    real = (Q.time.monotonic, Q.time.sleep, C.Recorder, UG.Guard, S.WATCH_PROC, S.WATCH_LOCKS, S.WATCH_JUMP, S.MARKER_PATH, S.WATCH_S)
+    real = (Q.time.monotonic, Q.time.sleep, C.Recorder, UG.Guard, S.WATCH_PROC, S.WATCH_LOCKS, S.WATCH_JUMP, S.MARKER_PATH, S.WATCH_S, Q.PcClock)
     with tempfile.TemporaryDirectory() as d:
         fp = FakeProc(os.path.join(d, "proc"))
         me = os.getpid()
@@ -2537,15 +2574,15 @@ def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False):
         try:
             Q.time.monotonic = lambda: clk["t"]
             Q.time.sleep = lambda x: clk.__setitem__("t", clk["t"] + max(x, 0.001))
-            C.Recorder, UG.Guard = Rec, FG
+            C.Recorder, UG.Guard, Q.PcClock = Rec, FG, FakePcClock
             S.WATCH_PROC, S.WATCH_LOCKS, S.WATCH_JUMP, S.MARKER_PATH, S.WATCH_S = fp.root, (), os.path.join(d, "jump-state.json"), marker, 0.05
             with contextlib.redirect_stdout(io.StringIO()):
                 try:
-                    rc = S.main([d, "M1", "--minutes", "20", "--period-min", "10", "--warmup-s", "120", "--control-reps", "1"])
+                    rc = S.main([d, "M1", "--minutes", "20", "--period-min", "10", "--warmup-s", "120", "--control-reps", "1", "--clock", clock])
                 except SystemExit as e:
                     rc = str(e)
         finally:
-            Q.time.monotonic, Q.time.sleep, C.Recorder, UG.Guard, S.WATCH_PROC, S.WATCH_LOCKS, S.WATCH_JUMP, S.MARKER_PATH, S.WATCH_S = real
+            Q.time.monotonic, Q.time.sleep, C.Recorder, UG.Guard, S.WATCH_PROC, S.WATCH_LOCKS, S.WATCH_JUMP, S.MARKER_PATH, S.WATCH_S, Q.PcClock = real
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
         if before:
             return (want == "refused" and isinstance(rc, str) and "not quiet" in rc and "run_tests.sh" in rc and not os.path.exists(marker)
@@ -2564,7 +2601,13 @@ def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False):
               and set(rows[0]["decay_db"]) == {"0.5", "1.0", "1.5"} and notes == [("note_on", 3, 38), ("note_off", 3, 38)] * 2
               and out["verdict"]["verdict"] == want and out["marker_removed"] and not os.path.exists(marker)
               and (not during or (out["invalid_events"] and out["invalid_events"][0]["pid"] == during[0] and out["verdict"]["data_verdict"] != "INVALID"))
-              and (bool(during) != out["pc_quiet"]) and u.chain == 0)
+              and (bool(during) != out["pc_quiet"]) and u.chain == 0
+              and any(x.get("preflight") == "DESIGN VALID" for x in lines)
+              and all(c.get("judgeable") == (quiet == "settles" and ctl_floor < 0.005) for c in ctl)
+              and (quiet == "settles" or all(c["quiet"]["seconds"] >= 60 and not c["quiet"]["settled"] for c in ctl))
+              and (want != "UNCLEAR" or any("not judgeable" in w for w in out["verdict"]["why"]))
+              and (clock != "ext" or (out["verdict"]["all_clocks_received"] is True and all("clock" in r and r["clocks_sent"] > 0 for r in rows)
+                                      and u.glob.get(2) == 1)))
         if not ok:
             print("     mock run:", rc, len(rows), len(ctl), errs, parts, notes, out.get("verdict", {}).get("verdict"), out.get("verdict", {}).get("why"), out.get("marker_removed"))
         return ok

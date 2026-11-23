@@ -4,17 +4,24 @@
 """(Round 32, BUILD.md 7.37 Q1) SHIMMER held two hours: is the drop of the REV soak's return real? (B1R1-ext-REV on v0.16.0-b00462: the return
 -27.84 dB in the first minute, -34.35 dB in the last, the playing level -16.3 / -16.2 throughout; Nov 21 on v0.16.0-4573e: -30.0 / -29.4.)
 
-  shimmer_hold.py OUT LABEL [--minutes 120] [--period-min 10] [--warmup-s 120] [--cap-s 10] [--control-reps 3] [--control-quiet-s 10]
+  shimmer_hold.py OUT LABEL [--clock int|ext] [--minutes 120] [--period-min 10] [--warmup-s 120] [--cap-s 10] [--preflight-s 60]
+                  [--control-reps 3] [--control-quiet-s 10] [--control-settle-max-s 60]
 
 THE RUN (qual_soak.py's own parts, imported: its guard through unit_guard.py, its REV level's checks, its load, its capture):
   the REV level's checks (DUB TAPE and REVERB MODES (id 2) registered, TYPE SHIMR on the unit, the unit as a restore leaves it: no DUB TAPE or
   REVERB MODES instance playing, no FX latch, FX LAYER `uses` 0); the backup (no backup, no run); qual_soak's load (write_load: VA BASS MONO's
-  bass line, the two DRUM-X lanes, track 4 resting, REVERB 64 on every track, DUB TAPE on track 1), TYPE SHIMR on the send, ECHO 100, the
-  internal clock (the chain, command 74, bank 8 x 16, restarted whenever it ends);
-  (c) THE CONTROL, before the load starts and after it is stopped: --control-reps captures, each after --control-quiet-s of silence, of one fixed
-      note into the send (track 4's DRUM-X, note 38 velocity 100 on MIDI channel 4, ROUT CH1-4) through qual_soak's capture itself: the note
-      1 s before the mute, the four tracks muted for 2 s, the return 0.15 .. 1.15 s after the mute; the floor before the note recorded;
-  the load playing, --warmup-s (120 s), then a capture at 0 and every --period-min (10) to --minutes (120): 13 captures;
+  bass line, the two DRUM-X lanes, track 4 resting, REVERB 64 on every track, DUB TAPE on track 1), TYPE SHIMR on the send;
+  --clock int (the chain, command 74, bank 8 x 16, restarted whenever it ends) or --clock ext (B1R1's: qual_soak's PcClock, CLK USB, the PC's
+  MIDI Start and 24 clocks a beat, every clock counted against CLOCK_STATS; DIN-free: no DIN row, this is not a qualification row);
+  THE PREFLIGHT as the soak runs it (qual_soak.preflight, its line from the firmware source: governor_line): --preflight-s of the load with DUB's
+  ECHO 0, then ECHO 100 and --preflight-s again; DESIGN INVALID ends the run (the guard's restore follows); then the transport is stopped;
+  (c) THE CONTROL, after the preflight with the transport stopped and after the hold: --control-reps captures of one fixed note into the send
+      (track 4's DRUM-X, note 38 velocity 100 on MIDI channel 4, ROUT CH1-4) through qual_soak's capture itself: the note 1 s before the
+      mute, the four tracks muted for 2 s, the return 0.15 .. 1.15 s after the mute. Before each: the decay to the floor measured (1 s USB
+      chunks from the stop, at least --control-quiet-s, until three in a row lie within 1 dB or are at -90 dBFS, at most
+      --control-settle-max-s 60: SHIMMER's tail is long). A control is JUDGEABLE only when that quiet settled and its return is at least
+      10 dB over the floor measured just before its note (in the same capture); else it is recorded and not judged, and the verdict says so;
+  the load playing again, --warmup-s (120 s), then a capture at 0 and every --period-min (10) to --minutes (120): 13 captures;
   (b) EACH CAPTURE: qual_soak's 2 s muted-tail capture (return_capture: --cap-s of the load, the four tracks muted 2 s, put back; return_db is
       the USB capture's RMS 0.15 .. 1.15 s after the mute, so it compares with the soak's cap-first / cap-last), with the playing level, the
       overall RMS, DAC silences and USB holes; the tail's spectrum in octave bands (63 Hz .. 16 kHz, the same 1 s of the return) and its decay
@@ -23,7 +30,7 @@ THE RUN (qual_soak.py's own parts, imported: its guard through unit_guard.py, it
       bytes), the effects' blocks (DUB's state [0, 7]: jfx_full's FX FULL bits per bus (reverb 4) and DUB FULL, the governor's firings, track
       1's DUB instance: its state and the blocks it holds), FX_TABLE (REVERB MODES' state and `uses`), the reverb's parameters as the editor reads them (the
       globals TYPE SIZE DAMP PRE (SHIMMER: AIR) MOD (SHIMMER: the shimmer's amount) RATE FILT WIDE, by label from the unit's descriptor, and each
-      track's REV send), the chain's restarts, the editor's resends;
+      track's REV send), the chain's restarts (int) or the clocks sent and received (ext), the editor's resends;
   the end: the transport stopped, the control again, the state, the guard's restore read back.
 
 THE PC (the owner's rule, BUILD.md 7.37: another suite, a remote desktop or a browser launched mid-run makes the run INVALID, not FAIL; redone in the
@@ -37,11 +44,13 @@ from before the backup, removed on every exit (Classic Tabby's tools wait while 
 THE VERDICT (DROP_DB 3, RECOVER_DB 1.5; the returns must be over -90 dBFS, else UNCLEAR):
   INVALID          the PC was not quiet (the verdict the data would have given is printed beside it)
   REAL DROP        the return falls monotonically by more than 3 dB (last more than 3 dB under the first, and no capture more than 1.5 dB over
-                   the lowest one before it), or the control's median return fell by more than 3 dB from the start to the end
-  NOT REPRODUCED   every capture within 3 dB of the first, and the control within 3 dB
+                   the lowest one before it), or the judgeable controls' median return fell by more than 3 dB from the start to the end
+  NOT REPRODUCED   every capture within 3 dB of the first, and the judgeable controls within 3 dB (no judgeable control at an end: UNCLEAR,
+                   "the control not judgeable")
   UNCLEAR          otherwise, with the data
 A REAL DROP is a firmware fault (the owner's decision of November 23). Exit 0 when the run and the restore completed (whatever the verdict).
---minutes 3 --period-min 1 --warmup-s 20 --control-reps 1: a rehearsal of a few minutes.
+--minutes 3 --period-min 1 --warmup-s 20 --preflight-s 20 --control-reps 1: a rehearsal of a few minutes. The lead runs --clock int first, and
+--clock ext (B1R1's conditions) when it reads NOT REPRODUCED.
 """
 import argparse
 import datetime
@@ -57,6 +66,7 @@ import qual_soak as Q                                   # noqa: E402  (its sys.p
 import numpy as np                                      # noqa: E402
 import mido                                             # noqa: E402
 import unit_guard as UG                                 # noqa: E402
+import capture                                          # noqa: E402
 import run_watch as RW                                  # noqa: E402  (the soak's watch and marker, BUILD.md 7.37)
 
 TOOL = "shimmer_hold"
@@ -65,6 +75,8 @@ DECAY_AT = (0.5, 1.0, 1.5)                             # s after the mute (the m
 DECAY_WIN = 0.1
 DROP_DB, RECOVER_DB = 3.0, 1.5
 CTL_TRACK, CTL_NOTE, CTL_VEL, CTL_LEAD_S = 3, 38, 100, 1.0   # track 4 (MIDI channel 4), DRUM-X's snare, 1 s before the mute
+CTL_OVER_FLOOR_DB = 10.0                                # a control's return at least this over the floor just before its note
+SETTLE_CHUNK_S, SETTLE_N, SETTLE_SPAN_DB = 1.0, 3, 1.0  # the decay to the floor: 1 s chunks until three in a row lie within 1 dB
 REV_LABELS = ("TYPE", "SIZE", "DAMP", "PRE", "BUDGET", "MOD", "RATE", "FILT", "WIDE")   # globals from the reverb TYPE on (core.h G_RTYPE ..)
 REV_NAMES = {"PRE": "PRE (SHIMMER: AIR)", "MOD": "MOD (SHIMMER: its amount)", "BUDGET": "BUDGET (not the reverb's)"}
 # the watch and the marker as qual_soak.py has them (module values: the host checks point them at a fake /proc)
@@ -111,9 +123,9 @@ def tail_metrics(x, rate, t_mute):
 
 
 # ---------------------------------------------------------------------------------------------------- the verdict
-def judge(returns, ctrl_start, ctrl_end, quiet, times_min=None, floor=Q.RETURN_FLOOR_DB):
-    """returns: the captures' return_db in order; ctrl_*: the control's return_db list at the start and the end; quiet: the PC watch's result;
-    times_min (the captures' minutes) for the fitted slope"""
+def judge(returns, ctrl_start, ctrl_end, quiet, times_min=None, floor=Q.RETURN_FLOOR_DB, ctrl_note=None):
+    """returns: the captures' return_db in order; ctrl_*: the JUDGEABLE controls' return_db at the start and the end; quiet: the PC watch's
+    result; times_min (the captures' minutes) for the fitted slope; ctrl_note: why controls were not judgeable (said in the verdict)"""
     out = {"returns_db": returns, "control_start_db": ctrl_start, "control_end_db": ctrl_end, "drop_db": DROP_DB, "recover_db": RECOVER_DB}
     why = []
     ok = [r for r in returns if r is not None]
@@ -130,7 +142,8 @@ def judge(returns, ctrl_start, ctrl_end, quiet, times_min=None, floor=Q.RETURN_F
         c0 = float(np.median(cs)) if cs else None
         c1 = float(np.median(ce)) if ce else None
         cdrop = round(c0 - c1, 2) if cs and ce else None
-        out.update(first_db=first, last_db=last, deltas_db=delta, monotonic=mono, fall_db=round(first - last, 2),
+        cmiss = "" if cdrop is not None else " (the control not judgeable at both ends" + (f": {ctrl_note}" if ctrl_note else "") + ")"
+        out.update(control_judgeable=cdrop is not None, first_db=first, last_db=last, deltas_db=delta, monotonic=mono, fall_db=round(first - last, 2),
                    control_start_median_db=c0, control_end_median_db=c1, control_drop_db=cdrop)
         if times_min and len(times_min) == len(returns) and len(ok) > 2:
             out["slope_db_per_h"] = round(float(np.polyfit(np.asarray(times_min, float) / 60.0, ok, 1)[0]), 2)
@@ -140,12 +153,13 @@ def judge(returns, ctrl_start, ctrl_end, quiet, times_min=None, floor=Q.RETURN_F
                 why.append(f"the return fell monotonically {first - last:.2f} dB ({first} -> {last})")
             if cdrop is not None and cdrop > DROP_DB:
                 why.append(f"the control fell {cdrop} dB ({c0} -> {c1})")
+            if cmiss:
+                why.append(cmiss.strip(" ()"))
         elif all(abs(d) <= DROP_DB for d in delta) and cdrop is not None and abs(cdrop) <= DROP_DB:
             data = "NOT REPRODUCED"; why.append(f"every capture within {DROP_DB} dB of the first (min {min(delta)}, max {max(delta)}), the control {cdrop} dB")
         else:
             data = "UNCLEAR"
-            why.append(f"captures {min(delta)} .. {max(delta)} dB from the first, fall {first - last:.2f} dB, monotonic {mono}, the control {cdrop} dB"
-                       + (" (the control not read at both ends)" if cdrop is None else ""))
+            why.append(f"captures {min(delta)} .. {max(delta)} dB from the first, fall {first - last:.2f} dB, monotonic {mono}, the control {cdrop} dB" + cmiss)
     out["data_verdict"] = data
     out["verdict"] = data if quiet else "INVALID"
     if not quiet:
@@ -167,8 +181,8 @@ def loadavg():
 
 
 def expected_end(a, start):
-    """the marker's expected end: the controls (each its quiet, its capture and the state), the warm-up, the minutes, plus Q.SETTLE_S"""
-    s = 2 * a.control_reps * (a.control_quiet_s + a.cap_s + 5.0) + a.warmup_s + a.minutes * 60.0 + Q.SETTLE_S
+    """the marker's expected end: the controls (each its longest quiet, its capture and the state), the preflight, the warm-up, the minutes, plus Q.SETTLE_S"""
+    s = 2 * a.control_reps * (a.control_settle_max_s + a.cap_s + 5.0) + 2 * a.preflight_s + a.warmup_s + a.minutes * 60.0 + Q.SETTLE_S
     return start + datetime.timedelta(seconds=s)
 
 
@@ -266,6 +280,40 @@ def control_metrics(ret):
     return ret
 
 
+def settled(levels, n=SETTLE_N, span=SETTLE_SPAN_DB, floor=Q.RETURN_FLOOR_DB):
+    """the tail has reached the floor: the last n levels within span dB of each other (no longer falling), or at the digital floor"""
+    if levels and levels[-1] <= floor:
+        return True
+    return len(levels) >= n and max(levels[-n:]) - min(levels[-n:]) <= span
+
+
+def settle_to_floor(record, min_s, max_s, now=None):
+    """the decay to the floor before a control: record() -> one chunk's level (dB); chunks from now on, at least min_s, until settled() or
+    max_s -> {"seconds", "levels", "settled", "floor_db"}"""
+    now = now or time.monotonic
+    t0, levels = now(), []
+    while True:
+        levels.append(record())
+        el = now() - t0
+        if (el >= min_s and settled(levels)) or el >= max_s:
+            break
+    ok = settled(levels)
+    return {"seconds": round(now() - t0, 1), "levels": levels, "settled": ok,
+            "floor_db": round(float(np.median(levels[-SETTLE_N:])), 2) if levels else None}
+
+
+def control_judgeable(ret, quiet):
+    """a control is judged only when the quiet before it settled and its return is CTL_OVER_FLOOR_DB over the floor just before its note"""
+    why = []
+    if not quiet or not quiet.get("settled"):
+        why.append(f"the tail had not reached the floor in {quiet.get('seconds') if quiet else '?'} s (levels {(quiet or {}).get('levels', [])[-4:]})")
+    r, f = ret.get("return_db"), ret.get("floor_db")
+    if r is None or f is None or r < f + CTL_OVER_FLOOR_DB:
+        why.append(f"its return {r} dB is not {CTL_OVER_FLOOR_DB:.0f} dB over the floor {f} dB before its note")
+    ret["quiet"], ret["judgeable"], ret["not_judgeable_why"] = quiet, not why, why
+    return ret
+
+
 def log(o, name="shimmer"):
     line = json.dumps(o, default=str)
     print(line, flush=True)
@@ -285,7 +333,7 @@ def summary_lines(rows, ctl0, ctl1):
                    f"{d.get('1.5', '?'):>7} {str(a.get('used')) + '/' + str(a.get('peak')):>16} {a.get('failures', '?'):>6} {st.get('worst_us', '?'):>9} "
                    f"{st.get('late', '?'):>4} {str(b.get('reverb_fx_full', '?')):>15} {f.get('uses', '?'):>8}")
     for name, c in (("control start", ctl0), ("control end", ctl1)):
-        out.append(f"  {name}: " + ", ".join(f"{x.get('return_db')} dB (floor {x.get('floor_db')})" for x in c or []))
+        out.append(f"  {name}: " + ", ".join(f"{x.get('return_db')} dB (floor {x.get('floor_db')}, {'judged' if x.get('judgeable') else 'NOT JUDGEABLE'})" for x in c or []))
     return out
 
 
@@ -293,12 +341,15 @@ def main(argv=None):
     global A
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out"); ap.add_argument("label")
+    ap.add_argument("--clock", choices=("int", "ext"), default="int", help="int: the chain; ext: the PC's MIDI clock over USB (B1R1's), DIN-free")
     ap.add_argument("--minutes", type=float, default=120.0)
     ap.add_argument("--period-min", type=float, default=10.0)
     ap.add_argument("--warmup-s", type=float, default=120.0)
     ap.add_argument("--cap-s", type=float, default=10.0)
     ap.add_argument("--control-reps", type=int, default=3)
-    ap.add_argument("--control-quiet-s", type=float, default=10.0)
+    ap.add_argument("--control-quiet-s", type=float, default=10.0, help="the least quiet before a control")
+    ap.add_argument("--control-settle-max-s", type=float, default=60.0, help="the longest wait for the tail to reach the floor")
+    ap.add_argument("--preflight-s", type=float, default=60.0, help="each half of the soak's preflight (DUB off, then on)")
     A = ap.parse_args(argv)
     os.makedirs(A.out, exist_ok=True)
     Q.A = A                                             # (qual_soak's helpers that log read its A)
@@ -314,7 +365,7 @@ def main(argv=None):
                          + "; ".join(f"{x['kind']} {x['name']} pid {x['pid']} ({x['cmdline'][:60]})" for x in busy))
     now = datetime.datetime.now()
     M = RW.Marker(MARKER_PATH, proc=WATCH_PROC)
-    mk = {"tool": TOOL, "label": A.label, "out": os.path.abspath(A.out), "clock": "int", "fx": "REV (SHIMR)", "block": None,
+    mk = {"tool": TOOL, "label": A.label, "out": os.path.abspath(A.out), "clock": A.clock, "fx": "REV (SHIMR)", "block": None,
           "start": now.isoformat(timespec="seconds"), "expected_end": expected_end(A, now).isoformat(timespec="seconds")}
 
     def seen(ev):
@@ -325,10 +376,17 @@ def main(argv=None):
     W.phase = "backup"
     tmo = f"{A.out}/timeouts-{A.label}.jsonl"
     g = UG.Guard(TOOL, A.out, A.label)
-    st = {"chain": False, "restarts": 0, "errors": 0, "events": []}
+    st = {"chain": False, "restarts": 0, "errors": 0, "events": [], "clk": None, "clock_segments": []}
 
     def stop_transport():
         st["chain"] = False
+        c, st["clk"] = st["clk"], None
+        if c:
+            c.stop_.set()                                 # (the soak's: the clock thread ends; the guard's own first step sends MIDI Stop)
+            try:
+                c.stop()
+            except Exception:
+                pass
         try:
             g.u.req(74, [3])
         except TimeoutError:
@@ -346,6 +404,7 @@ def main(argv=None):
         W.phase = "setup"
         Q.tracked(u, tmo)
         info = u.info()
+        gl = Q.governor_line()                            # (the soak's: before anything is written, a changed governor refuses here)
         ids, div16, mono = Q.resolve_ids(u, TOOL)
         ID = Q.ID
         rids = reverb_ids(ids)
@@ -361,22 +420,20 @@ def main(argv=None):
         sp = Q.start_problem(tab, "REV", latch0)
         if sp:
             raise SystemExit(f"{TOOL}: refusing to run: {sp} (the run starts from the unit as a restore leaves it)")
-        head = {"tool": TOOL, "image": UG.image_identity(u), "label": A.label, "version": info["version"], "fx": "REV (SHIMR)", "clock": "int",
+        head = {"tool": TOOL, "image": UG.image_identity(u), "label": A.label, "version": info["version"], "fx": "REV (SHIMR)", "clock": A.clock,
                 "day": now.strftime("%Y-%m-%d %A"), "time_of_day": now.strftime("%H:%M"), "args": vars(A), "ids": ids.found, "reverb_ids": rids,
                 "types": ID["TYPES"], "fx_table": tab, "fx_layer_registered": (UG.fx_row(tab, 3) or {}).get("state") == 7, "modules": u.modules(),
-                "pack": u.pack_state(), "backup": g.backup, "marker": mk, "loadavg": loadavg(),
-                "control": {"track": CTL_TRACK + 1, "note": CTL_NOTE, "velocity": CTL_VEL, "before_mute_s": CTL_LEAD_S, "quiet_s": A.control_quiet_s}}
+                "pack": u.pack_state(), "backup": g.backup, "marker": mk, "loadavg": loadavg(), "governor": gl,
+                "control": {"track": CTL_TRACK + 1, "note": CTL_NOTE, "velocity": CTL_VEL, "before_mute_s": CTL_LEAD_S, "quiet_s": A.control_quiet_s,
+                            "settle_max_s": A.control_settle_max_s, "over_floor_db": CTL_OVER_FLOOR_DB}}
         log(head)
         log({"saved": g.save(bank=Q.BANK)})
         log({"replies_reset": Q.replies(u, True) is not None})
         Q.write_load(u, info, "SHIMR", div16, mono)
         if u.get_global(rout) != rout_names.index("CH1-4"):
             u.set_global(rout, rout_names.index("CH1-4"))    # (the control's note on MIDI channel 4 plays track 4; the guard puts ROUT back)
-        if u.get_global(ID["G_CLK"]) != 0:
-            u.set_global(ID["G_CLK"], 0)
-        u.select(0)
-        UG.setp(u, ID["DUB"]["ECHO"], Q.DUB_LOAD["ECHO"])   # (ECHO last, after the times: write_load)
-        time.sleep(2.0)
+        u.select(0)                                       # (DUB's ECHO stays 0: the preflight's second half turns it on, as the soak's)
+        time.sleep(1.0)
 
         def poll():
             if not st["chain"]:
@@ -392,14 +449,45 @@ def main(argv=None):
             while time.monotonic() < e:
                 poll(); time.sleep(min(0.5, max(0.0, e - time.monotonic())))
 
+        def transport_start():
+            if A.clock == "ext":
+                u.set_global(ID["G_CLK"], 1); Q.clockstats(u, True)
+                st["clk"] = Q.PcClock(u.send); st["clk"].start()
+            else:
+                if u.get_global(ID["G_CLK"]) != 0:
+                    u.set_global(ID["G_CLK"], 0)
+                r = u.req(74, [1, 1, Q.BANK, Q.BANK, Q.BANK, Q.BANK, 16]); assert r[1] == 0, ("chain set", r)
+                r = u.req(74, [2]); assert r[1] == 0, ("chain start", r)
+                st["chain"] = True
+
+        def transport_stop(segment):
+            """the transport stopped; ext: the segment's clocks sent against CLOCK_STATS' pulses"""
+            if A.clock == "ext":
+                c, st["clk"] = st["clk"], None
+                c.stop(); time.sleep(0.5)
+                cs = Q.retry(lambda: Q.clockstats(u))
+                seg = {"segment": segment, "sent": c.sent, "received": cs, "all_received": cs["pulses"] == c.sent, "send_gap_max_ms": round(c.gap_max_ms, 1)}
+                st["clock_segments"].append(seg); log({"clock": seg})
+            else:
+                st["chain"] = False
+                u.req(74, [3])
+
+        def chunk_level(path):
+            def rec():
+                ru = capture.Recorder(path, "usb").start()
+                wait(SETTLE_CHUNK_S)
+                x, rate = ru.stop()
+                return db(rms(x.mean(axis=1)))
+            return rec
+
         def controls(name):
             out = []
             for k in range(A.control_reps):
                 try:
-                    wait(A.control_quiet_s)
+                    q = settle_to_floor(chunk_level(f"{A.out}/{A.label}-{name}{k}-quiet-usb.wav"), A.control_quiet_s, A.control_settle_max_s)
                     w = control_wait(wait, u.send)
                     r = Q.return_capture(u, f"{A.out}/{A.label}-{name}{k}", f"{name}{k}", A.cap_s, w, keep=True)
-                    out.append(control_metrics(r))
+                    out.append(control_judgeable(control_metrics(r), q))
                     log(out[-1])
                 except Exception as e:
                     st["errors"] += 1
@@ -408,13 +496,19 @@ def main(argv=None):
             log({"control": name, "state": unit_state(u, rids, ID["REV"], ID["TYPES"], reset_stats=False)})
             return out
 
-        # ---- (c) the control at the start: the load written, the transport stopped
+        # ---- the soak's preflight: the load without DUB, then with it (ECHO 100 from here on); DESIGN INVALID ends the run here
+        transport_start()
+        W.phase = "preflight"
+        pre = Q.preflight(u, wait, A.preflight_s, lambda: UG.setp(u, ID["DUB"]["ECHO"], Q.DUB_LOAD["ECHO"]))
+        log(pre)
+        if pre["preflight"] != "DESIGN VALID":
+            raise SystemExit(f"{TOOL}: DESIGN INVALID: " + "; ".join(pre["why"]) + ": nothing more is run")
+        transport_stop("preflight")
+        # ---- (c) the control at the start: the load written, DUB on, the transport stopped
         W.phase = "control start"
         ctl0 = controls("control-start")
-        # ---- the load playing on the internal clock
-        r = u.req(74, [1, 1, Q.BANK, Q.BANK, Q.BANK, Q.BANK, 16]); assert r[1] == 0, ("chain set", r)
-        r = u.req(74, [2]); assert r[1] == 0, ("chain start", r)
-        st["chain"] = True
+        # ---- the load playing again
+        transport_start()
         W.phase = "warm-up"
         t0 = time.monotonic()
         wait(A.warmup_s)
@@ -441,18 +535,22 @@ def main(argv=None):
             row["take_failures"] = fl - last_fail if isinstance(fl, int) else None
             last_fail = fl if isinstance(fl, int) else last_fail
             row.update(chain_restarts=st["restarts"], loadavg=loadavg(), pc_events_so_far=len(W.invalid()))
+            if st["clk"]:
+                try:
+                    row.update(clock=Q.clockstats(u), clocks_sent=st["clk"].sent, send_gap_max_ms=round(st["clk"].gap_max_ms, 1))
+                except TimeoutError as e:
+                    row.update(clock={"error": repr(e)[:120]})
             rows.append(row); log(row)
             json.dump(rows, open(f"{A.out}/rows-{A.label}.json", "w"), indent=1, default=str)
             k += 1
         # ---- the end: the transport stopped, (c) the control again
-        st["chain"] = False
-        u.req(74, [3])
+        transport_stop("hold")
         W.phase = "control end"
         ctl1 = controls("control-end")
         end_state = {"answering_at_end": Q.retry(lambda: u.info()["version"]), "take_failures_total": u.trk_off()["failures"] - f0,
-                     "chain_restarts": st["restarts"], "replies_end": Q.replies(u), "errors": st["errors"]}
+                     "chain_restarts": st["restarts"], "replies_end": Q.replies(u), "errors": st["errors"], "clock_segments": st["clock_segments"]}
         log(end_state)
-        return {"rows": rows, "control_start": ctl0, "control_end": ctl1, "end": end_state}
+        return {"rows": rows, "control_start": ctl0, "control_end": ctl1, "end": end_state, "preflight": pre}
 
     res, err = None, None
     st["claimed"] = False
@@ -478,8 +576,14 @@ def main(argv=None):
     out = {"restore": getattr(g, "verified", None), "left": g.left, "marker_removed": removed, "pc_quiet": not st["events"], "invalid_events": st["events"]}
     if isinstance(res, dict):
         rows = res["rows"]
-        v = judge([r.get("return_db") for r in rows], [c.get("return_db") for c in res["control_start"]],
-                  [c.get("return_db") for c in res["control_end"]], not st["events"], [r.get("t_min") for r in rows])
+        bad = [f"{c.get('name')}: " + "; ".join(c.get("not_judgeable_why") or [c.get("error", "?")]) for c in res["control_start"] + res["control_end"] if not c.get("judgeable")]
+        v = judge([r.get("return_db") for r in rows], [c["return_db"] for c in res["control_start"] if c.get("judgeable")],
+                  [c["return_db"] for c in res["control_end"] if c.get("judgeable")], not st["events"], [r.get("t_min") for r in rows],
+                  ctrl_note="; ".join(bad)[:400] or None)
+        v["controls_not_judgeable"] = bad
+        v["clock"] = A.clock
+        if A.clock == "ext":
+            v["all_clocks_received"] = all(x["all_received"] for x in st["clock_segments"]) if st["clock_segments"] else None
         if rows and rows[0].get("bands_db") and rows[-1].get("bands_db"):
             v["bands_last_minus_first_db"] = {b: (round(rows[-1]["bands_db"][b] - rows[0]["bands_db"][b], 2) if rows[0]["bands_db"][b] is not None
                                                   and rows[-1]["bands_db"][b] is not None else None) for b in rows[0]["bands_db"]}
