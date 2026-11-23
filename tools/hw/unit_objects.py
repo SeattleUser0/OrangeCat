@@ -545,7 +545,8 @@ def verify(u, m, log=print):
         # (BUILD.md 7.37, the owner's decision on Q4 case (a)) other bytes: every range must have a known cause (q4_views.CAUSES), else a problem
         import q4_views
         rs = q4_views.explain_object(k, was, bytes(get_object(u, k, o["size"])))
-        bad = [r for r in rs if r["cause"] is None]
+        other_fw = m.get("version") != u.info()["version"]           # (review of 37e4cd7d) an upgrade's causes only across firmwares, never on the seed's own
+        bad = [r for r in rs if r["cause"] is None or not other_fw]
         if bad:
             problems.append(f"object {k}: other bytes, unexplained at {[(r['from'], r['to'] - 1) for r in bad][:6]}")
         else:

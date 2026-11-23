@@ -1521,6 +1521,20 @@ def _review_unit_checks(fw, d):
     gate = [lab for lab, lo, hi, dd in EM.layout(fw)].index("GATE")
     attempt(f"review ({fw}): a track parameter whose default is outside -64..127 (GATE 200) is seeded as it is, not as Put's 127",
             lambda: all(t["p"]["GATE"] == 200 for t in u.music["tracks"]) and m["params"][0][gate] == 200)
+    def same_fw_known_pattern(u=u, m=m):
+        """the seed's phrase stored at version 2 (the Nightly's keep) and the manifest made to say 1: OCP_VER's pattern, on the manifest's own firmware"""
+        import base64
+        pid = m["phrase"]["id"]
+        k = str(68 + pid // 4)
+        b = bytearray(base64.b64decode(m["objects"][k]["data"]))
+        at = 8 + sum(b[2 * x] | b[2 * x + 1] << 8 for x in range(pid % 4))
+        if b[at] != 2:
+            return True                                  # (0.15.0's keep writes version 1: the pattern cannot be made here)
+        b[at] = 1
+        mm = json.loads(json.dumps(m)); mm["objects"][k]["data"] = base64.b64encode(bytes(b)).decode(); mm["objects"][k]["crc"] = zlib_crc(b)
+        v = UO.verify(u, mm, log=quiet)
+        return not v["ok"] and any(p.startswith(f"object {k}") for p in v["problems"]) and not v["explained"]
+    attempt(f"review ({fw}): verify on the seed's own firmware accepts no explained cause: a phrase version 1 -> 2 (OCP_VER's pattern) on the manifest's own firmware is a problem", same_fw_known_pattern)
     attempt(f"review ({fw}): the seed names the preset slots it wrote over (70 held MINE: the backup holds it, the restore puts it back)",
             lambda: m["preset_slots_overwritten"] == [70])
     n0 = len(u.sent)
