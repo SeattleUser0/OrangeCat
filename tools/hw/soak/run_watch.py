@@ -26,6 +26,14 @@ RD_NAMES = ("jumpconnect", "rustdesk", "anydesk", "teamviewer", "teamviewerd", "
             "gnome-remote-desktop-daemon", "vncserver", "tigervncserver")
 RD_IDLE = (("jumpconnect", "--service"), ("jumpconnect", "--minimized"), ("gnome-remote-desktop-daemon", None))   # daemons that run always
 BROWSERS = ("chrome", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "firefox", "firefox-esr", "firefox-bin")
+# (found on the unit, November 23, shim-ext.log) the jump-display watcher (/usr/local/lib/jump-display/watcher.py, root) runs
+# `jumpconnect --sessions --json` every 8-10 s: a query, not a session. A Jump session is the watcher's state file (JUMP_STATE, written
+# when it switches the display for a connection), or a jumpconnect that is neither daemon nor query and lives JUMP_MIN_AGE_S (the session of
+# Nov 23 07:56: jumpconnect pid 2767522, WebRTC's AudioProcessing, ~4 minutes), or a client on a remote-desktop port (Jump's own daemons
+# run as root: their sockets cannot be read; Jump's cloud sessions use WebRTC, not a listening TCP port)
+JUMP_QUERY = ("--sessions", "--json", "--version", "--status", "--help", "-h", "--list", "--info")
+JUMP_WATCHER = "jump-display"
+JUMP_MIN_AGE_S = 5.0
 TICK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
 
@@ -134,6 +142,13 @@ class Proc:
             return None
         return datetime.datetime.fromtimestamp(self.btime() + ticks / TICK).isoformat(timespec="seconds")
 
+    def uptime(self):
+        try:
+            with open(f"{self.root}/uptime") as f:
+                return float(f.read().split()[0])
+        except (OSError, ValueError, IndexError):
+            return None
+
     def alive(self, pid, ticks=None):
         st = self.stat(pid)
         return st is not None and (ticks is None or st[1] == ticks)
@@ -233,6 +248,16 @@ class Watch:
             hops += 1
         return False
 
+    def jump_session(self, a, st):
+        """a jumpconnect that is neither daemon (rd_idle) nor a query: not a query flag, not the jump-display watcher's child, alive
+        JUMP_MIN_AGE_S (a younger one is looked at again at the next scan)"""
+        if any(x in JUMP_QUERY for x in a[1:]):
+            return False
+        if JUMP_WATCHER in " ".join(self.p.argv(st[0]) or []):
+            return False
+        up = self.p.uptime()
+        return up is None or up - st[1] / TICK >= JUMP_MIN_AGE_S
+
     def mtimes(self):
         out = {}
         for path in self.locks:
@@ -270,6 +295,8 @@ class Watch:
             if kind == "browser" and self.browser_ancestor(pid, stats):
                 continue
             idle = kind == "remote-desktop" and rd_idle(name, a)
+            if kind == "remote-desktop" and name == "jumpconnect" and not idle and not self.jump_session(a, st):
+                continue
             found.append({"kind": kind, "name": name, "pid": pid, "cmdline": " ".join(a)[:120], "start": self.p.start_iso(st[1]),
                           "key": (kind, pid, st[1]), "idle": idle})
         for path, pid in held_locks(self.p, self.locks):

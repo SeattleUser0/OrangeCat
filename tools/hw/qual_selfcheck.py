@@ -2059,7 +2059,11 @@ class FakeProc:
         os.makedirs(os.path.join(root, "net"), exist_ok=True)
         open(os.path.join(root, "stat"), "w").write("cpu  1 2 3\nbtime 1795000000\n")
         self.locks, self.tcp = [], []
+        self.set_uptime(100000.0)
         self.flush()
+
+    def set_uptime(self, secs):
+        open(os.path.join(self.root, "uptime"), "w").write(f"{secs:.2f} 0.00\n")
 
     def add(self, pid, argv, ppid=1, start=1000):
         d = os.path.join(self.root, str(pid))
@@ -2277,8 +2281,40 @@ def watch_checks():
                     lambda: (n["next"]["clock"], n["next"]["fx"]) == tuple(o1[2]) and n["cells"][1]["done"])
             p = subprocess.run([sys.executable, os.path.join(HERE, "soak", "qual_soak.py"), d, "--next"], capture_output=True, text=True)
             attempt("watch: qual_soak.py OUT --next prints the next command", lambda: p.returncode == 0 and "next: $PY tools/hw/soak/qual_soak.py" in p.stdout)
-        # ---- the review of a9486c01 (each fails on 694424ff)
         quiet = lambda r: last(r[1]).get("VERDICT") == "FAIL" and not last(r[1]).get("invalid_events") and r[3] is False
+        # ---- found on the unit (shim-ext.log, November 23): the jump-display watcher's queries (each fails on d2da1e1e)
+        def watcher_queries(fp, d, l):
+            for k in range(4):                           # (every 8 s on the unit; here every 0.12 s, each gone before the next)
+                pid = 6100 + k
+                fp.add(pid, ["/usr/libexec/jump/jumpconnect", "--sessions", "--json"], ppid=2516, start=7000 + k)
+                time.sleep(0.12)
+                fp.remove(pid)
+            fp.add(6110, ["/usr/libexec/jump/jumpconnect", "--sessions", "--json"], ppid=2516, start=7100)    # (one alive at the end)
+        jw = lambda fp, d, l: fp.add(2516, ["/usr/bin/python3", "-I", "/usr/local/lib/jump-display/watcher.py"], start=400)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (unit, Nov 23): the jump-display watcher's `jumpconnect --sessions --json` queries throughout the run (no session) -> a quiet run, normal verdict",
+                    lambda: quiet(soak(d, before=jw, during=watcher_queries)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (unit): a jumpconnect query (`--version`, `--status`) from elsewhere is not a session",
+                    lambda: quiet(soak(d, during=lambda fp, d, l: (fp.add(6200, ["/usr/libexec/jump/jumpconnect", "--version"], start=7000),
+                                                                  fp.add(6201, ["/usr/libexec/jump/jumpconnect", "--status"], start=7000)))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (unit): Nov 23 07:56's real session (a jumpconnect child of the --service daemon, no query flag, minutes long) still counts, "
+                    "with the watcher's queries beside it",
+                    lambda: invalid_with("remote-desktop", "jumpconnect", 6300)(soak(d, before=jw, during=lambda fp, d, l: (
+                        fp.add(6300, ["/usr/libexec/jump/jumpconnect"], ppid=2511, start=7000), watcher_queries(fp, d, l)))))
+
+        def young_then_old(fp, d, l):
+            fp.set_uptime(70.0 + 1.0)                    # (started 1 s ago: not yet; gone young: never)
+            fp.add(6400, ["/usr/libexec/jump/jumpconnect", "--x"], ppid=2511, start=7000)
+            fp.add(6401, ["/usr/libexec/jump/jumpconnect", "--y"], ppid=2511, start=7000)
+            time.sleep(0.15)
+            fp.remove(6401)
+            fp.set_uptime(70.0 + 10.0)                   # (6400 now 10 s old: a session)
+        with tempfile.TemporaryDirectory() as d:
+            attempt(f"watch (unit): a jumpconnect counts once it has lived {5.0:.0f} s; one that exits younger never",
+                    lambda: (lambda r: [e["pid"] for e in last(r[1]).get("invalid_events", [])] == [6400])(soak(d, during=young_then_old)))
+        # ---- the review of a9486c01 (each fails on 694424ff)
 
         def children(fp, d, l):
             fp.add(5300, ["/opt/google/chrome/chrome", "--type=renderer", "--lang=en"], ppid=300, start=7000)
