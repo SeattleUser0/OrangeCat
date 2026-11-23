@@ -485,6 +485,77 @@ def next_cell(out_dir, blocks=(1, 2)):
     return {"cells": cells, "next": nxt, "for_the_lead": look, "not_counted": other}
 
 
+def resolve_ids(u, tool):
+    """(Round 32, shared with shimmer_hold.py) every id the load writes, by its label (UG.Ids), into ID; -> (ids, DIV's 1/16 value, VCE's MONO value)"""
+    ids = UG.Ids(u, tool)
+    ID.update(REV=ids.t("REV"), DLY=ids.t("DLY"), CHO=ids.t("CHO"), DUB=ids.dub(), LEN=ids.t_first("LEN"), DIV=ids.t_first("DIV"),
+              CHRD=ids.t_first("CHRD"), VOIC=ids.t_first("VOIC"), VCE=ids.t_first("VCE"), G_BPM=ids.g("BPM"), G_CLK=ids.g("CLK"))
+    ID["G_RTYPE"], ID["TYPES"] = ids.reverb_type()
+    dn = next(d for d in ids.tp if d["id"] == ID["DIV"])
+    div16 = dn["min"] + dn["names"].index("1/16")
+    vn = next(d for d in ids.tp if d["id"] == ID["VCE"])
+    mono = vn["min"] + vn["names"].index("MONO")
+    return ids, div16, mono
+
+
+def write_load(u, info, rtype_name, div16, mono):
+    """(Round 32, shared with shimmer_hold.py) the load (BUILD.md 7.50) written, ids from resolve_ids: everything but DUB's ECHO (the caller turns it on)"""
+    # ---- the load (BUILD.md 7.50): VA BASS MONO's bass line, two DRUM-X lanes, track 4 DRUM-X resting (960 B of state, not a MACRO's 11 KB); REVERB 64 everywhere; DUB on track 1 written but ECHO
+    va, tr = u.preset_number("MACRO", "VA BASS"), u.preset_number("DRUM-X", "TECHNO RAW")
+    nstep = info["nstep"]
+    for t, (eng, pn) in enumerate((("MACRO", va), ("DRUM-X", tr), ("DRUM-X", tr), ("DRUM-X", tr))):
+        u.preset(t, fm1hw.ENGINES[eng], pn)
+        u.mix(t, 0)
+        for i in range(nstep):
+            note = BASS[i % len(BASS)] if t == 0 else DRUMS.get(t, {}).get(i % 16)
+            if note is not None:
+                u.step(t, i, (note,))
+            else:
+                u.step(t, i, (), time_=2)
+    for t in range(4):
+        u.select(t)
+        for p, v in ((ID["REV"], 64), (ID["DLY"], 0), (ID["CHO"], 0)):
+            UG.setp(u, p, v)
+        for p, v in ((ID["LEN"], 16), (ID["DIV"], div16), (ID["CHRD"], 0), (ID["VOIC"], 0)):
+            UG.setp(u, p, v)
+        UG.setp(u, ID["DUB"]["ECHO"], 0)
+    u.select(0)
+    UG.setp(u, ID["VCE"], mono)
+    rtype = ID["TYPES"].index(rtype_name)
+    for gid, v in ((ID["G_RTYPE"], rtype), (ID["G_BPM"], BPM)):
+        if u.get_global(gid) != v:
+            u.set_global(gid, v)
+    time.sleep(1.5)
+    u.select(0)
+    UG.write_dub(u, ID["DUB"], {k: v for k, v in DUB_LOAD.items() if k != "ECHO"})     # (the times first: ECHO, the preflight's second half, sizes the line)
+    time.sleep(1.5)
+
+
+def return_capture(u, prefix, name, cap_s, wait, keep=False):
+    """(Round 32, shared with shimmer_hold.py) cap_s: the load, then the four tracks muted for 2 s (put back after): the effect's return is the
+    USB capture's RMS 0.15 .. 1.15 s after the mute; keep: also the USB samples, their rate and the mute's time ("_usb": (x, rate, t_mute))"""
+    t_rec = time.monotonic()
+    ra = capture.Recorder(f"{prefix}-a4c.wav", "audio4c").start()
+    ru = capture.Recorder(f"{prefix}-usb.wav", "usb").start()
+    wait(max(1.0, cap_s - 2.0))
+    t_mute = time.monotonic() - t_rec
+    for t in range(4):
+        u.mix(t, 1)
+    wait(2.0)
+    for t in range(4):
+        u.mix(t, 0)
+    xa, rate_a = ra.stop(); xu, rate_u = ru.stop()
+    m = xu.mean(axis=1)
+    seg = m[int((t_mute + 0.15) * rate_u):int((t_mute + 1.15) * rate_u)]
+    pre = m[int(0.5 * rate_u):int(max(0.6, t_mute - 0.1) * rate_u)]
+    ret = {"name": name, "return_db": round(float(20 * np.log10(max(np.sqrt(np.mean(seg ** 2)) if len(seg) else 0.0, 1e-9))), 2),
+           "playing_rms_db": round(float(20 * np.log10(max(np.sqrt(np.mean(pre ** 2)) if len(pre) else 0.0, 1e-9))), 2),
+           "mute_at_s": round(t_mute, 3), **analyse_pair(xa, rate_a, xu, rate_u), "fx_table": UG.fx_table(u)}
+    if keep:
+        ret["_usb"] = (xu, rate_u, t_mute)
+    return ret
+
+
 def main():
     global A
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -585,14 +656,7 @@ def main():
         tracked(u, tmo)
         info = u.info()
         gl = governor_line()                              # (before anything is written: a changed governor refuses here)
-        ids = UG.Ids(u, "qual_soak")
-        ID.update(REV=ids.t("REV"), DLY=ids.t("DLY"), CHO=ids.t("CHO"), DUB=ids.dub(), LEN=ids.t_first("LEN"), DIV=ids.t_first("DIV"),
-                  CHRD=ids.t_first("CHRD"), VOIC=ids.t_first("VOIC"), VCE=ids.t_first("VCE"), G_BPM=ids.g("BPM"), G_CLK=ids.g("CLK"))
-        ID["G_RTYPE"], ID["TYPES"] = ids.reverb_type()
-        dn = next(d for d in ids.tp if d["id"] == ID["DIV"])
-        div16 = dn["min"] + dn["names"].index("1/16")
-        vn = next(d for d in ids.tp if d["id"] == ID["VCE"])
-        mono = vn["min"] + vn["names"].index("MONO")
+        ids, div16, mono = resolve_ids(u, "qual_soak")
         tab = UG.fx_table(u)
         latch0 = fx_latch(u, (7,)) if A.fx in ("BASE", "REV") else None    # (Round 32) read only: a latch left on would play under BASE and REV
         mods = u.modules()
@@ -627,35 +691,7 @@ def main():
         st["midicap"] = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "midicap.py"), mcap])
         r0 = replies(u, True)
         log({"replies_reset": r0 is not None})
-        # ---- the load (BUILD.md 7.50): VA BASS MONO's bass line, two DRUM-X lanes, track 4 DRUM-X resting (960 B of state, not a MACRO's 11 KB); REVERB 64 everywhere; DUB on track 1 written but ECHO
-        va, tr = u.preset_number("MACRO", "VA BASS"), u.preset_number("DRUM-X", "TECHNO RAW")
-        nstep = info["nstep"]
-        for t, (eng, pn) in enumerate((("MACRO", va), ("DRUM-X", tr), ("DRUM-X", tr), ("DRUM-X", tr))):
-            u.preset(t, fm1hw.ENGINES[eng], pn)
-            u.mix(t, 0)
-            for i in range(nstep):
-                note = BASS[i % len(BASS)] if t == 0 else DRUMS.get(t, {}).get(i % 16)
-                if note is not None:
-                    u.step(t, i, (note,))
-                else:
-                    u.step(t, i, (), time_=2)
-        for t in range(4):
-            u.select(t)
-            for p, v in ((ID["REV"], 64), (ID["DLY"], 0), (ID["CHO"], 0)):
-                UG.setp(u, p, v)
-            for p, v in ((ID["LEN"], 16), (ID["DIV"], div16), (ID["CHRD"], 0), (ID["VOIC"], 0)):
-                UG.setp(u, p, v)
-            UG.setp(u, ID["DUB"]["ECHO"], 0)
-        u.select(0)
-        UG.setp(u, ID["VCE"], mono)
-        rtype = ID["TYPES"].index(lv["rtype"])
-        for gid, v in ((ID["G_RTYPE"], rtype), (ID["G_BPM"], BPM)):
-            if u.get_global(gid) != v:
-                u.set_global(gid, v)
-        time.sleep(1.5)
-        u.select(0)
-        UG.write_dub(u, ID["DUB"], {k: v for k, v in DUB_LOAD.items() if k != "ECHO"})     # (the times first: ECHO, the preflight's second half, sizes the line)
-        time.sleep(1.5)
+        write_load(u, info, lv["rtype"], div16, mono)
         # ---- the DIN row (a check before an external run)
         if A.din_row:
             port = next((n for n in mido.get_output_names() if "DIN" in n), None)
@@ -698,24 +734,8 @@ def main():
                 poll(); time.sleep(0.5)
 
         def ret_capture(name):
-            """cap-s: the load, then the four tracks muted for 2 s: the effect's return after the mute"""
-            t_rec = time.monotonic()
-            ra = capture.Recorder(f"{A.out}/{A.label}-{name}-a4c.wav", "audio4c").start()
-            ru = capture.Recorder(f"{A.out}/{A.label}-{name}-usb.wav", "usb").start()
-            wait(max(1.0, A.cap_s - 2.0))
-            t_mute = time.monotonic() - t_rec
-            for t in range(4):
-                u.mix(t, 1)
-            wait(2.0)
-            for t in range(4):
-                u.mix(t, 0)
-            xa, rate_a = ra.stop(); xu, rate_u = ru.stop()
-            m = xu.mean(axis=1)
-            seg = m[int((t_mute + 0.15) * rate_u):int((t_mute + 1.15) * rate_u)]
-            pre = m[int(0.5 * rate_u):int(max(0.6, t_mute - 0.1) * rate_u)]
-            ret = {"name": name, "return_db": round(float(20 * np.log10(max(np.sqrt(np.mean(seg ** 2)) if len(seg) else 0.0, 1e-9))), 2),
-                   "playing_rms_db": round(float(20 * np.log10(max(np.sqrt(np.mean(pre ** 2)) if len(pre) else 0.0, 1e-9))), 2),
-                   "mute_at_s": round(t_mute, 3), **analyse_pair(xa, rate_a, xu, rate_u), "fx_table": UG.fx_table(u)}
+            """cap-s: the load, then the four tracks muted for 2 s: the effect's return after the mute (return_capture)"""
+            ret = return_capture(u, f"{A.out}/{A.label}-{name}", name, A.cap_s, wait)
             log(ret)
             return ret
 
