@@ -7,6 +7,7 @@ for today's firmware, with midicap.py beside it.
   qual_soak.py OUT LABEL --clock int|ext --fx FX|REV [--minutes 120] [--period-min 10] [--sample-s 20] [--warmup-s 120] [--cap-s 10]
                [--din-row] [--block N] [--preflight-s 60] [--preflight-only]
   qual_soak.py --order BLOCK          the four cells of a block in 7.37's order: random.Random(20261114 + BLOCK).shuffle
+  qual_soak.py OUT --next             (Round 32) from OUT's run logs: each cell's runs and verdicts in the drawn order, and the next cell to run
 
 THE LOAD (7.37 Q1, Round 31's: BUILD.md 7.50 has the arithmetic): pattern bank 8 (index 7, saved and put back), LEN 16, DIV 1/16, CHRD OFF,
 120 BPM. Track 1 MACRO VA BASS, VCE MONO, one note a step (C3 G3 C4 G3, a bass line); track 2 DRUM-X TECHNO RAW, the kick (36) on every beat
@@ -57,6 +58,13 @@ restore left it (no DUB TAPE or REVERB MODES instance playing: else refused); --
 an interval row that raised an error fails PASS_MARK; the 3 dB return rule needs both returns over -90 dBFS; PASS_MARK_fails names each part.
 SAFETY: unit_guard.py (a complete backup first, autosave held off by the keep-alive, the step-exact restore read back, a host suite on the PC
 refuses the run). --minutes N for a rehearsal of a few minutes (--warmup-s and --period-min shorten with it if given).
+(Round 32, BUILD.md 7.37, the owner's decisions on Q1's quiet PC) THE WHOLE RUN WATCHED (run_watch.py, /proc every 2 s, no subprocess): another
+suite (the locks /tmp/oc-suite.lock.1/.2 and /tmp/tabby-suite.lock held, read from /proc/locks; make, run_tests.sh, ci_step.py build|test,
+build.py outside the soak's tree), a remote-desktop session (Jump's state file, a jumpconnect other than its two daemons, rustdesk, anydesk,
+teamviewer, x11vnc, xrdp, a client on a remote-desktop port), a chrome / chromium / firefox process started after the run began. At the start
+they refuse the run; during it they make it INVALID ("VERDICT": "INVALID", PASS_MARK null and not judged, each thing seen and when); the run
+still ends and restores. The other verdicts: PASS, FAIL, NOT JUDGED. THE MARKER /tmp/oc-soak-running (label, pid, start, expected end; atomic)
+before the backup, removed on every exit; another live soak's refuses the start, a stale one is replaced and logged.
 """
 import argparse
 import datetime
@@ -75,8 +83,13 @@ import mido                                             # noqa: E402
 import fm1hw, capture                                   # noqa: E402
 from fm1hw import v14                                   # noqa: E402
 import unit_guard as UG                                 # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import run_watch as RW                                  # noqa: E402
 
 BANK, BPM = 7, 120
+# (Round 32) the watch and the marker (BUILD.md 7.37): module values so the host checks point them at a fake /proc
+WATCH_PROC, WATCH_LOCKS, WATCH_JUMP, MARKER_PATH, WATCH_S = "/proc", RW.LOCKS, RW.JUMP_STATE, RW.MARKER, 2.0
+SETTLE_S = 300.0                                         # (the expected end's allowance: the backup, the load, the restore)
 A = None
 ID = {}
 # the load (BUILD.md 7.50): track 1's bass line (one note a step, VA BASS MONO), the DRUM-X lanes of tracks 2 and 3 (step index: note)
@@ -397,11 +410,87 @@ def analyse_pair(xa, rate_a, xu, rate_u):
             "playing": round(sum(1 for v in win if v > 1e-6) / max(1, len(win)), 2)}
 
 
+def expected_end(a, start):
+    """(Round 32) the marker's expected end: the preflight's two halves, the DIN row, the warm-up and the minutes, plus SETTLE_S"""
+    s = 2 * a.preflight_s + (20.0 if a.din_row else 0.0) + SETTLE_S + (0.0 if a.preflight_only else a.warmup_s + a.minutes * 60.0)
+    return start + datetime.timedelta(seconds=s)
+
+
+def judge(out, res, fx, clock, events):
+    """(Round 32) the run's verdict into out: INVALID when the watch saw anything during the run (PASS_MARK not computed: null, not judged);
+    else PASS / FAIL from PASS_MARK; NOT JUDGED for BASE, --preflight-only, DESIGN INVALID or an error"""
+    if events:
+        out["VERDICT"] = "INVALID"
+        out["PASS_MARK"] = None
+        out["PASS_MARK_not_judged"] = (f"INVALID: {len(events)} thing(s) seen during the run (the first: {events[0]['kind']} {events[0]['name']} "
+                                       f"pid {events[0]['pid']} at {events[0]['t_s']} s, {events[0]['phase']}): redo this cell in the next free window")
+        out["invalid_events"] = events
+        return out
+    if isinstance(res, dict) and "preflight" in res:
+        out["preflight"] = res["preflight"]["preflight"]
+    elif isinstance(res, dict):
+        v = res["verdict"]
+        if v.get("latch_at_end"):
+            out["PASS_MARK_why_false"] = f"the latch was lost during the run: {v['latch_at_end']}"
+        out["PASS_MARK_fails"] = soak_problems(v, res["end"], clock, out["restore"], out["left"], out.get("objects_1_up_identical"))
+        out["PASS_MARK"] = pass_mark(fx, not v.get("latch_at_end") and not out["PASS_MARK_fails"])
+    pm = out.get("PASS_MARK")
+    out["VERDICT"] = "PASS" if pm is True else "FAIL" if pm is False else "NOT JUDGED"
+    return out
+
+
+def run_logs(out_dir):
+    """(Round 32) every run in OUT's qual-*.log: [{label, block, clock, fx, preflight_only, verdict, file}] (a log appended twice holds two runs)"""
+    import glob
+    runs = []
+    for f in sorted(glob.glob(os.path.join(out_dir, "qual-*.log"))):
+        cur = None
+        for line in open(f, errors="replace"):
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict):
+                continue
+            if "image" in o and "clock" in o and "fx" in o:
+                cur = {"label": o.get("label"), "block": o.get("block"), "clock": o.get("clock"), "fx": o.get("fx"),
+                       "preflight_only": bool(o.get("preflight_only")), "verdict": "UNFINISHED", "start": f"{o.get('day')} {o.get('time_of_day')}", "file": f}
+                runs.append(cur)
+            elif cur is not None and ("VERDICT" in o or ("restore" in o and "timeouts" in o)):
+                pm = o.get("PASS_MARK")
+                cur["verdict"] = o.get("VERDICT") or ("PASS" if pm is True else "FAIL" if pm is False else "NOT JUDGED")
+                if o.get("preflight") and "VERDICT" not in o:
+                    cur["preflight_only"] = True
+    return runs
+
+
+def next_cell(out_dir, blocks=(1, 2)):
+    """(Round 32) the drawn order (block 1 then 2, each by order()) against OUT's runs: each cell's runs, and the first cell without a PASS or
+    FAIL run (an INVALID one is redone; a cell whose last run ended NOT JUDGED or UNFINISHED is named for the lead's look)"""
+    runs = run_logs(out_dir)
+    cells, nxt, look = [], None, []
+    for b in blocks:
+        for clock, fx in order(b):
+            mine = [r for r in runs if r["block"] == b and r["clock"] == clock and r["fx"] == fx and not r["preflight_only"]]
+            done = any(r["verdict"] in ("PASS", "FAIL") for r in mine)
+            c = {"block": b, "clock": clock, "fx": fx, "runs": [(r["label"], r["verdict"]) for r in mine], "done": done}
+            if mine and not done and mine[-1]["verdict"] in ("NOT JUDGED", "UNFINISHED"):
+                look.append(c)
+            cells.append(c)
+            if nxt is None and not done:
+                label = f"Q1-B{b}-{clock}-{fx}-{len(mine) + 1}"
+                nxt = {**c, "label": label, "command": f"$PY tools/hw/soak/qual_soak.py {out_dir} {label} --clock {clock} --fx {fx} --block {b}"
+                       + (" --din-row" if clock == "ext" else "")}
+    other = [(r["label"], r["fx"], r["verdict"]) for r in runs if r["block"] not in blocks or r["fx"] == "BASE" or r["preflight_only"]]
+    return {"cells": cells, "next": nxt, "for_the_lead": look, "not_counted": other}
+
+
 def main():
     global A
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", nargs="?"); ap.add_argument("label", nargs="?")
     ap.add_argument("--order", type=int, help="print a block's order and exit")
+    ap.add_argument("--next", action="store_true", help="(Round 32) OUT's runs against the drawn order: the next cell to run")
     ap.add_argument("--clock", choices=("int", "ext"))
     ap.add_argument("--fx", choices=tuple(LEVELS))
     ap.add_argument("--minutes", type=float, default=120.0)
@@ -417,6 +506,17 @@ def main():
     if A.order is not None:
         print(json.dumps({"block": A.order, "order": order(A.order)}))
         return 0
+    if A.next:
+        if not A.out:
+            ap.error("--next needs OUT")
+        n = next_cell(A.out)
+        for c in n["cells"]:
+            print(f"block {c['block']} {c['clock']:3} {c['fx']:3}: {'done' if c['done'] else 'to run'}  {c['runs']}")
+        for c in n["for_the_lead"]:
+            print(f"for the lead: block {c['block']} {c['clock']} {c['fx']}: the last run ended {c['runs'][-1][1]}")
+        print("next: " + (n["next"]["command"] if n["next"] else "none: every cell has a PASS or FAIL run"))
+        print(json.dumps(n, default=str))
+        return 0
     if not (A.out and A.label and A.clock and A.fx):
         ap.error("OUT LABEL --clock --fx are needed (or --order BLOCK)")
     if args_problem(A):
@@ -428,7 +528,33 @@ def main():
     tmo = f"{A.out}/timeouts-{A.label}.jsonl"
     mcap = f"{A.out}/midicap-{A.label}.jsonl"
     g = UG.Guard("qual_soak", A.out, A.label)
-    st = {"clk": None, "midicap": None, "restarts": 0, "row_errors": 0, "din": None}
+    st = {"clk": None, "midicap": None, "restarts": 0, "row_errors": 0, "din": None, "events": []}
+
+    # ---- (Round 32, BUILD.md 7.37) the PC watched from before the backup, the marker written
+    def term(*_):
+        raise KeyboardInterrupt("SIGTERM")
+    import signal
+    signal.signal(signal.SIGTERM, term)                  # (before the marker: a SIGTERM from here on reaches the finally that removes it)
+    W = RW.Watch(proc=WATCH_PROC, locks=WATCH_LOCKS, jump_state=WATCH_JUMP)
+    busy = W.start_check()
+    if busy:
+        log({"refused": "the PC is not quiet at the start", "seen": busy})
+        raise SystemExit("qual_soak: refusing to run: the PC is not quiet (BUILD.md 7.37): "
+                         + "; ".join(f"{x['kind']} {x['name']} pid {x['pid']} ({x['cmdline'][:60]})" for x in busy))
+    t_start = datetime.datetime.now()
+    M = RW.Marker(MARKER_PATH, proc=WATCH_PROC)
+    stale = M.claim({"label": A.label, "out": os.path.abspath(A.out), "clock": A.clock, "fx": A.fx, "block": A.block,
+                     "start": t_start.isoformat(timespec="seconds"), "expected_end": expected_end(A, t_start).isoformat(timespec="seconds")})
+    if stale is not None:
+        print(f"qual_soak: a stale {MARKER_PATH} replaced (its soak is gone): {stale}", flush=True)
+        log({"marker_stale_replaced": stale})
+
+    def seen(ev):
+        print(f"qual_soak: RUN INVALID: {ev['kind']} {ev['name']} pid {ev['pid']} ({ev['cmdline'][:80]}), started {ev['start']}, seen {ev['t_s']} s "
+              f"into the run ({ev['phase']}): the run goes on to its end and its restore (Ctrl-C ends it now; the restore runs)", flush=True)
+        log({"watch_event": ev})
+    W.on_event = seen
+    W.phase = "backup"
 
     def stop_transport():
         c, st["clk"] = st["clk"], None
@@ -448,6 +574,14 @@ def main():
     arm_latch_release(g, st, log)                        # (Round 32) let go on every exit after the latch, inside or outside the guard
 
     def body(u):
+        try:
+            return run_body(u)
+        finally:
+            st["events"] = W.stop()                       # (the watch ends with the run's body: the restore after it is not the run)
+            W.phase = "restore"
+
+    def run_body(u):
+        W.phase = "setup"
         tracked(u, tmo)
         info = u.info()
         gl = governor_line()                              # (before anything is written: a changed governor refuses here)
@@ -484,7 +618,7 @@ def main():
         sp = start_problem(tab, A.fx, latch0)
         if sp:
             raise SystemExit(f"qual_soak: refusing to run: {sp} (7.37: every run starts from the unit as the previous run's restore left it)")
-        head = {"image": UG.image_identity(u), "note": BASE_NOTE if A.fx == "BASE" else None, "label": A.label, "version": info["version"], "clock": A.clock, "fx": A.fx, "block": A.block, "day": now.strftime("%Y-%m-%d %A"),
+        head = {"image": UG.image_identity(u), "note": BASE_NOTE if A.fx == "BASE" else None, "label": A.label, "version": info["version"], "clock": A.clock, "fx": A.fx, "block": A.block, "preflight_only": A.preflight_only, "day": now.strftime("%Y-%m-%d %A"),
                 "time_of_day": now.strftime("%H:%M"), "minutes": A.minutes, "period_min": A.period_min, "sample_s": A.sample_s, "warmup_s": A.warmup_s,
                 "ids": ids.found, "types": ID["TYPES"], "fx_table": tab, "modules": mods, "pack": u.pack_state(), "backup": g.backup, "governor": gl}
         log(head)
@@ -586,6 +720,7 @@ def main():
             return ret
 
         # ---- the preflight: the load without DUB, then with it; DESIGN INVALID stops here (the guard's restore follows)
+        W.phase = "preflight"
         pre = preflight(u, wait, A.preflight_s, lambda: UG.setp(u, ID["DUB"]["ECHO"], DUB_LOAD["ECHO"]))
         log(pre)
         ok, why = pre["preflight"] == "DESIGN VALID", pre["why"]
@@ -594,10 +729,13 @@ def main():
         if A.preflight_only:
             return {"preflight": pre}
         t0 = time.monotonic()
+        W.phase = "warm-up"
         wait(A.warmup_s)
         u.stats(reset=True)
         f0 = u.trk_off()["failures"]
+        W.phase = "capture first"
         first = ret_capture("cap-first")
+        W.phase = "intervals"
         rows, nxt, last_fail = [], A.period_min * 60.0, f0
         end_s = A.minutes * 60.0
         while (el := time.monotonic() - t0 - A.warmup_s) < end_s - max(A.cap_s + 5.0, 15.0):
@@ -626,7 +764,9 @@ def main():
                     st["row_errors"] += 1                # (the counters were reset at the row's start: this interval is unread)
                     log({"t_min": round(el / 60, 2), "error": repr(e)[:200], "row_errors": st["row_errors"]})
             time.sleep(0.5)
+        W.phase = "capture last"
         last = ret_capture("cap-last")
+        W.phase = "end"
         while time.monotonic() - t0 - A.warmup_s < end_s:
             poll(); time.sleep(0.5)
         si = u.stats()
@@ -661,11 +801,15 @@ def main():
 
     res, err = None, None
     try:
+        W.start(WATCH_S)
         res = UG.run_guarded(g, body)
     except BaseException as e:                           # (the restore has run: the timeouts and the backups are still read below)
         err = e
         log({"error": repr(e)[:300]})
     finally:
+        st["events"] = W.stop() if not st["events"] else st["events"]
+        if M.release():
+            log({"marker_removed": MARKER_PATH})
         if st["midicap"]:
             st["midicap"].terminate()
             try:
@@ -705,15 +849,9 @@ def main():
             out["objects_1_up_identical"] = None
     if A.fx == "BASE":
         out["note"] = BASE_NOTE
-    if isinstance(res, dict) and "preflight" in res:
-        out["preflight"] = res["preflight"]["preflight"]
-    elif isinstance(res, dict):
-        v = res["verdict"]
-        if v.get("latch_at_end"):
-            out["PASS_MARK_why_false"] = f"the latch was lost during the run: {v['latch_at_end']}"
-        out["PASS_MARK_fails"] = soak_problems(v, res["end"], A.clock, out["restore"], out["left"], out.get("objects_1_up_identical"))
-        out["PASS_MARK"] = pass_mark(A.fx, not v.get("latch_at_end") and not out["PASS_MARK_fails"])
+    judge(out, res, A.fx, A.clock, st["events"])
     log(out)
+    print(f"qual_soak: VERDICT {out['VERDICT']}" + (f": {out['PASS_MARK_not_judged']}" if out["VERDICT"] == "INVALID" else ""), flush=True)
     if A.fx == "BASE":
         print(f"qual_soak: {BASE_NOTE}", flush=True)
     if isinstance(err, KeyboardInterrupt):

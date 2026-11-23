@@ -27,6 +27,10 @@ tables (web/app/lib/fw_tables.js, generated from tests/web_tables.c with the Nig
  10. (BUILD.md 7.37, the owner's decision on Q4 case (a); q4a_checks, q4a_case_checks, in REMOTE_ONLY too) q4_install.py case a on the mock
      editor and its mock AUDIO4c: equal views pass (DUB's conversion normalised), a changed note fails, a render beyond the tolerance (from the
      repeats) fails, no AUDIO4c refuses; q4_views' stored diff: the Nov 22 differences explained and passing, each unexplained kind failing
+ 11. (BUILD.md 7.37, the owner's decisions on Q1's quiet PC; watch_checks; WATCH_ONLY=1: only these) qual_soak.py's main on a fake /proc and a
+     fake guard: a suite lock taken, a `make suite-run`, a jumpconnect session (and Jump's state file), a chrome started mid-run -> INVALID with
+     the event; a quiet run (idle Jump daemons, a browser open before, a browser of the soak's own tree) -> PASS / FAIL; /tmp/oc-soak-running
+     written and removed (also on an exception); a stale marker replaced and logged, a live one refusing; a suite at the start refusing; --next
   ~/fm1-hw/hwvenv/bin/python3 tools/hw/qual_selfcheck.py        (exit 0: every check passed)
 """
 import contextlib
@@ -608,6 +612,10 @@ def cdp_retry_checks(driver=os.path.join(HERE, "cdp_install.mjs")):
 
 
 def main():
+    if os.environ.get("WATCH_ONLY"):                     # (Round 32) only the quiet-PC checks (no unit, no browser, no node)
+        watch_checks()
+        print(f"\n{len(FAILS)} failed" if FAILS else "\nevery check passed")
+        return 1 if FAILS else 0
     if os.environ.get("REMOTE_ONLY"):                    # (Round 32) only the unattended-objects checks (no Chrome, no node page)
         remote_checks()
         print(f"\n{len(FAILS)} failed" if FAILS else "\nevery check passed")
@@ -709,6 +717,7 @@ def main():
     q23_checks()
     q2b_checks()
     remote_checks()
+    watch_checks()
     print(f"\n{len(FAILS)} failed" if FAILS else "\nevery check passed")
     return 1 if FAILS else 0
 
@@ -2023,6 +2032,240 @@ def _remote_q4_checks():
         for k, v in saved.items():
             setattr(Q4, k, v)
         F.Unit, UO.suites_running = real_unit, real_suites
+
+
+
+# ---------------------------------------------------------------------------------------------------- (Round 32) the quiet PC: watch_checks
+class FakeProc:
+    """a /proc in a directory: pids with cmdline and stat, /proc/stat's btime, /proc/locks, /proc/net/tcp[6]"""
+    HDR = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+
+    def __init__(self, root):
+        self.root = root
+        os.makedirs(os.path.join(root, "net"), exist_ok=True)
+        open(os.path.join(root, "stat"), "w").write("cpu  1 2 3\nbtime 1795000000\n")
+        self.locks, self.tcp = [], []
+        self.flush()
+
+    def add(self, pid, argv, ppid=1, start=1000):
+        d = os.path.join(self.root, str(pid))
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, "cmdline"), "wb").write(b"\0".join(a.encode() for a in argv) + b"\0")
+        open(os.path.join(d, "stat"), "w").write(f"{pid} ({os.path.basename(argv[0])[:15]}) S {ppid} {pid} {pid} 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {start} 1000 100\n")
+
+    def remove(self, pid):
+        import shutil
+        shutil.rmtree(os.path.join(self.root, str(pid)), ignore_errors=True)
+
+    def lock(self, path, pid):
+        st = os.stat(path)
+        self.locks.append(f"{len(self.locks) + 1}: FLOCK  ADVISORY  WRITE {pid} {os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino} 0 EOF")
+        self.flush()
+
+    def flush(self):
+        open(os.path.join(self.root, "locks"), "w").write("".join(x + "\n" for x in self.locks))
+        open(os.path.join(self.root, "net", "tcp"), "w").write(self.HDR + "".join(self.tcp))
+        open(os.path.join(self.root, "net", "tcp6"), "w").write(self.HDR)
+
+
+def watch_checks():
+    """(Round 32, BUILD.md 7.37, the owner's decisions on Q1's quiet PC) qual_soak.py's main with the guard faked (no unit), on a fake /proc"""
+    spec = importlib.util.spec_from_file_location("qual_soak_watch", os.path.join(HERE, "soak", "qual_soak.py"))
+    try:
+        Q = importlib.util.module_from_spec(spec); spec.loader.exec_module(Q)
+    except BaseException as e:                           # noqa: BLE001
+        check(False, f"watch: qual_soak.py imports with its watch (raised {e!r:.120})")
+        return
+    me = os.getpid()
+    real_guard, real_run = UG.Guard, UG.run_guarded
+    saved = {k: getattr(Q, k, None) for k in ("WATCH_PROC", "WATCH_LOCKS", "WATCH_JUMP", "MARKER_PATH", "WATCH_S")}
+    if None in saved.values():
+        check(False, "watch: qual_soak.py has WATCH_PROC, WATCH_LOCKS, WATCH_JUMP, MARKER_PATH, WATCH_S (the watch and the marker)")
+        return
+
+    class G:
+        def __init__(self, tool, out, label, backup=True):
+            self.on_restore, self.always, self.backup, self.left, self.u = [], [], None, [], None
+            self.verified = {"verify": "ok"}
+
+    V = {"late_halves": 0, "dac_silences": 0, "dub_running_at_end": True, "uses_1_every_row": True, "return_within_3db": True, "return_first_db": -40,
+         "return_last_db": -41, "all_clocks_received": None, "row_errors": 0, "latch_at_end": None}
+    RES = {"rows": [], "end": {"answering_at_end": "v", "replies_end": None}, "verdict": V}
+
+    def soak(d, during=None, before=None, raise_=None, marker_pre=None, label="W"):
+        """main() with the fake guard; during(fp) is called mid-run (the watch running); -> (rc or SystemExit text, the log's lines, marker seen mid-run, marker after)"""
+        fp = FakeProc(os.path.join(d, "proc"))
+        locks = tuple(os.path.join(d, n) for n in ("oc-suite.lock.1", "oc-suite.lock.2", "tabby-suite.lock"))
+        for f in locks:
+            open(f, "w").close()
+        fp.add(2511, ["/usr/libexec/jump/jumpconnect", "--service"]); fp.add(2880, ["/usr/libexec/jump/jumpconnect", "--minimized"])
+        fp.add(1805, ["/usr/libexec/gnome-remote-desktop-daemon"]); fp.add(300, ["/opt/google/chrome/chrome", "--type=renderer"], start=500)
+        fp.add(301, ["/usr/bin/vim", "Makefile"])
+        Q.WATCH_PROC, Q.WATCH_LOCKS, Q.WATCH_JUMP, Q.MARKER_PATH, Q.WATCH_S = fp.root, locks, os.path.join(d, "jump-state.json"), os.path.join(d, "oc-soak-running"), 0.05
+        if os.path.exists(Q.MARKER_PATH):
+            os.remove(Q.MARKER_PATH)
+        if marker_pre:
+            marker_pre(fp, Q.MARKER_PATH)
+        if before:
+            before(fp, d, locks)
+        seen = {}
+
+        def run(g, body):
+            time.sleep(0.2)
+            seen["marker"] = json.load(open(Q.MARKER_PATH)) if os.path.exists(Q.MARKER_PATH) else None
+            if during:
+                during(fp, d, locks)
+            time.sleep(0.3)
+            if raise_:
+                raise raise_
+            return json.loads(json.dumps(RES))
+        UG.Guard, UG.run_guarded = G, run
+        out = os.path.join(d, "out")
+        sys.argv = ["qual_soak.py", out, label, "--clock", "int", "--fx", "FX", "--minutes", "1"]
+        import signal
+        term0 = signal.getsignal(signal.SIGTERM)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = Q.main()
+        except SystemExit as e:
+            rc = str(e)
+        except KeyboardInterrupt as e:
+            rc = f"KeyboardInterrupt {e}"
+        finally:
+            UG.Guard, UG.run_guarded = real_guard, real_run
+            signal.signal(signal.SIGTERM, term0)
+        lf = os.path.join(out, f"qual-{label}.log")
+        lines = [json.loads(x) for x in open(lf)] if os.path.exists(lf) else []
+        return rc, lines, seen.get("marker"), os.path.exists(Q.MARKER_PATH) and json.load(open(Q.MARKER_PATH))
+
+    def last(lines):
+        return next((o for o in reversed(lines) if "VERDICT" in o), {})
+
+    def invalid_with(kind, name_has, pid=None):
+        def ok(r):
+            rc, lines, mk, after = r
+            v = last(lines)
+            evs = v.get("invalid_events") or []
+            hit = [e for e in evs if e["kind"] == kind and name_has in (e["name"] + " " + e["cmdline"]) and (pid is None or e["pid"] == pid)]
+            return (v.get("VERDICT") == "INVALID" and v.get("PASS_MARK") is None and "PASS_MARK_fails" not in v and "INVALID" in v.get("PASS_MARK_not_judged", "")
+                    and hit and all(k in hit[0] for k in ("pid", "cmdline", "start", "t_s", "phase")) and hit[0]["t_s"] > 0 and after is False
+                    and any("watch_event" in o for o in lines))
+        return ok
+
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d)
+            rc, lines, mk, after = r
+            v = last(lines)
+            attempt("watch: a quiet run (Jump's two daemons, gnome-remote-desktop idle, a chrome open before the run) gets its normal verdict: "
+                    "FAIL here, from PASS_MARK, by the backup compare alone (no backup in the fake), no events",
+                    lambda: v.get("VERDICT") == "FAIL" and v.get("PASS_MARK") is False and v.get("PASS_MARK_fails") == ["the backup objects from 1 up not identical"]
+                    and not v.get("invalid_events") and rc == 0)
+            attempt("watch: the marker written before the run (label, pid, start, expected end in ISO) and removed at the end",
+                    lambda: mk and mk["label"] == "W" and mk["pid"] == me and mk["start"] < mk["expected_end"] and "T" in mk["expected_end"] and after is False)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: judge(): a clean run is PASS; BASE and --preflight-only are NOT JUDGED",
+                    lambda: Q.judge({"restore": {"verify": "ok"}, "left": [], "objects_1_up_identical": True}, json.loads(json.dumps(RES)), "FX", "int", [])["VERDICT"] == "PASS"
+                    and Q.judge({"restore": {"verify": "ok"}, "left": [], "objects_1_up_identical": True}, json.loads(json.dumps(RES)), "BASE", "int", [])["VERDICT"] == "NOT JUDGED"
+                    and Q.judge({}, {"preflight": {"preflight": "DESIGN VALID"}}, "FX", "int", [])["VERDICT"] == "NOT JUDGED")
+
+        def take_lock(n, pid=4242):
+            def f(fp, d, locks):
+                fp.add(pid, ["flock", "-n", "9"], start=5000); fp.lock(locks[n], pid)
+            return f
+        for n, nm in ((0, "oc-suite.lock.1"), (2, "tabby-suite.lock")):
+            with tempfile.TemporaryDirectory() as d:
+                attempt(f"watch: {nm} taken mid-run (read from /proc/locks) -> INVALID with the lock, its pid and when",
+                        lambda: invalid_with("lock", nm, 4242)(soak(d, during=take_lock(n))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: a `make suite-run` mid-run (Classic Tabby's) -> INVALID with the make",
+                    lambda: invalid_with("suite", "make suite-run", 4300)(soak(d, during=lambda fp, d, l: fp.add(4300, ["make", "suite-run"], start=6000))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: `ci_step.py test` mid-run -> INVALID",
+                    lambda: invalid_with("suite", "ci_step.py test", 4301)(soak(d, during=lambda fp, d, l: fp.add(4301, ["python3", "tools/hw/ci_step.py", "test", "--parallel", "3"], start=6000))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: a jumpconnect session process mid-run (not --service / --minimized) -> INVALID",
+                    lambda: invalid_with("remote-desktop", "jumpconnect", 4400)(soak(d, during=lambda fp, d, l: fp.add(4400, ["/usr/libexec/jump/jumpconnect", "--session"], start=6000))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: Jump's session state file appearing mid-run (jump-display: a session open) -> INVALID",
+                    lambda: invalid_with("remote-desktop", "Jump Desktop session")(soak(d, during=lambda fp, d, l: open(os.path.join(d, "jump-state.json"), "w").write("{}"))))
+
+        def rdp(fp, d, l):
+            fp.tcp.append("   0: 0100007F:0D3D 0200A8C0:C350 01 00000000:00000000 00:00000000 00000000  1000        0 1 1 0\n"); fp.flush()
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: an RDP client connected to gnome-remote-desktop mid-run (established on 3389) -> INVALID",
+                    lambda: invalid_with("remote-desktop", "port 3389")(soak(d, during=rdp)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: a chrome started mid-run -> INVALID with its pid and start time (the chrome open before is not named)",
+                    lambda: (lambda r: invalid_with("browser", "chrome", 5001)(r) and all(e["pid"] != 300 for e in last(r[1])["invalid_events"]))(
+                        soak(d, during=lambda fp, d, l: fp.add(5001, ["/opt/google/chrome/chrome", "https://example.org"], start=7000))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: a firefox started mid-run -> INVALID",
+                    lambda: invalid_with("browser", "firefox", 5002)(soak(d, during=lambda fp, d, l: fp.add(5002, ["/usr/lib/firefox/firefox"], start=7000))))
+        with tempfile.TemporaryDirectory() as d:
+            def own(fp, d, l):
+                fp.add(5100, ["/usr/bin/chromium", "--headless"], ppid=me, start=7000); fp.add(5101, ["make", "x"], ppid=5100, start=7001)
+            attempt("watch: a browser and a make in the soak's own process tree are not counted (normal verdict)",
+                    lambda: (lambda r: last(r[1]).get("VERDICT") == "FAIL" and not last(r[1]).get("invalid_events"))(soak(d, during=own)))
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d, during=lambda fp, d, l: fp.add(4300, ["make", "suite-run"], start=6000), raise_=RuntimeError("mock: the body raised"))
+            attempt("watch: an exception in the run: the marker still removed, exit 1, INVALID still reported",
+                    lambda: r[0] == 1 and r[2] and r[3] is False and last(r[1]).get("VERDICT") == "INVALID")
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d, raise_=KeyboardInterrupt("SIGTERM"))
+            attempt("watch: a SIGTERM / Ctrl-C in the run: the marker removed (the interrupt raised on)", lambda: r[2] and r[3] is False and str(r[0]).startswith("KeyboardInterrupt"))
+        with tempfile.TemporaryDirectory() as d:
+            def stale(fp, path):
+                json.dump({"label": "OLD", "pid": 999999, "pid_start_ticks": 1, "start": "2026-11-22T10:00:00"}, open(path, "w"))
+            r = soak(d, marker_pre=stale)
+            attempt("watch: a stale marker (its pid gone) is replaced and logged, the run goes on, the marker removed after",
+                    lambda: any((o.get("marker_stale_replaced") or {}).get("label") == "OLD" for o in r[1]) and r[2]["label"] == "W" and r[3] is False
+                    and last(r[1]).get("VERDICT") == "FAIL")
+        with tempfile.TemporaryDirectory() as d:
+            def reused(fp, path):
+                fp.add(888, ["/usr/bin/bash"], start=4444)
+                json.dump({"label": "OLD", "pid": 888, "pid_start_ticks": 1234, "start": "2026-11-22T10:00:00"}, open(path, "w"))
+            r = soak(d, marker_pre=reused)
+            attempt("watch: a marker whose pid was reused (another start time) is stale: replaced",
+                    lambda: any("marker_stale_replaced" in o for o in r[1]) and r[3] is False)
+        with tempfile.TemporaryDirectory() as d:
+            def live(fp, path):
+                fp.add(777, ["python3", "tools/hw/soak/qual_soak.py", "o", "OTHER"], start=3333)
+                json.dump({"label": "OTHER", "pid": 777, "pid_start_ticks": 3333, "start": "2026-11-23T10:00:00", "expected_end": "2026-11-23T12:10:00"}, open(path, "w"))
+            r = soak(d, marker_pre=live)
+            attempt("watch: another live soak's marker refuses the start (nothing run) and is left as it was",
+                    lambda: isinstance(r[0], str) and "another soak" in r[0] and r[2] is None and r[3] and r[3]["label"] == "OTHER")
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d, before=lambda fp, d, l: fp.add(4500, ["sh", "tests/run_tests.sh", "--fast"], start=900))
+            attempt("watch: a suite running at the start refuses the run before the marker and the backup",
+                    lambda: isinstance(r[0], str) and "not quiet" in r[0] and r[2] is None and r[3] is False)
+        with tempfile.TemporaryDirectory() as d:
+            def L(label, block, clock, fx, verdict=None, pm=None, pre=False):
+                with open(os.path.join(d, f"qual-{label}.log"), "a") as f:
+                    f.write(json.dumps({"image": {}, "label": label, "clock": clock, "fx": fx, "block": block, "preflight_only": pre, "day": "x", "time_of_day": "y"}) + "\n")
+                    if verdict or pm is not None:
+                        f.write(json.dumps({"restore": {}, "timeouts": {}, **({"VERDICT": verdict} if verdict else {}), "PASS_MARK": pm}) + "\n")
+            o1 = Q.order(1)
+            L("a", 1, *o1[0], verdict="PASS", pm=True)
+            L("b", 1, *o1[1], verdict="INVALID")
+            L("p", 1, *o1[1], pre=True, verdict="NOT JUDGED")
+            L("c", None, "int", "BASE", verdict="NOT JUDGED")
+            n = Q.next_cell(d)
+            attempt("watch: --next: the first cell of the drawn order without a PASS or FAIL run is next (its INVALID run redone), its command line; "
+                    "the preflight-only and BASE runs not counted",
+                    lambda: n["next"]["block"] == 1 and (n["next"]["clock"], n["next"]["fx"]) == tuple(o1[1]) and n["next"]["runs"] == [("b", "INVALID")]
+                    and n["next"]["label"].endswith("-2") and "--block 1" in n["next"]["command"] and len(n["cells"]) == 8 and n["cells"][0]["done"]
+                    and len(n["not_counted"]) == 2)
+            L("b2", 1, *o1[1], pm=False)                  # (a log of before Round 32: no VERDICT, PASS_MARK false: FAIL, done)
+            n = Q.next_cell(d)
+            attempt("watch: --next: a FAIL is done (investigated, never rerun); then the next cell",
+                    lambda: (n["next"]["clock"], n["next"]["fx"]) == tuple(o1[2]) and n["cells"][1]["done"])
+            p = subprocess.run([sys.executable, os.path.join(HERE, "soak", "qual_soak.py"), d, "--next"], capture_output=True, text=True)
+            attempt("watch: qual_soak.py OUT --next prints the next command", lambda: p.returncode == 0 and "next: $PY tools/hw/soak/qual_soak.py" in p.stdout)
+    finally:
+        for k, v in saved.items():
+            setattr(Q, k, v)
+        UG.Guard, UG.run_guarded = real_guard, real_run
 
 
 if __name__ == "__main__":

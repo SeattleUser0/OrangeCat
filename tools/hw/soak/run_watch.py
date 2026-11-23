@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Kerem Kilic (Ellic Studio)
+"""(Round 32, BUILD.md 7.37, the owner's decisions on Q1's quiet PC) What a soak run watches the PC for, from /proc only (no subprocess):
+
+  Watch(own_pid).start_check()   what refuses a run at its start: a suite (a lock held, a build/test process), a remote-desktop session
+  Watch.start(interval=2.0)       the baseline (browsers and the idle remote-desktop daemons there now), then a scan every interval in a thread
+  Watch.events                    each thing seen during the run once: kind, name, pid, cmdline head, start time (ISO), t_s, phase
+  Watch.stop()
+  Marker(path).claim(info) / .release()   /tmp/oc-soak-running: written atomically, refused while another live soak holds it, a stale one replaced
+
+Every path is a parameter (proc, the lock files, Jump's state file) so the host checks run on a fake /proc.
+"""
+import datetime
+import json
+import os
+import threading
+import time
+
+LOCKS = ("/tmp/oc-suite.lock.1", "/tmp/oc-suite.lock.2", "/tmp/tabby-suite.lock")
+JUMP_STATE = "/var/lib/jump-display/state.json"          # the jump-display watcher's: exists exactly while a Jump session is open
+MARKER = "/tmp/oc-soak-running"
+RD_PORTS = {3389, 7070, 5938, 20020} | set(range(5900, 5911)) | set(range(21115, 21120))
+RD_NAMES = ("jumpconnect", "rustdesk", "anydesk", "teamviewer", "teamviewerd", "x11vnc", "xrdp", "xrdp-sesman", "xvnc", "krfb",
+            "gnome-remote-desktop-daemon", "vncserver", "tigervncserver")
+RD_IDLE = (("jumpconnect", "--service"), ("jumpconnect", "--minimized"), ("gnome-remote-desktop-daemon", None))   # daemons that run always
+BROWSERS = ("chrome", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "firefox", "firefox-esr", "firefox-bin")
+TICK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+
+
+def suite_name(args):
+    """the suite kind a command line is, or None: make, run_tests.sh, ci_step.py build|test, build.py"""
+    base = [os.path.basename(a) for a in args]
+    if base and base[0] in ("make", "gmake"):
+        return "make"
+    if "run_tests.sh" in base:
+        return "run_tests.sh"
+    if "ci_step.py" in base and ("build" in args or "test" in args):
+        return "ci_step.py " + ("test" if "test" in args else "build")
+    if "build.py" in base:
+        return "build.py"
+    return None
+
+
+def rd_name(args):
+    if not args:
+        return None
+    b = os.path.basename(args[0]).lower()
+    return b if b in RD_NAMES else None
+
+
+def rd_idle(name, args):
+    return any(name == n and (flag is None or flag in args) for n, flag in RD_IDLE) and not (name == "gnome-remote-desktop-daemon" and len(args) > 1)
+
+
+def browser_name(args):
+    if not args:
+        return None
+    b = os.path.basename(args[0])
+    return b if b in BROWSERS else None
+
+
+class Proc:
+    """/proc, read cheaply: the pids, each one's argv, its stat (ppid, start ticks), the boot time"""
+    def __init__(self, root="/proc"):
+        self.root = root
+        self._btime = None
+
+    def pids(self):
+        try:
+            return [int(p) for p in os.listdir(self.root) if p.isdigit()]
+        except OSError:
+            return []
+
+    def argv(self, pid):
+        try:
+            with open(f"{self.root}/{pid}/cmdline", "rb") as f:
+                return [c.decode("latin-1") for c in f.read().split(b"\0") if c]
+        except OSError:
+            return None
+
+    def stat(self, pid):
+        """(ppid, start ticks) or None"""
+        try:
+            with open(f"{self.root}/{pid}/stat") as f:
+                s = f.read()
+            x = s[s.rindex(")") + 2:].split()
+            return int(x[1]), int(x[19])
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def btime(self):
+        if self._btime is None:
+            try:
+                with open(f"{self.root}/stat") as f:
+                    self._btime = next(int(l.split()[1]) for l in f if l.startswith("btime "))
+            except (OSError, StopIteration, ValueError):
+                self._btime = 0
+        return self._btime
+
+    def start_iso(self, ticks):
+        if ticks is None:
+            return None
+        return datetime.datetime.fromtimestamp(self.btime() + ticks / TICK).isoformat(timespec="seconds")
+
+    def alive(self, pid, ticks=None):
+        st = self.stat(pid)
+        return st is not None and (ticks is None or st[1] == ticks)
+
+    def read(self, name):
+        try:
+            with open(f"{self.root}/{name}") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+
+def held_locks(proc, paths=LOCKS):
+    """the lock files held now: [(path, pid of the taker)] from /proc/locks by device and inode (never by taking the lock)"""
+    want = {}
+    for p in paths:
+        try:
+            s = os.stat(p)
+        except OSError:
+            continue
+        want[(os.major(s.st_dev), os.minor(s.st_dev), s.st_ino)] = p
+    if not want:
+        return []
+    out = []
+    for line in proc.read("locks").splitlines():
+        x = line.split()
+        if "->" in x:                                    # (a waiter: "1: -> FLOCK ...")
+            continue
+        try:
+            i = next(k for k, v in enumerate(x) if v.count(":") == 2)
+            mj, mn, ino = x[i].split(":")
+            key = (int(mj, 16), int(mn, 16), int(ino))
+            pid = int(x[i - 1])
+        except (StopIteration, ValueError):
+            continue
+        if key in want:
+            out.append((want[key], pid))
+    return out
+
+
+def rd_connections(proc):
+    """established TCP connections on a local remote-desktop port: [(port, remote)]"""
+    out = []
+    for f in ("net/tcp", "net/tcp6"):
+        for line in proc.read(f).splitlines()[1:]:
+            x = line.split()
+            if len(x) < 4 or x[3] != "01":
+                continue
+            try:
+                port = int(x[1].split(":")[1], 16)
+            except (IndexError, ValueError):
+                continue
+            if port in RD_PORTS:
+                out.append((port, x[2]))
+    return out
+
+
+class Watch:
+    def __init__(self, own_pid=None, proc="/proc", locks=LOCKS, jump_state=JUMP_STATE, clock=time.monotonic):
+        self.pid = own_pid or os.getpid()
+        self.p = Proc(proc)
+        self.locks, self.jump_state, self.clock = locks, jump_state, clock
+        self.events, self.seen = [], set()
+        self.baseline, self.checked = set(), False
+        self.phase = "start"
+        self.t0 = None
+        self.on_event = None
+        self._stop = threading.Event()
+        self.th = None
+        self.stopped = None
+        self.scans = 0
+        self.lock = threading.Lock()
+
+    # ---- the soak's own tree (its ancestors and its descendants)
+    def own_tree(self, pid, stats):
+        anc, q = set(), self.pid
+        while q and q not in anc:
+            anc.add(q)
+            q = (stats.get(q) or self.p.stat(q) or (0, 0))[0]
+        q, hops = pid, 0
+        while q and hops < 64:
+            if q == self.pid:
+                return True
+            q = (stats.get(q) or self.p.stat(q) or (0, 0))[0]
+            hops += 1
+        return pid in anc
+
+    def scan(self):
+        """everything that counts now: [{kind, name, pid, cmdline, start, key}] (browsers and idle daemons: with key for the baseline)"""
+        found, stats = [], {}
+        for pid in self.p.pids():
+            if pid == self.pid:
+                continue
+            a = self.p.argv(pid)
+            if not a:
+                continue
+            kind = name = None
+            s = suite_name(a)
+            if s:
+                kind, name = "suite", s
+            elif rd_name(a):
+                kind, name = "remote-desktop", rd_name(a)
+            elif browser_name(a):
+                kind, name = "browser", browser_name(a)
+            if not kind:
+                continue
+            st = self.p.stat(pid)
+            if st is None:
+                continue
+            stats[pid] = st
+            if self.own_tree(pid, stats):
+                continue
+            idle = kind == "remote-desktop" and rd_idle(name, a)
+            found.append({"kind": kind, "name": name, "pid": pid, "cmdline": " ".join(a)[:120], "start": self.p.start_iso(st[1]),
+                          "key": (kind, pid, st[1]), "idle": idle})
+        for path, pid in held_locks(self.p, self.locks):
+            a = self.p.argv(pid)
+            st = self.p.stat(pid)
+            found.append({"kind": "lock", "name": path, "pid": pid, "cmdline": " ".join(a)[:120] if a else "(the taker has exited; the lock is held by its children)",
+                          "start": self.p.start_iso(st[1]) if st else None, "key": ("lock", path, pid), "idle": False})
+        if self.jump_state and os.path.exists(self.jump_state):
+            try:
+                since = datetime.datetime.fromtimestamp(os.stat(self.jump_state).st_mtime).isoformat(timespec="seconds")
+            except OSError:
+                since = None
+            found.append({"kind": "remote-desktop", "name": "Jump Desktop session", "pid": None, "cmdline": f"{self.jump_state} present (jump-display: a session is open)",
+                          "start": since, "key": ("jump", self.jump_state), "idle": False})
+        for port, remote in rd_connections(self.p):
+            found.append({"kind": "remote-desktop", "name": f"a client connected on port {port}", "pid": None, "cmdline": f"tcp established, remote {remote}",
+                          "start": None, "key": ("tcp", port, remote), "idle": False})
+        self.scans += 1
+        return found
+
+    def counts(self, x):
+        """what marks a run: a suite, a held lock, a remote-desktop session or a process not idle, a browser not in the baseline"""
+        if x["kind"] in ("suite", "lock"):
+            return True
+        if x["kind"] == "remote-desktop":
+            return not (x["idle"] and x["key"] in self.baseline)
+        return x["key"] not in self.baseline                     # (a browser: started after the run began)
+
+    def start_check(self):
+        """what refuses a run now (suites, locks, sessions; a browser open now does not); the baseline taken"""
+        now = self.scan()
+        self.checked = True
+        self.baseline = {x["key"] for x in now if x["kind"] == "browser" or (x["kind"] == "remote-desktop" and x["idle"])}
+        return [self._public(x) for x in now if x["kind"] != "browser" and self.counts(x)]
+
+    @staticmethod
+    def _public(x):
+        return {k: v for k, v in x.items() if k not in ("key", "idle")}
+
+    def poll(self):
+        for x in self.scan():
+            if self.counts(x) and x["key"] not in self.seen:
+                self.seen.add(x["key"])
+                ev = {**self._public(x), "t_s": round(self.clock() - self.t0, 1), "phase": self.phase}
+                with self.lock:
+                    self.events.append(ev)
+                if self.on_event:
+                    self.on_event(ev)
+
+    def start(self, interval=2.0):
+        if not self.checked:
+            self.start_check()
+        self.t0 = self.clock()
+
+        def run():
+            while not self._stop.is_set():
+                try:
+                    self.poll()
+                except Exception as e:                   # (a scan never stops the soak; it is recorded)
+                    with self.lock:
+                        self.events.append({"kind": "watch-error", "name": repr(e)[:120], "pid": None, "cmdline": "", "start": None,
+                                            "t_s": round(self.clock() - self.t0, 1), "phase": self.phase})
+                self._stop.wait(interval)
+        self.th = threading.Thread(target=run, daemon=True, name="soak-watch")
+        self.th.start()
+        return self
+
+    def stop(self):
+        """the scans end (one last scan first: nothing between the last tick and the end is missed); the events that mark the run. Idempotent:
+        a second call scans nothing more"""
+        if self.stopped is None:
+            self._stop.set()
+            if self.th:
+                self.th.join(timeout=5)
+            try:
+                if self.t0 is not None:
+                    self.poll()
+            except Exception:
+                pass
+            self.stopped = self.invalid()
+        return self.stopped
+
+    def invalid(self):
+        with self.lock:
+            return [e for e in self.events if e["kind"] != "watch-error"]
+
+
+class Marker:
+    """/tmp/oc-soak-running: one soak at a time, announced"""
+    def __init__(self, path=MARKER, proc="/proc", own_pid=None):
+        self.path, self.p, self.pid = path, Proc(proc), own_pid or os.getpid()
+        self.held = False
+
+    def claim(self, info):
+        """write the marker (info + pid + its start ticks) atomically; SystemExit when another live soak holds it; the stale one replaced
+        -> None or the stale marker's content (for the log)"""
+        st = self.p.stat(self.pid)
+        body = {**info, "pid": self.pid, "pid_start_ticks": st[1] if st else None}
+        tmp = f"{self.path}.{self.pid}.tmp"
+        with open(tmp, "w") as f:
+            json.dump(body, f)
+            f.flush()
+            os.fsync(f.fileno())
+        stale = None
+        try:
+            try:
+                os.link(tmp, self.path)                  # (atomic, and fails when the file exists)
+            except FileExistsError:
+                try:
+                    old = json.load(open(self.path))
+                except (OSError, ValueError):
+                    old = {"unreadable": True}
+                opid = old.get("pid")
+                if isinstance(opid, int) and opid != self.pid and self.p.alive(opid, old.get("pid_start_ticks")):
+                    raise SystemExit(f"qual_soak: refusing to run: another soak is running ({self.path}: label {old.get('label')}, pid {opid}, "
+                                     f"started {old.get('start')}, expected end {old.get('expected_end')})")
+                stale = old
+                os.replace(tmp, self.path)
+                tmp = None
+        finally:
+            if tmp and os.path.exists(tmp):
+                os.remove(tmp)
+        self.held = True
+        return stale
+
+    def release(self):
+        """removed when it is still this soak's"""
+        if not self.held:
+            return False
+        self.held = False
+        try:
+            if json.load(open(self.path)).get("pid") != self.pid:
+                return False
+            os.remove(self.path)
+            return True
+        except (OSError, ValueError):
+            return False
