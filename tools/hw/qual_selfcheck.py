@@ -24,6 +24,9 @@ tables (web/app/lib/fw_tables.js, generated from tests/web_tables.c with the Nig
      in the first run of a heavy DUB cell after the mix changed; the carry-over wait before a DUB cell (60 s, on a fake clock) and the refusal;
      hiss: the absolute floor at or below Release 1's figure per case, no margin, on the USB capture (7.21's), on the AUDIO4c against its own S figure
      when the USB reads digital zero (Round 32's AUDIO4c room:off:100 -91.04 and off:spring:100 -83.09 pass)
+ 10. (BUILD.md 7.37, the owner's decision on Q4 case (a); q4a_checks, q4a_case_checks, in REMOTE_ONLY too) q4_install.py case a on the mock
+     editor and its mock AUDIO4c: equal views pass (DUB's conversion normalised), a changed note fails, a render beyond the tolerance (from the
+     repeats) fails, no AUDIO4c refuses; q4_views' stored diff: the Nov 22 differences explained and passing, each unexplained kind failing
   ~/fm1-hw/hwvenv/bin/python3 tools/hw/qual_selfcheck.py        (exit 0: every check passed)
 """
 import contextlib
@@ -1399,11 +1402,17 @@ def remote_checks():
     if pace0:
         _UO_pace.PACE_S = _UO_pace.SETTLE_S = 0.0           # (no real link: no pause needed)
 
+    try:
+        import q4_views as _QV_pause
+        _QV_pause.pause = lambda s: None                 # (no real unit: no wait after a load)
+    except ImportError:
+        pass
+
     def prompted(*_):
         raise AssertionError("a tool asked the operator (input())")
     builtins.input = prompted
     try:
-        for fn in (_remote_unit_checks, _remote_q4_checks, _link_checks):
+        for fn in (_remote_unit_checks, _remote_q4_checks, _link_checks, q4a_checks):
             try:
                 fn()
             except BaseException as e:                   # noqa: BLE001 (on 52e16b13: no unit_objects.py)
@@ -1617,6 +1626,143 @@ def _link_checks():
             lambda: got == {"oclink": "ok", "matched": "ok"} and "matchedRequest" in open(os.path.join(HERE, "oc_install.mjs")).read())
 
 
+def _last_a_line(d):
+    return [json.loads(x) for x in open(os.path.join(d, "q4-A.log")) if '"case": "a"' in x and "seed_verified" in x][-1]
+
+
+def q4a_case_checks(Q4, UO, EM, u, d, res):
+    """(BUILD.md 7.37, the owner's decision on Q4 case (a)) case a end to end on the mock: views, renders, tolerance; each fails on b253c8cb"""
+    line = res.get("line") or {}
+    attempt("q4a: the views of every kind are read before and after (slot A, U4 and the seed's U71 U72, the seed's phrase, scene A:1), and the Nightly's "
+            "conversion of DUB's ten (an all-zero DUB) is normalised with its source (dub_fields.h), nothing else",
+            lambda: [x["field"] for x in line["normalised"] if "DUB" in x["field"]] and all("dub_fields.h" in x["source"] for x in line["normalised"] if "DUB" in x["field"])
+            and all(x["field"].startswith(("DUB", "global ")) for x in line["normalised"])
+            and (lambda v: sorted(v["projects"]) == ["1"] and sorted(v["presets"], key=int) == ["4", "71", "72"] and v["phrases"] and "1:1" in v["scenes"])(
+                json.load(open(os.path.join(d, "q4-views-A-after.json")))["views"]))
+    rep = line.get("repeatability") or {}
+    attempt("q4a: the render tolerance is the larger of twice the session's repeatability (the spread of 4 renders before the Nightly) and the floor, per kind and metric; "
+            "every render within it",
+            lambda: set(rep) == {"project", "preset"} and all(rep[k]["tol"][m] == round(max(QV_FLOOR()[m], 2 * rep[k]["spread"][m]), 3) for k in rep for m in QV_FLOOR())
+            and line["renders"] and all(r["ok"] for r in line["renders"]) and len(line["renders"]) == 4)
+    nightly0 = Q4.nightly
+
+    def after(change):
+        Q4.nightly = lambda step, take_backup=True, u=u: (u.set_fw("nightly"), change(u), {"ok": True})[2]
+        try:
+            hushed(lambda: _expect_exit(Q4.case_a))
+            return _last_a_line(d)
+        finally:
+            Q4.nightly = nightly0
+            u.render_gain = 1.0
+
+    def note(u):
+        u.projects[0]["tracks"][0]["banks"][0][0] = tuple([1, 61] + list(u.projects[0]["tracks"][0]["banks"][0][0][2:]))
+    ln = after(note)
+    attempt("q4a: a changed note (slot A track 1 bank 1 step 1, C4 -> C#4 on the install) fails case a: named in the views, its render over the tolerance",
+            lambda: not ln["ok"] and any("track 1 bank 1 step 1" in x for x in ln["views_differing"]) and any(not r["ok"] for r in ln["renders"]))
+    lg = after(lambda u: setattr(u, "render_gain", 0.7))
+    attempt("q4a: a render 3 dB quieter after the install (the views equal, the store as it was) fails case a on its level",
+            lambda: not lg["ok"] and lg["views_differing"] == [] and all(x["ok"] for x in lg["stored"])
+            and any(not r["ok"] and "level_db" in r.get("over", []) for r in lg["renders"]))
+    calls = []
+    keep = (Q4.CAPTURE, Q4.backup, Q4.page)
+    Q4.CAPTURE = lambda out: types.SimpleNamespace(present=lambda: False)
+    Q4.backup = lambda tag: calls.append(("backup", tag))
+    Q4.page = lambda step, **k: calls.append(("page", step)) or {"ok": True}
+    try:
+        try:
+            hushed(Q4.case_a); refused = False
+        except SystemExit as e:
+            refused = "AUDIO4c" in str(e) and not calls
+    finally:
+        Q4.CAPTURE, Q4.backup, Q4.page = keep
+    attempt("q4a: case a without the AUDIO4c is refused before any backup or install (the renders are part of the judgement)", lambda: refused)
+
+
+def QV_FLOOR():
+    import q4_views
+    return q4_views.TOL_FLOOR
+
+
+def _bk(path, objs):
+    import base64
+    json.dump({"format": "felucca-backup", "version": 1, "objects": [{"id": k, "size": len(b), "crc": zlib_crc(b) if b else 0,
+                                                                      "data": base64.b64encode(bytes(b)).decode()} for k, b in sorted(objs.items())]}, open(path, "w"))
+    return path
+
+
+def q4a_checks():
+    """(BUILD.md 7.37, the owner's decision on Q4 case (a)) q4_views: the DUB conversion's port, the stored diff's table of known causes on
+    records of the unit's layout (the Nov 22 differences), each unexplained kind failing; each fails on b253c8cb (no q4_views.py)"""
+    import q4_views as QV
+    z = {i: 0 for i in QV.DUB_IDS}
+    attempt("q4a: dub_convert_old's port: an all-zero DUB -> FDBK 55 SEND 127 FILTER 60 ECHO 0 TIML 53 TIMR 67 SPRNG 0 SPEED 64 MODE 65 TAPE 8 (dub_fields.h:101-135)",
+            lambda: QV.dub_convert_old(z) == {104: 55, 105: 127, 106: 60, 107: 0, 111: 53, 112: 67, 113: 0, 45: 64, 46: 65, 47: 8})
+    old = {104: 70, 105: 90, 106: 30, 107: 40, 45: 1, 46: 0, 47: 0, 111: 0, 112: 0, 113: 0}
+    attempt("q4a: dub_convert_old's port: LEN 32K PTRN SLAP SPACE 40 (1 beat: heads 1 and 3) -> ECHO 100, TIME L 67 (1/4), TIME R 96 (3/4 ... 1/2D), FDBK SEND TONE kept",
+            lambda: QV.dub_convert_old(old) == {104: 70, 105: 90, 106: 30, 107: 100, 111: 67, 112: 96, 113: 0, 45: 64, 46: 65, 47: 8}
+            and QV.dub_explained(old, QV.dub_convert_old(old)) and not QV.dub_explained(QV.dub_convert_old(old), QV.dub_convert_old(old)))
+    rng = np.random.default_rng(22)
+    b2 = bytearray(rng.integers(0, 256, 27904, dtype=np.uint8).tobytes())
+    for t in range(4):
+        for i in QV.DUB_IDS:
+            b2[76 + 638 * t + i] = 64
+    a2 = bytearray(b2)
+    for t in range(4):
+        for i, v in QV.dub_convert_old(z).items():
+            a2[76 + 638 * t + i] = v + 64
+    a2[13216:13220] = bytes(x ^ 0x5A for x in a2[13216:13220])
+    a2[27900:27904] = bytes(x ^ 0xA5 for x in a2[27900:27904])
+    b0 = bytearray(rng.integers(0, 256, 27904, dtype=np.uint8).tobytes())
+    a0 = bytearray(b0); a0[48] ^= 3
+    ch = bytearray([30, 0, 40, 0, 0, 0, 0, 0]) + bytearray(rng.integers(0, 256, 70, dtype=np.uint8).tobytes())
+    ch[8], ch[38] = 2, 1
+    a73 = bytearray(ch); a73[38] = 2
+    lib = bytes(rng.integers(0, 256, 3716, dtype=np.uint8).tobytes())
+    d = tempfile.mkdtemp(prefix="q4a-")
+    before = _bk(os.path.join(d, "b.json"), {0: b0, 2: b2, 3: b2, 18: lib, 73: ch, 64: b"rec"})
+    good = {0: a0, 2: a2, 3: b2, 18: lib, 73: a73, 64: b"rec"}
+
+    def run(**ch_):
+        objs = dict(good)
+        for k, f in ch_.items():
+            objs[int(k[1:])] = f(bytearray(objs[int(k[1:])]))
+        return QV.diff_backups(before, _bk(os.path.join(d, "a.json"), objs))
+    r = run()
+    causes = {x["cause"] for rs in r["objects"].values() for x in rs}
+    attempt("q4a: the stored diff of Nov 22 (object 2: the DUB conversion per track, proj_hash, bank_checksum; object 0 byte 48 G_SLOT; object 73: phrase 22's "
+            "version 1 -> 2) is listed range by range, every range explained with its source: passes",
+            lambda: r["ok"] and causes == {"DUB", "proj_hash", "bank_checksum", "G_SLOT", "OCP_VER phrase 22"} and r["explained_phrases"] == [22]
+            and all(x["source"] for rs in r["objects"].values() for x in rs) and [x["from"] for x in r["objects"]["0"]] == [48]
+            and [(x["from"], x["to"]) for x in r["objects"]["2"]][:3] == [(121, 124), (180, 183), (187, 189)])
+
+    def put(o, v):
+        def f(b):
+            b[o] = v; return b
+        return f
+    bad = {"one more byte in object 2 (300)": dict(o2=put(300, 7)), "a DUB byte that is not the conversion (track 1 FDBK 54)": dict(o2=put(76 + 104, 54 + 64)),
+           "object 3's proj_hash changed with nothing else": dict(o3=put(13216, 1)), "phrase 22's version 1 -> 3": dict(o73=put(38, 3)),
+           "a byte of the preset bank (object 18)": dict(o18=put(5, 1)), "the arrangement record 64 grown a byte": dict(o64=lambda b: b + b"x"),
+           "G_SLOT's bytes in object 2 (not object 0)": dict(o2=put(48, 9))}
+    for what, kw in bad.items():
+        attempt(f"q4a: an unexplained stored difference fails the case: {what}", lambda kw=kw: (lambda r: not r["ok"] and r["unexplained"])(run(**kw)))
+    attempt("q4a: render distances: a render against itself shifted 12 ms is within the floors; 3 dB quieter is level 3 dB; a semitone higher is a spectral and an envelope distance",
+            lambda: _render_checks(QV))
+
+
+def _render_checks(QV):
+    rate = 8000
+    t = np.arange(int(3 * rate)) / rate
+    env = (np.sin(2 * np.pi * 2 * t) > 0) * 1.0
+    a = 0.05 * env * np.sin(2 * np.pi * 261.6 * t) + np.random.default_rng(1).normal(0, 1e-4, len(t))
+    b = np.concatenate([np.zeros(96), a])[:len(a)]
+    c = a * 10 ** (-3 / 20)
+    e = 0.05 * env * np.sin(2 * np.pi * 277.2 * t)
+    d0, d1, d2 = QV.render_distance(a, b, rate, -77.0), QV.render_distance(a, c, rate, -77.0), QV.render_distance(a, e, rate, -77.0)
+    return (all(d0[m] <= QV.TOL_FLOOR[m] for m in QV.TOL_FLOOR) and abs(d0["lag_ms"]) == 12 and abs(d1["level_db"] - 3) < 0.05
+            and d2["spectral_db"] > 3 * QV.TOL_FLOOR["spectral_db"])
+
+
 def _expect_exit(fn):
     try:
         fn(); return False
@@ -1633,7 +1779,7 @@ def _remote_q4_checks():
         import unit_objects as UO
     except ImportError:                                  # (52e16b13: q4_install.py is checked on its own)
         UO = AP.Namespace(suites_running=None)
-    saved = {k: getattr(Q4, k) for k in ("backup", "page", "nightly", "state")}
+    saved = {k: getattr(Q4, k) for k in ("backup", "page", "nightly", "state", "CAPTURE") if hasattr(Q4, k)}
     real_unit, real_suites = F.Unit, UO.suites_running
     try:
         for fw in ("0.15.0", "nightly"):
@@ -1705,6 +1851,7 @@ def _remote_q4_checks():
         Q4.page = lambda step, u=u, **k: (u.set_fw("0.15.0") if step == "a1-standard" else None, {"ok": True})[1]
         Q4.nightly = lambda step, take_backup=True, u=u: (u.set_fw("nightly"), {"ok": True})[1]
         F.Unit = lambda u=u: u
+        Q4.CAPTURE = lambda out, u=u: EM.MockCapture(u, out)
         res = {}
 
         def case_a():
@@ -1716,10 +1863,12 @@ def _remote_q4_checks():
             line = [json.loads(x) for x in open(os.path.join(d, "q4-A.log")) if '"case": "a"' in x and "seed_verified" in x][-1]
             res["line"] = line
             b0 = sorted(f for f in os.listdir(d) if f.startswith("backup-before-a1-standard"))
-            return (line["seed_verified"]["ok"] and line["projects_differing"] == [] and res["exit"] is None and line["objects"]["kept"] and line["ok"]
+            return (line["seed_verified"]["ok"] and line["views_differing"] == [] and res["exit"] is None and all(x["ok"] for x in line["stored"]) and line["ok"]
                     and bool(b0) and not UO.backup_matches(u, os.path.join(d, b0[0])) and u.fw == "nightly")
-        attempt("remote q4: case a writes the seed on 0.15.0 without a prompt; after the Nightly the seed reads back, every project loads as before, every object is "
-                "kept byte for byte, and (review) the backup taken before a1 is restored on the Nightly: the unit equals it (LIST 0 and 1)", case_a)
+        attempt("remote q4: case a writes the seed on 0.15.0 without a prompt; after the Nightly the seed reads back, every project, preset, phrase and scene "
+                "loads and renders as before (q4_views), no stored byte unexplained, and (review) the backup taken before a1 is restored on the Nightly: "
+                "the unit equals it (LIST 0 and 1)", case_a)
+        q4a_case_checks(Q4, UO, EM, u, d, res)
 
         def no_seed_word(u=u, d=d):
             calls = []
@@ -1733,8 +1882,9 @@ def _remote_q4_checks():
         def changed_on_install(u):
             Q4.nightly = lambda step, take_backup=True, u=u: (u.set_fw("nightly"), u.lib.__setitem__(3, ("MACRO", 8, "USER PAD", {"LEVEL": 91})), {"ok": True})[2]
             return hushed(lambda: _expect_exit(Q4.case_a))
-        attempt("remote q4: case a's byte compare keeps every object present before, 64..83 too (no conversion on 4573e79d), and a changed one fails it",
-                lambda: res.get("line", {}).get("objects", {}).get("kept") and changed_on_install(u))
+        attempt("remote q4: case a's stored diff: a stored byte the upgrade changed with no known cause (user preset slot 3's LEVEL) fails it, named unexplained",
+                lambda: changed_on_install(u) and any("unexplained" in x and any(y.startswith("object 6 ") for y in x["unexplained"])
+                                                      for x in _last_a_line(d)["stored"]))
 
         def pending(fault, d=d):
             """case a stopped by `fault` (set on the mock / the module): a PENDING-RESTORE record, exit non-zero"""

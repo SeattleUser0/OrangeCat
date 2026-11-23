@@ -54,12 +54,31 @@ def unpack7(a):
     return out
 
 
+DUB_LABELS = {45: "SPEED", 46: "MODE", 47: "TAPE", 104: "FDBK", 105: "SEND", 106: "FILTER", 107: "ECHO", 108: "REV", 109: "DLY", 110: "CHO",
+              111: "TIML", 112: "TIMR", 113: "SPRNG"}                 # (the firmware's ids: dub_fields.h, the sends 108..110; qual_selfcheck's Fake)
+
+
 def layout(fw):
-    """the track parameters' descriptors: (label, min, max, def); the Nightly has NEWA, NEWB before the engine's eight"""
+    """the track parameters' descriptors: (label, min, max, def), index = id; DUB's ten (and the sends) at the firmware's ids with default 0 (a
+    seed written on 0.15.0 stores them 0: MODE under 64, the layout from before, which the Nightly converts at a load); the Nightly has NEWA,
+    NEWB before the engine's eight"""
     tp = [("LEVEL", 0, 127, 100), ("PAN", -64, 63, 0), ("MUTE", 0, 1, 0), ("LEN", 1, 64, 64), ("DIV", 0, 7, 2), ("SWG", 0, 100, 0),
-          ("GATE", 0, 255, 200), ("", 0, 0, 5)] + [(f"P{j}", 0, 127, j * 3 % 128) for j in range(8, 30)]
+          ("GATE", 0, 255, 200), ("", 0, 0, 5)]
+    tp += [(DUB_LABELS[j], 0, 127, 0) if j in DUB_LABELS else (f"P{j}", 0, 127, j * 3 % 128) for j in range(8, 116)]
     eng = [(f"E{j}", 0, 127, 0 if j == 0 else 64) for j in range(8)]
     return tp + ([("NEWA", 0, 127, 11), ("NEWB", 0, 127, 22)] if fw == "nightly" else []) + eng
+
+
+def dub_convert_track(p):
+    """(the Nightly's load, project.c:510 proj_dub_fix) a track's DUB ten of the layout from before (MODE under 64) converted, by label"""
+    import q4_views
+    ids = {i: DUB_LABELS[i] for i in q4_views.DUB_IDS}
+    vals = {i: p.get(lab, 0) for i, lab in ids.items()}
+    if vals[46] >= 64:
+        return False
+    for i, v in q4_views.dub_convert_old(vals).items():
+        p[ids[i]] = v
+    return True
 
 
 def bank_obj(k):
@@ -145,7 +164,12 @@ class EditorMock(fm1hw.Unit):
 
     def objects(self):
         """the backup objects' bytes: {id: bytes}"""
-        j = lambda o: json.dumps(o, sort_keys=True).encode()
+        def j(o):                                                     # (the Nightly's new parameters, NEWA NEWB, are not in the mock's bytes: an
+            o = copy.deepcopy(o)                                      # install alone changes no stored byte, as on the unit, Nov 22)
+            for t in o.get("tracks", []) if isinstance(o, dict) else []:
+                for k in ("NEWA", "NEWB"):
+                    t.get("p", {}).pop(k, None)
+            return json.dumps(o, sort_keys=True).encode()
         o = {0: j(self.music), 1: self.settings}
         for s in range(4):
             rec = self.projects.get(s)
@@ -301,6 +325,8 @@ class EditorMock(fm1hw.Unit):
                 self.old_records.pop(s, None)
             elif op == 0 and s in self.projects:
                 self.music = copy.deepcopy(self.projects[s])
+                if self.fw == "nightly":                                  # (proj_import: proj_dub_fix converts a track of the layout from before)
+                    self.converted = sum(dub_convert_track(t["p"]) for t in self.music["tracks"])
             return [op, s, 1 if s in self.projects else 0]
         if cmd == 65:
             if self.busy: return [1, 3, 0]
@@ -374,6 +400,14 @@ class EditorMock(fm1hw.Unit):
                     return [2, a[1], a[2], 1]
                 self.lib[k] = ("MACRO", eng, name, {lab: v for (lab, lo, hi, d), v in zip(self.tp, vals) if lab})
                 return [2, a[1], a[2], 0]
+            if op == 4:                                                  # (Load track: the sound; the mix, effects and steps stay)
+                e = self.lib.get(k)
+                if not e or a[3] >= NTRK: return [4, a[1], a[2], 1]
+                t = trs[a[3]]
+                t["engine"], t["preset"] = e[1], 0
+                for lab, lo, hi, d in self.tp:
+                    if lab in e[3]: t["p"][lab] = max(lo, min(hi, e[3][lab]))
+                return [4, a[1], a[2], 0]
             if op == 5:
                 self.lib.pop(k, None)
                 self.lib_old.pop(k, None)
@@ -409,3 +443,70 @@ class EditorMock(fm1hw.Unit):
                 m["lists"] = [m["lists"][i] if i in keep else b[i] for i in range(LISTS)]
                 return [4, 0, 127]
         raise TimeoutError(f"no reply to editor command {cmd} {a}")
+
+
+class MockCapture:
+    """(Round 32, BUILD.md 7.37 Q4 case (a)) the AUDIO4c as the host check hears the mock: a project's active banks rendered from step 0 at
+    q4_views.RENDER_BPM for RENDER_BARS bars (each note a decaying sine, its level from the track's level, LEVEL and the step's velocity, its
+    second harmonic from E1), a preset as NOTE held on track 1; a small noise and a start offset of 0..30 ms that differ from capture to
+    capture (the chain's own repeatability); `unit.render_gain` scales everything (a render beyond the tolerance)"""
+    rate = 8000
+
+    def __init__(self, unit, out):
+        import os
+        import q4_views
+        self.u, self.QV, self.n = unit, q4_views, 0
+        self.dir = os.path.join(out, "renders")
+        os.makedirs(self.dir, exist_ok=True)
+
+    def present(self):
+        return True
+
+    def _base(self, seconds):
+        import numpy as np
+        self.n += 1
+        rng = np.random.default_rng(self.n)
+        x = rng.normal(0, 1e-4, int(seconds * self.rate))
+        return x, int(rng.integers(0, int(0.03 * self.rate)))
+
+    def _note(self, x, at, note, amp, dur, h2):
+        import numpy as np
+        i0 = int(at * self.rate)
+        n = min(int(dur * self.rate), len(x) - i0)
+        if n <= 0: return
+        t = np.arange(n) / self.rate
+        f = 440.0 * 2 ** ((note - 69) / 12)
+        rel = np.minimum(1.0, (n - np.arange(n)) / max(1, int(0.05 * self.rate)))     # (a 50 ms release, not a cut)
+        x[i0:i0 + n] += amp * rel * np.exp(-t / max(dur / 3, 0.02)) * (np.sin(2 * np.pi * f * t) + h2 * np.sin(4 * np.pi * f * t))
+
+    def _amp(self, tr, vel):
+        return 0.05 * max(tr["level"], 0) / 127 * tr["p"].get("LEVEL", 100) / 100 * vel / 127 * getattr(self.u, "render_gain", 1.0)
+
+    def project(self, u, tag):
+        import numpy as np
+        QV = self.QV
+        step = 60.0 / QV.RENDER_BPM / 4
+        nsteps = QV.RENDER_BARS * 16
+        x, off = self._base(nsteps * step + QV.RENDER_TAIL_S)
+        for tr in self.u.music["tracks"]:
+            if tr["mute"]: continue
+            bank, ln = tr["banks"][tr["active"]], tr["lens"][tr["active"]]
+            for i in range(nsteps):
+                s = bank[i % ln]
+                for nt in s[1:1 + s[0]]:
+                    self._note(x, off / self.rate + i * step, nt, self._amp(tr, s[7]), 0.12, tr["p"].get("E1", 64) / 254)
+        return np.stack([x, x], axis=1), self.rate
+
+    def note(self, u, tag, channel=0):
+        import numpy as np
+        QV = self.QV
+        x, off = self._base(QV.NOTE_HELD_S + QV.NOTE_TAIL_S)
+        tr = self.u.music["tracks"][channel]
+        if not tr["mute"]:
+            self._note(x, off / self.rate, QV.NOTE, self._amp(tr, QV.NOTE_VEL), QV.NOTE_HELD_S + 0.2, tr["p"].get("E1", 64) / 254)
+        return np.stack([x, x], axis=1), self.rate
+
+    def idle(self, u, tag, seconds=2.0):
+        import numpy as np
+        x, _ = self._base(seconds)
+        return np.stack([x, x], axis=1), self.rate

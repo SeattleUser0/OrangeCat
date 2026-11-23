@@ -14,8 +14,8 @@ questions answered by rule (--answers, default tools/hw/q4_answers_example.json)
                                                     "0.15.0", must be in its label or nothing is pressed), then (Round 32) the seed written over
                                                     the editor (tools/hw/unit_objects.py seed: a project with a pool phrase and a scene in slot A,
                                                     two user presets, read back; --no-seed keeps what the unit holds), a complete backup of them,
-                                                    then the Nightly (build-nightly-dual) over it, then a backup again: every saved object compared
-                                                    by (id, size, CRC-32), the seed verified (unit_objects.py verify); (review) at the end the
+                                                    then the Nightly (build-nightly-dual) over it, then a backup again: (the owner's decision) the
+                                                    derived views, renders and stored diff below, the seed's read-back recorded; (review) at the end the
                                                     backup taken before a1 (on the Nightly) restored and BACKUP_LIST compared with it
   q4_install.py OUT LABEL b-wipe-modules            (b) the module area erased by its documented command: MOD_REMOVE (124) with 127, "the whole
                                                     area" (web/EDITOR_PROTOCOL.md; oc_module.c oc_mod_remove: every start, the tail region too)
@@ -48,9 +48,13 @@ questions answered by rule (--answers, default tools/hw/q4_answers_example.json)
                                                     REVERB MODES absent
 (Round 32, BUILD.md 7.37 Q4) Every Nightly install needs --expect VERSION (the page must offer that version, else nothing is pressed); after it
 every module of the page's plan is judged registered (state 7) at the start the page planned (its log's plan line, recorded by
-cdp_install.mjs; --layout only overrides it); case a compares the objects saved before the Nightly byte for byte after (only those; new ones
-listed) and each saved project's read-back (loaded over the editor) with the one before, and exits 1 on a difference; the wipes check their
-result is empty.
+cdp_install.mjs; --layout only overrides it); the wipes check their result is empty. (BUILD.md 7.37, the owner's decision on Q4 case (a)) case a
+is judged by what the owner gets (tools/hw/q4_views.py): before the Nightly (after the seed) and after it, every project slot, user preset,
+pool phrase and scene loaded over the editor and decoded (the derived view), each project (4 bars from step 0 at 120 BPM) and preset (note 60)
+rendered from the AUDIO4c, the chain's repeatability measured before the Nightly (the tolerance: max(floor, 2 x spread)); the views equal after
+the listed normalisations (SLOT LOAD SAVE BOOT, DUB's conversion, a phrase CRC the stored diff explains), the renders within the tolerance, and
+every stored-record byte difference (a-saved -> a-before-nightly, -> a-after, -> a-after-views) explained by q4_views.CAUSES; else exit 1
+(OUT/q4-views-LABEL-before.json, -after.json, OUT/renders/). No AUDIO4c: refused before anything is written.
 Common: --url (default the live page), --nightly-build (default build-nightly-dual), --minutes (25 per install), --yes (stands for INSTALL;
 a wipe always needs --confirm WIPE, the seed --confirm SEED, the stock restore --confirm STOCK). (Review fixes, Round 31) A complete backup, read
 back, before every install from the page and before every wipe or seed (or --backup FILE for the wipes, read back and equal to the unit now);
@@ -75,9 +79,11 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import fm1hw                                            # noqa: E402
 import unit_objects as UO                               # noqa: E402
+import q4_views as QV                                   # noqa: E402
 
 LIVE = "https://seattleuser0.github.io/OrangeCat/webapp/installer/"
 ANSWERS = os.path.join(HERE, "q4_answers_example.json")
+CAPTURE = QV.Capture                                     # (the renders: the AUDIO4c; the host check passes its mock)
 A = None
 PLAN_SEED = 20261117
 DEFAULT_LAYOUT = "SHAPES=1,FX LAYER=2,WHEEL=5,MACRO MODELS=17,DUB TAPE=18"   # (7.33's order on a Nightly-to-Nightly unit: an example for --layout only)
@@ -412,25 +418,47 @@ def case_fx_set(step):
 def case_a():
     s0 = state("a: before")
     print(f"q4_install: case a. The backup taken next is the Nightly's: {RESTORE_HINT}", flush=True)
+    cap = CAPTURE(A.out)
+    if not cap.present():                                # (the owner's decision: case a is judged by the renders too; refused before any write)
+        raise SystemExit("q4_install: case a renders every project and preset from the AUDIO4c (BUILD.md 7.37, the owner's decision on Q4 case (a)): "
+                         "no AUDIO4c capture card (arecord -l): refused, nothing written")
     confirm("INSTALL", f"install {A.standard} Standard (build-dual) from {A.url} onto the unit now? (a downgrade from a Nightly: the page's own warnings apply)")
     if not A.no_seed:                                    # (review) every word checked before the first write
         confirm("SEED", "write the seed (project slot A with a pool phrase and a scene, user presets U71 and U72) over the editor?")
     b0 = backup("before-a1-standard")                    # (review) restored at the end, on the Nightly (the seed's slots 70, 71 and slot A come back too)
     try:
-        r2, ok, cmp, pd, sv = case_a_run()
+        r2, ok, res = case_a_run(cap)
     except BaseException as e:                           # (review) a failed install, a refused seed, a stop: the restore is owed
         pending_restore(b0, f"case a stopped before its restore: {e.code if isinstance(e, SystemExit) else repr(e)}", [])
     rs = restore_backup(b0, "a: the unit as before a1 (the Nightly's backup), on the Nightly")
     if not rs["ok"]:
         pending_restore(b0, f"case a: the restore does not verify: {rs['problems'][:4]}", rs.get("written", []))
     if not ok:
-        raise SystemExit(f"q4_install: case a: NOT kept: objects {cmp['differing'] or ''} {cmp['missing'] or ''} projects {pd[:8]} "
-                         f"seed {(sv or {}).get('problems', [])[:4]}")
+        raise SystemExit(f"q4_install: case a: NOT kept: views {res['views']['differences'][:6]} renders {[r for r in res['views']['renders'] if not r['ok']][:4]} "
+                         f"stored {sum((d['unexplained'] for d in res['stored']), [])[:6]} repeatability {res['repeatability_why'][:4]}")
     return r2
 
 
-def case_a_run():
-    """case a from the Standard install to the compare (no restore: the caller's) -> (r2, ok, cmp, pd, sv)"""
+def views_of(cap, tag, music_first, repeat=False):
+    """(BUILD.md 7.37, the owner's decision on Q4 case (a)) the derived views and renders of everything the unit holds, saved to OUT; with repeat
+    the capture chain's repeatability after them (before the Nightly)"""
+    u = fm1hw.Unit()
+    try:
+        v = QV.views(u, cap, f"{A.label}-{tag}", render=True, log=log, music_first=music_first)
+        rep = QV.repeatability(u, cap, v, log=log) if repeat else None
+    finally:
+        u.close()
+    f = os.path.join(A.out, f"q4-views-{A.label}-{tag}.json")
+    json.dump({"views": v, "repeatability": rep}, open(f, "w"), indent=1, default=str)
+    log({"case": "a", "views": tag, "file": f, "projects": sorted(v["projects"], key=int), "presets": sorted(v["presets"], key=int),
+         "phrases": sorted(v["phrases"], key=int), "scenes": sorted(v["scenes"])})
+    return v, rep
+
+
+def case_a_run(cap):
+    """case a from the Standard install to the judgement (no restore: the caller's) -> (r2, ok, result). BUILD.md 7.37, the owner's decision:
+    the derived views and renders of every project, user preset, pool phrase and scene before and after, and the stored records' differences
+    each explained from q4_views.CAUSES"""
     r1 = page("a1-standard", build="build-dual", expect=A.standard, take_backup=False)
     if not r1.get("ok"):
         raise SystemExit("q4_install: the Standard install did not end clean: stop and look (nothing more is done)")
@@ -438,26 +466,25 @@ def case_a_run():
     manifest = None
     if not A.no_seed:                                    # (Round 32) the plan's objects written over the editor, not on the panel
         manifest = seed_objects()
-    b1 = backup("a-saved")
-    u = fm1hw.Unit()
-    try:
-        p1 = projects_readback(u)                        # (on the Standard: each saved project loaded and read back)
-    finally:
-        u.close()
-    log({"case": "a", "projects_before": p1})                              # (on the Standard: what the Nightly must keep; it doubles as the backup before a2)
+    b_saved = backup("a-saved")
+    v1, rep = views_of(cap, "before", music_first=False, repeat=True)     # (on the Standard: what the Nightly must keep, rendered)
+    b_pre = backup("a-before-nightly")
     r2 = nightly("a2-nightly", take_backup=False)
     s2 = state("a: after the Nightly")
     if not r2.get("ok"):                                 # (Round 31) a refusal (no "Result:" line) is not an install: nothing to compare
         log({"case": "a", "ok": False, "error": r2.get("error") or r2.get("final")})
         raise SystemExit(f"q4_install: case a: the Nightly install did not end clean (NOT ok): {r2.get('error') or r2.get('final')}")
-    b2 = backup("a-after")
-    cmp = compare_objects(b1, b2)
-    u = fm1hw.Unit()
-    try:
-        p2 = projects_readback(u)
-    finally:
-        u.close()
-    pd = compare_projects(p1, p2)
+    b_after = backup("a-after")
+    v2, _ = views_of(cap, "after", music_first=True)
+    b_views = backup("a-after-views")
+    stored = [QV.diff_backups(b_saved, b_pre, what="a-saved -> a-before-nightly (the tool's own loads and renders on 0.15.0)"),
+              QV.diff_backups(b_pre, b_after, what="a-before-nightly -> a-after (the upgrade: every object)"),
+              QV.diff_backups(b_pre, b_views, ids=STORED_RECORDS, what="a-before-nightly -> a-after-views (the stored records 2..28, 64..83)")]
+    explained = set().union(*(d["explained_phrases"] for d in stored))
+    tol = (rep or {}).get("kinds") or {}
+    rep_why = [f"{k}: {w}" for k, x in tol.items() for w in x["why"]] + [f"{k}: no repeatability measured (nothing of this kind to render)"
+                                                                         for k in ("project",) if k not in tol]
+    cmpv = QV.compare_views(v1, v2, tol=tol, explained_phrases=explained)
     sv = None
     if manifest:
         u = fm1hw.Unit()
@@ -465,12 +492,20 @@ def case_a_run():
             sv = UO.verify(u, manifest, log=lambda line: None)
         finally:
             u.close()
-    ok = cmp["kept"] and not pd and (sv is None or sv["ok"])
-    log({"case": "a", "objects": cmp, "projects_after": p2, "projects_differing": pd, "kept_byte_for_byte": cmp["kept"], "seed_verified": sv, "ok": ok,
-         "checked": "each saved object's bytes; each project's tracks (engine, preset, level, mute), its current pattern's steps and BPM, loaded over the editor",
-         "not_checked": "that the projects sound as before (by ear), the scenes and pool phrases playing, the user presets heard: the panel's and the ear's",
-         "note": "a difference is a finding unless the format revision's conversion documents it (7.37 Q4 pass mark)"})
-    return r2, ok, cmp, pd, sv
+    ok = cmpv["ok"] and all(d["ok"] for d in stored) and not rep_why
+    res = {"views": cmpv, "stored": stored, "repeatability": {k: {m: x[m] for m in ("spread", "tol", "fit", "why")} for k, x in tol.items()},
+           "repeatability_why": rep_why}
+    log({"case": "a", "ok": ok, "views_differing": cmpv["differences"], "normalised": cmpv["normalised"], "new_fields": cmpv["new_fields"],
+         "renders": cmpv["renders"], "stored": [{k: d[k] for k in ("what", "objects", "unexplained", "new", "ok")} for d in stored],
+         "repeatability": res["repeatability"], "repeatability_why": rep_why, "seed_verified": sv,
+         "checked": "every project slot, user preset, pool phrase and scene loaded over the editor and decoded (q4_views.views), each project and preset "
+                    "rendered from the AUDIO4c and compared within the session's tolerance; every stored-record byte difference explained (q4_views.CAUSES)",
+         "not_checked": "a scene launched and heard (no editor command launches one: its decoded view is judged); the AUDIO4c's analog path only (USB reads digital zero)",
+         "pass_mark": "BUILD.md 7.37, the owner's decision on Q4 case (a): views equal after the listed normalisations, renders within tolerance, no unexplained byte"})
+    return r2, ok, res
+
+
+STORED_RECORDS = list(range(2, 29)) + list(range(64, 84))
 
 
 def restore_backup(path, what):
