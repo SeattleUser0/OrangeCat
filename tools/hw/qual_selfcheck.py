@@ -704,6 +704,7 @@ def main():
     round32_checks()
     gfix_checks()
     q23_checks()
+    q2b_checks()
     remote_checks()
     print(f"\n{len(FAILS)} failed" if FAILS else "\nevery check passed")
     return 1 if FAILS else 0
@@ -1285,6 +1286,67 @@ def q23_checks():
     attempt("q23 Q3: a velocity without S figures is not judgeable (fails); a non-Q3 case is recorded, not judged",
             lambda: not H.hiss_verdict([hr("room", "off", 64, -95.0)])["pass"]
             and (lambda v: not case(v, "dly:off:30")["judged"] and v["pass"])(H.hiss_verdict([hr("dly", "off", 30, -60.0), hr("room", "off", 30, -90.0)])))
+
+
+def dub_reply4(insts, full=0, gov=3):
+    """AUDIO_STATS [0, 7], schema 14, all four tracks' instances: insts = [(st, rdy, have)] * 4"""
+    r = [14] + n5(full) + n5(gov)
+    for st, rdy, have in insts:
+        r += n5(st) + n5(rdy) + n5(have) + n5(2) + n5(0) + n5(1 if st == 2 else 0)
+    return r
+
+
+class R19Unit:
+    """gate2 r19: heavy:0 right after light:1, track 1's DUB still running (st 2, have 4) for `running_polls` reads, then out (st 0, have 0);
+    running_polls None: never out"""
+    def __init__(self, running_polls):
+        self.running_polls, self.reads = running_polls, 0
+    def req(self, cmd, args=(), timeout=3.0):
+        assert cmd == 72 and list(args) == [0, 7], (cmd, args)
+        self.reads += 1
+        on = self.running_polls is None or self.reads <= self.running_polls
+        return dub_reply4([(2, 1, 4) if on else (0, 0, 0)] + [(0, 0, 0)] * 3)
+
+
+def q2b_checks():
+    """(BUILD.md 7.37, Round 32, November 22: a cell without DUB measured without DUB) each fails on origin/linux-hw b00462b6"""
+    import seqtest as S
+    clk = {"t": 0.0}
+    def fake_clock(): return clk["t"]
+    def fake_sleep(x): clk["t"] += x
+    attempt("q2b: DUB's state read for all four instances (schema 14); out only when none runs and none holds memory",
+            lambda: len(S.dubstate(R19Unit(None))["inst"]) == 4 and not S.dub_out(S.dubstate(R19Unit(None))) and S.dub_out(S.dubstate(R19Unit(0)))
+            and not S.dub_out({"inst": [{"st": 3, "have": 4}] + [{"st": 0, "have": 0}] * 3}) and not S.dub_out(None))
+
+    def r19_out():
+        clk["t"] = 0.0
+        w = S.wait_dub_out(R19Unit(running_polls=5), 60.0, 1.0, fake_clock, fake_sleep)
+        return w["out"] and w["waited_s"] == 5.0 and w["first"]["i1"]["st"] == 2 and w["first"]["i1"]["have"] == 4
+    attempt("q2b: r19's start (DUB from light:1 still running, st 2 have 4): the wait before heavy:0 ends when DUB is out", r19_out)
+
+    class NoCapture:
+        class Recorder:
+            def __init__(self, *a, **k): raise AssertionError("a capture started for a refused cell")
+
+    def r19_refused():
+        saved = (S.program_load, S.time, S.capture, S.DUB_WAIT_S, S.PASSES)
+        try:
+            S.PASSES = 16
+            S.program_load = lambda u, kind, dub: ([{"req": True}] * 512, {})
+            S.time = types.SimpleNamespace(sleep=lambda x: None, monotonic=time.monotonic)
+            S.capture = NoCapture
+            S.DUB_WAIT_S = 0.0
+            r = S.run(R19Unit(None), "r19", ("heavy", "0"))
+            tot = S.cell_totals([r])["heavy:0"]
+            return (not r["ok"] and "did not go out" in r["why"][0] and r["dub_wait"]["out"] is False and r["dub_cell"] is False
+                    and r["dub_before"]["i1"]["st"] == 2 and not tot["ok"] and tot["total"] == "0 of 512")
+        finally:
+            S.program_load, S.time, S.capture, S.DUB_WAIT_S, S.PASSES = saved
+    attempt("q2b: heavy:0 with DUB still running (r19) and never going out: refused before any capture, not judgeable, the cell fails, dub_before recorded",
+            r19_refused)
+    src_ = open(os.path.join(HERE, "seqtest.py")).read()
+    attempt("q2b: the out-wait runs for every cell without DUB, before the captures",
+            lambda: src_.index("wait = wait_dub_out(u)") < src_.index('capture.Recorder(f"{OUT}/{LABEL}-{name}-a4c.wav"') and "if not dub:" in src_)
 
 
 PROMPT_TOOLS = ("q4_install.py", "soak/qual_soak.py", "hiss.py", "seqtest.py", "rectest.py", "cdp_install.mjs", "unit_objects.py")
