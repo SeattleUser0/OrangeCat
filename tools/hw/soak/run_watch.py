@@ -14,6 +14,7 @@ Every path is a parameter (proc, the lock files, Jump's state file) so the host 
 import datetime
 import json
 import os
+import re
 import threading
 import time
 
@@ -28,16 +29,38 @@ BROWSERS = ("chrome", "chromium", "chromium-browser", "google-chrome", "google-c
 TICK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
 
+INTERPRETERS = ("sh", "bash", "dash", "zsh", "python", "python3", "env", "nice")
+
+
+def is_interp(b):
+    return b in INTERPRETERS or (b.startswith("python3.") and b[8:].isdigit())
+
+
+def script_of(args):
+    """(the review of a9486c01) the program a command line runs: argv[0], or the first argument after an interpreter (sh, bash, python3 ...)
+    and its options; (name, the arguments after it). `vim build.py` and `less run_tests.sh` run vim and less"""
+    i = 0
+    while i < len(args) and i < 6 and is_interp(os.path.basename(args[i])):
+        i += 1
+        while i < len(args) and (args[i].startswith("-") or re.match(r"[A-Za-z_]\w*=", args[i])):      # (options; env's VAR=value)
+            i += 2 if args[i] in ("-n", "-c", "-m") and os.path.basename(args[i - 1]) == "nice" else 1
+    if i >= len(args):
+        return None, []
+    return os.path.basename(args[i]), args[i + 1:]
+
+
 def suite_name(args):
-    """the suite kind a command line is, or None: make, run_tests.sh, ci_step.py build|test, build.py"""
-    base = [os.path.basename(a) for a in args]
-    if base and base[0] in ("make", "gmake"):
+    """the suite kind a command line is, or None: make (argv[0]), run_tests.sh, ci_step.py build|test, build.py (each as the program run)"""
+    if args and os.path.basename(args[0]) in ("make", "gmake"):
         return "make"
-    if "run_tests.sh" in base:
+    name, rest = script_of(args)
+    if name in ("make", "gmake"):
+        return "make"
+    if name == "run_tests.sh":
         return "run_tests.sh"
-    if "ci_step.py" in base and ("build" in args or "test" in args):
-        return "ci_step.py " + ("test" if "test" in args else "build")
-    if "build.py" in base:
+    if name == "ci_step.py" and ("build" in rest or "test" in rest):
+        return "ci_step.py " + ("test" if "test" in rest else "build")
+    if name == "build.py":
         return "build.py"
     return None
 
@@ -50,7 +73,10 @@ def rd_name(args):
 
 
 def rd_idle(name, args):
-    return any(name == n and (flag is None or flag in args) for n, flag in RD_IDLE) and not (name == "gnome-remote-desktop-daemon" and len(args) > 1)
+    """the daemons that run always: Jump's two; gnome-remote-desktop-daemon plain or --system (a client connected counts by its TCP connection)"""
+    if name == "gnome-remote-desktop-daemon":
+        return all(a == "--system" for a in args[1:])
+    return any(name == n and flag in args for n, flag in RD_IDLE if flag)
 
 
 def browser_name(args):
@@ -58,6 +84,11 @@ def browser_name(args):
         return None
     b = os.path.basename(args[0])
     return b if b in BROWSERS else None
+
+
+def browser_child(args):
+    """a browser's own child process (chrome's --type=renderer / utility / gpu ..., firefox's -contentproc), never a launch by itself"""
+    return any(a.startswith("--type=") or a == "-contentproc" for a in args[1:])
 
 
 class Proc:
@@ -175,6 +206,8 @@ class Watch:
         self.stopped = None
         self.scans = 0
         self.lock = threading.Lock()
+        self.lock_mtimes = {}                            # (the review) each lock file's mtime at the start: suite_lock.sh's `exec 9>` truncates it on every attempt
+        self.t_wall0 = None
 
     # ---- the soak's own tree (its ancestors and its descendants)
     def own_tree(self, pid, stats):
@@ -189,6 +222,25 @@ class Watch:
             q = (stats.get(q) or self.p.stat(q) or (0, 0))[0]
             hops += 1
         return pid in anc
+
+    def browser_ancestor(self, pid, stats):
+        """True when a parent of pid (up the chain) is a browser process: its renderers and helpers are not launches"""
+        q, hops = (stats.get(pid) or self.p.stat(pid) or (0, 0))[0], 0
+        while q > 1 and hops < 32:
+            if browser_name(self.p.argv(q) or []):
+                return True
+            q = (self.p.stat(q) or (0, 0))[0]
+            hops += 1
+        return False
+
+    def mtimes(self):
+        out = {}
+        for path in self.locks:
+            try:
+                out[path] = os.stat(path).st_mtime
+            except OSError:
+                out[path] = None
+        return out
 
     def scan(self):
         """everything that counts now: [{kind, name, pid, cmdline, start, key}] (browsers and idle daemons: with key for the baseline)"""
@@ -205,7 +257,7 @@ class Watch:
                 kind, name = "suite", s
             elif rd_name(a):
                 kind, name = "remote-desktop", rd_name(a)
-            elif browser_name(a):
+            elif browser_name(a) and not browser_child(a):
                 kind, name = "browser", browser_name(a)
             if not kind:
                 continue
@@ -214,6 +266,8 @@ class Watch:
                 continue
             stats[pid] = st
             if self.own_tree(pid, stats):
+                continue
+            if kind == "browser" and self.browser_ancestor(pid, stats):
                 continue
             idle = kind == "remote-desktop" and rd_idle(name, a)
             found.append({"kind": kind, "name": name, "pid": pid, "cmdline": " ".join(a)[:120], "start": self.p.start_iso(st[1]),
@@ -230,6 +284,13 @@ class Watch:
                 since = None
             found.append({"kind": "remote-desktop", "name": "Jump Desktop session", "pid": None, "cmdline": f"{self.jump_state} present (jump-display: a session is open)",
                           "start": since, "key": ("jump", self.jump_state), "idle": False})
+        if self.t_wall0 is not None:                     # (the review: a suite that took a lock between two scans still touched the file)
+            for path, mt in self.mtimes().items():
+                if mt is not None and mt > self.t_wall0 and mt != self.lock_mtimes.get(path):
+                    found.append({"kind": "lock", "name": path, "pid": None,
+                                  "cmdline": f"the lock file's mtime {datetime.datetime.fromtimestamp(mt).isoformat(timespec='seconds')} is after the run's start "
+                                             f"(a suite took or tried its lock between two scans)",
+                                  "start": datetime.datetime.fromtimestamp(mt).isoformat(timespec="seconds"), "key": ("lock-mtime", path, mt), "idle": False})
         for port, remote in rd_connections(self.p):
             found.append({"kind": "remote-desktop", "name": f"a client connected on port {port}", "pid": None, "cmdline": f"tcp established, remote {remote}",
                           "start": None, "key": ("tcp", port, remote), "idle": False})
@@ -256,19 +317,27 @@ class Watch:
         return {k: v for k, v in x.items() if k not in ("key", "idle")}
 
     def poll(self):
+        new = []
         for x in self.scan():
-            if self.counts(x) and x["key"] not in self.seen:
+            if not self.counts(x):
+                continue
+            with self.lock:                              # (the review: stop()'s last scan and the thread's never both report one thing)
+                if x["key"] in self.seen:
+                    continue
                 self.seen.add(x["key"])
                 ev = {**self._public(x), "t_s": round(self.clock() - self.t0, 1), "phase": self.phase}
-                with self.lock:
-                    self.events.append(ev)
-                if self.on_event:
-                    self.on_event(ev)
+                self.events.append(ev)
+            new.append(ev)
+        for ev in new:
+            if self.on_event:
+                self.on_event(ev)
 
     def start(self, interval=2.0):
         if not self.checked:
             self.start_check()
         self.t0 = self.clock()
+        self.t_wall0 = time.time()
+        self.lock_mtimes = self.mtimes()
 
         def run():
             while not self._stop.is_set():
@@ -323,6 +392,7 @@ class Marker:
         try:
             try:
                 os.link(tmp, self.path)                  # (atomic, and fails when the file exists)
+                self.held = True
             except FileExistsError:
                 try:
                     old = json.load(open(self.path))
@@ -334,6 +404,7 @@ class Marker:
                                      f"started {old.get('start')}, expected end {old.get('expected_end')})")
                 stale = old
                 os.replace(tmp, self.path)
+                self.held = True
                 tmp = None
         finally:
             if tmp and os.path.exists(tmp):

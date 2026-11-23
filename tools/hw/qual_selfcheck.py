@@ -2112,7 +2112,8 @@ def watch_checks():
         for f in locks:
             open(f, "w").close()
         fp.add(2511, ["/usr/libexec/jump/jumpconnect", "--service"]); fp.add(2880, ["/usr/libexec/jump/jumpconnect", "--minimized"])
-        fp.add(1805, ["/usr/libexec/gnome-remote-desktop-daemon"]); fp.add(300, ["/opt/google/chrome/chrome", "--type=renderer"], start=500)
+        fp.add(1805, ["/usr/libexec/gnome-remote-desktop-daemon"]); fp.add(300, ["/opt/google/chrome/chrome"], start=500)
+        fp.add(302, ["/opt/google/chrome/chrome", "--type=renderer"], ppid=300, start=510); fp.add(303, ["/usr/lib/firefox/firefox"], start=520)
         fp.add(301, ["/usr/bin/vim", "Makefile"])
         Q.WATCH_PROC, Q.WATCH_LOCKS, Q.WATCH_JUMP, Q.MARKER_PATH, Q.WATCH_S = fp.root, locks, os.path.join(d, "jump-state.json"), os.path.join(d, "oc-soak-running"), 0.05
         if os.path.exists(Q.MARKER_PATH):
@@ -2136,7 +2137,7 @@ def watch_checks():
         out = os.path.join(d, "out")
         sys.argv = ["qual_soak.py", out, label, "--clock", "int", "--fx", "FX", "--minutes", "1"]
         import signal
-        term0 = signal.getsignal(signal.SIGTERM)
+        term0, hup0 = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 rc = Q.main()
@@ -2146,7 +2147,7 @@ def watch_checks():
             rc = f"KeyboardInterrupt {e}"
         finally:
             UG.Guard, UG.run_guarded = real_guard, real_run
-            signal.signal(signal.SIGTERM, term0)
+            signal.signal(signal.SIGTERM, term0); signal.signal(signal.SIGHUP, hup0)
         lf = os.path.join(out, f"qual-{label}.log")
         lines = [json.loads(x) for x in open(lf)] if os.path.exists(lf) else []
         return rc, lines, seen.get("marker"), os.path.exists(Q.MARKER_PATH) and json.load(open(Q.MARKER_PATH))
@@ -2275,6 +2276,61 @@ def watch_checks():
                     lambda: (n["next"]["clock"], n["next"]["fx"]) == tuple(o1[2]) and n["cells"][1]["done"])
             p = subprocess.run([sys.executable, os.path.join(HERE, "soak", "qual_soak.py"), d, "--next"], capture_output=True, text=True)
             attempt("watch: qual_soak.py OUT --next prints the next command", lambda: p.returncode == 0 and "next: $PY tools/hw/soak/qual_soak.py" in p.stdout)
+        # ---- the review of a9486c01 (each fails on 694424ff)
+        quiet = lambda r: last(r[1]).get("VERDICT") == "FAIL" and not last(r[1]).get("invalid_events") and r[3] is False
+
+        def children(fp, d, l):
+            fp.add(5300, ["/opt/google/chrome/chrome", "--type=renderer", "--lang=en"], ppid=300, start=7000)
+            fp.add(5301, ["/opt/google/chrome/chrome", "--type=utility", "--utility-sub-type=network"], ppid=1, start=7001)
+            fp.add(5302, ["/usr/lib/firefox/firefox", "-contentproc", "-isForBrowser", "11"], ppid=303, start=7002)
+            fp.add(5303, ["/opt/google/chrome/chrome_crashpad_handler"], ppid=300, start=7003)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): a new tab's renderer, a utility process and a firefox content process of browsers open before the run are not launches",
+                    lambda: quiet(soak(d, during=children)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): a chrome child of a browser open before (a new window) is not a launch; a new top-level chrome still is",
+                    lambda: (lambda r: [e["pid"] for e in last(r[1]).get("invalid_events", [])] == [5401])(
+                        soak(d, during=lambda fp, d, l: (fp.add(5400, ["/opt/google/chrome/chrome", "--new-window"], ppid=300, start=7000),
+                                                         fp.add(5401, ["/usr/bin/chromium"], start=7001)))))
+
+        def editors(fp, d, l):
+            fp.add(5500, ["vim", "tools/build.py"], start=7000); fp.add(5501, ["less", "tests/run_tests.sh"], start=7001)
+            fp.add(5502, ["grep", "-n", "x", "ci_step.py", "test"], start=7002); fp.add(5503, ["python3", "-m", "pydoc", "build.py"], start=7003)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): `vim build.py`, `less run_tests.sh`, `grep .. ci_step.py test` are not suites", lambda: quiet(soak(d, during=editors)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): `sh tests/run_tests.sh` mid-run -> INVALID",
+                    lambda: invalid_with("suite", "run_tests.sh", 5600)(soak(d, during=lambda fp, d, l: fp.add(5600, ["sh", "tests/run_tests.sh", "--fast"], start=7000))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): `nice -n 19 env OC=1 python3 -u tools/build.py` mid-run -> INVALID",
+                    lambda: invalid_with("suite", "build.py", 5601)(soak(d, during=lambda fp, d, l: fp.add(5601, ["nice", "-n", "19", "env", "OC=1", "python3", "-u", "tools/build.py"], start=7000))))
+        for n, nm in ((1, "oc-suite.lock.2"), (2, "tabby-suite.lock")):
+            with tempfile.TemporaryDirectory() as d:
+                attempt(f"watch (review): {nm} touched between two scans (its mtime after the run's start, no lock held at any scan) -> INVALID, and the start mtimes logged",
+                        lambda: (lambda r: invalid_with("lock", nm)(r) and any("lock_mtimes_at_start" in o for o in r[1]))(
+                            soak(d, during=lambda fp, d, l: open(l[n], "w").close())))
+
+        def hup(fp, d, l):
+            import signal
+            os.kill(os.getpid(), signal.SIGHUP)
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d, during=hup)
+            attempt("watch (review): a SIGHUP in the run is handled as SIGTERM: the marker (with the pid) written and removed",
+                    lambda: r[2] and r[2]["pid"] == me and r[3] is False and str(r[0]).startswith("KeyboardInterrupt"))
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d, during=lambda fp, d, l: fp.add(4300, ["make", "suite-run"], start=6000))
+            attempt("watch (review): an INVALID run logs its PASS_MARK fails and the latch for information (not a mark)",
+                    lambda: last(r[1]).get("VERDICT") == "INVALID" and last(r[1]).get("PASS_MARK") is None
+                    and last(r[1]).get("for_information_PASS_MARK_fails") == ["the backup objects from 1 up not identical"] and "for_information_latch_lost" in last(r[1]))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): gnome-remote-desktop-daemon --system is idle (a quiet run); with a client connected the run is INVALID",
+                    lambda: quiet(soak(d, before=lambda fp, d, l: fp.add(1806, ["/usr/libexec/gnome-remote-desktop-daemon", "--system"])))
+                    and invalid_with("remote-desktop", "port 3389")(soak(d, before=lambda fp, d, l: fp.add(1806, ["/usr/libexec/gnome-remote-desktop-daemon", "--system"]), during=rdp)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): the marker is claimed only inside the try whose finally removes it (qual_soak and shimmer_hold)",
+                    lambda: all((lambda t: t.index("M.claim(") > t.index("    try:\n") and t.index("M.claim(") < t.index("M.release()"))(
+                        (lambda x: x[x.index("st[\"claimed\"] = False"):])(open(os.path.join(HERE, "soak", f)).read()))
+                        for f in ("qual_soak.py", "shimmer_hold.py")))
     finally:
         for k, v in saved.items():
             setattr(Q, k, v)

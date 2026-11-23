@@ -425,6 +425,10 @@ def judge(out, res, fx, clock, events):
         out["PASS_MARK_not_judged"] = (f"INVALID: {len(events)} thing(s) seen during the run (the first: {events[0]['kind']} {events[0]['name']} "
                                        f"pid {events[0]['pid']} at {events[0]['t_s']} s, {events[0]['phase']}): redo this cell in the next free window")
         out["invalid_events"] = events
+        if isinstance(res, dict) and "verdict" in res:  # (the review: for information only, never a mark: the run is redone)
+            v = res["verdict"]
+            out["for_information_PASS_MARK_fails"] = soak_problems(v, res["end"], clock, out.get("restore"), out.get("left"), out.get("objects_1_up_identical"))
+            out["for_information_latch_lost"] = v.get("latch_at_end")
         return out
     if isinstance(res, dict) and "preflight" in res:
         out["preflight"] = res["preflight"]["preflight"]
@@ -606,6 +610,7 @@ def main():
         raise KeyboardInterrupt("SIGTERM")
     import signal
     signal.signal(signal.SIGTERM, term)                  # (before the marker: a SIGTERM from here on reaches the finally that removes it)
+    signal.signal(signal.SIGHUP, term)                   # (the review: a closed terminal too)
     W = RW.Watch(proc=WATCH_PROC, locks=WATCH_LOCKS, jump_state=WATCH_JUMP)
     busy = W.start_check()
     if busy:
@@ -614,11 +619,6 @@ def main():
                          + "; ".join(f"{x['kind']} {x['name']} pid {x['pid']} ({x['cmdline'][:60]})" for x in busy))
     t_start = datetime.datetime.now()
     M = RW.Marker(MARKER_PATH, proc=WATCH_PROC)
-    stale = M.claim({"label": A.label, "out": os.path.abspath(A.out), "clock": A.clock, "fx": A.fx, "block": A.block,
-                     "start": t_start.isoformat(timespec="seconds"), "expected_end": expected_end(A, t_start).isoformat(timespec="seconds")})
-    if stale is not None:
-        print(f"qual_soak: a stale {MARKER_PATH} replaced (its soak is gone): {stale}", flush=True)
-        log({"marker_stale_replaced": stale})
 
     def seen(ev):
         print(f"qual_soak: RUN INVALID: {ev['kind']} {ev['name']} pid {ev['pid']} ({ev['cmdline'][:80]}), started {ev['start']}, seen {ev['t_s']} s "
@@ -820,8 +820,16 @@ def main():
         return {"rows": rows, "end": end, "verdict": verdict}
 
     res, err = None, None
+    st["claimed"] = False
     try:
+        stale = M.claim({"label": A.label, "out": os.path.abspath(A.out), "clock": A.clock, "fx": A.fx, "block": A.block,
+                         "start": t_start.isoformat(timespec="seconds"), "expected_end": expected_end(A, t_start).isoformat(timespec="seconds")})
+        if stale is not None:
+            print(f"qual_soak: a stale {MARKER_PATH} replaced (its soak is gone): {stale}", flush=True)
+            log({"marker_stale_replaced": stale})
+        st["claimed"] = True                             # (the review: the marker is written only inside the try whose finally removes it)
         W.start(WATCH_S)
+        log({"lock_mtimes_at_start": W.lock_mtimes})
         res = UG.run_guarded(g, body)
     except BaseException as e:                           # (the restore has run: the timeouts and the backups are still read below)
         err = e
@@ -836,6 +844,8 @@ def main():
                 st["midicap"].wait(timeout=5)
             except subprocess.TimeoutExpired:
                 st["midicap"].kill()
+    if not st["claimed"]:                                # (refused before the marker was ours: another live soak; nothing ran)
+        raise err
     # ---- after the restore: the editor timeouts by side, the backup objects compared
     out = {"restore": getattr(g, "verified", None), "left": g.left}
     tos = [json.loads(x) for x in open(tmo)] if os.path.exists(tmo) else []

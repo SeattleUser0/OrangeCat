@@ -305,6 +305,7 @@ def main(argv=None):
     def term(*_):
         raise KeyboardInterrupt("SIGTERM")
     signal.signal(signal.SIGTERM, term)                  # (before the marker: a SIGTERM from here on reaches the finally that removes it)
+    signal.signal(signal.SIGHUP, term)                   # (the review: a closed terminal too)
     W = RW.Watch(proc=WATCH_PROC, locks=WATCH_LOCKS, jump_state=WATCH_JUMP)
     busy = W.start_check()
     if busy:
@@ -315,10 +316,6 @@ def main(argv=None):
     M = RW.Marker(MARKER_PATH, proc=WATCH_PROC)
     mk = {"tool": TOOL, "label": A.label, "out": os.path.abspath(A.out), "clock": "int", "fx": "REV (SHIMR)", "block": None,
           "start": now.isoformat(timespec="seconds"), "expected_end": expected_end(A, now).isoformat(timespec="seconds")}
-    stale = M.claim(mk)
-    if stale is not None:
-        print(f"{TOOL}: a stale {MARKER_PATH} replaced (its soak is gone): {stale}", flush=True)
-        log({"marker_stale_replaced": stale})
 
     def seen(ev):
         print(f"{TOOL}: RUN INVALID: {ev['kind']} {ev['name']} pid {ev['pid']} ({ev['cmdline'][:80]}), started {ev['start']}, seen {ev['t_s']} s "
@@ -458,8 +455,15 @@ def main(argv=None):
         return {"rows": rows, "control_start": ctl0, "control_end": ctl1, "end": end_state}
 
     res, err = None, None
+    st["claimed"] = False
     try:
+        stale = M.claim(mk)
+        if stale is not None:
+            print(f"{TOOL}: a stale {MARKER_PATH} replaced (its soak is gone): {stale}", flush=True)
+            log({"marker_stale_replaced": stale})
+        st["claimed"] = True                             # (the review: the marker is written only inside the try whose finally removes it)
         W.start(WATCH_S)
+        log({"lock_mtimes_at_start": W.lock_mtimes})
         res = UG.run_guarded(g, body)
     except BaseException as e:
         err = e
@@ -469,6 +473,8 @@ def main(argv=None):
         removed = M.release()
         if removed:
             log({"marker_removed": MARKER_PATH})
+    if not st["claimed"]:                                # (refused before the marker was ours: another live soak; nothing ran)
+        raise err
     out = {"restore": getattr(g, "verified", None), "left": g.left, "marker_removed": removed, "pc_quiet": not st["events"], "invalid_events": st["events"]}
     if isinstance(res, dict):
         rows = res["rows"]
