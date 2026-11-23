@@ -1531,7 +1531,7 @@ def _review_unit_checks(fw, d):
             and not any(c == 80 and a[0] not in (0, 1) for c, a in sent) and not any(c == 102 and a[0] != 0 for c, a in sent))
     pid = m["phrase"]["id"]
     keep = u.pool[pid]
-    u.pool[pid] = (keep[0], keep[1], "changed")
+    u.pool[pid] = (tuple([tuple([1, 62] + list(keep[0][0][2:]))] + list(keep[0][1:])), keep[1]) + tuple(keep[2:])   # (another note, the same LEN)
     attempt(f"review ({fw}): verify compares the phrase's CRC (ARRANGE INFO), not only its LEN",
             lambda: any(p.startswith("the phrase") for p in UO.verify(u, m, log=quiet)["problems"]))
     u.pool[pid] = keep
@@ -1634,16 +1634,24 @@ def q4a_case_checks(Q4, UO, EM, u, d, res):
     """(BUILD.md 7.37, the owner's decision on Q4 case (a)) case a end to end on the mock: views, renders, tolerance; each fails on b253c8cb"""
     line = res.get("line") or {}
     attempt("q4a: the views of every kind are read before and after (slot A, U4 and the seed's U71 U72, the seed's phrase, scene A:1), and the Nightly's "
-            "conversion of DUB's ten (an all-zero DUB) is normalised with its source (dub_fields.h), nothing else",
+            "conversion of DUB's ten (an all-zero DUB) is normalised with its source (dub_fields.h), the phrase's version 1 -> 2 and its CRC, nothing else",
             lambda: [x["field"] for x in line["normalised"] if "DUB" in x["field"]] and all("dub_fields.h" in x["source"] for x in line["normalised"] if "DUB" in x["field"])
-            and all(x["field"].startswith(("DUB", "global ")) for x in line["normalised"])
+            and all(x["field"].startswith(("DUB", "global ", "version 1 -> 2", "pool phrase")) for x in line["normalised"])
+            and any(x["field"] == "version 1 -> 2" for x in line["normalised"])
             and (lambda v: sorted(v["projects"]) == ["1"] and sorted(v["presets"], key=int) == ["4", "71", "72"] and v["phrases"] and "1:1" in v["scenes"])(
                 json.load(open(os.path.join(d, "q4-views-A-after.json")))["views"]))
     rep = line.get("repeatability") or {}
-    attempt("q4a: the render tolerance is the larger of twice the session's repeatability (the spread of 4 renders before the Nightly) and the floor, per kind and metric; "
-            "every render within it",
-            lambda: set(rep) == {"project", "preset"} and all(rep[k]["tol"][m] == round(max(QV_FLOOR()[m], 2 * rep[k]["spread"][m]), 3) for k in rep for m in QV_FLOOR())
-            and line["renders"] and all(r["ok"] for r in line["renders"]) and len(line["renders"]) == 4)
+    attempt("q4a: the render tolerance is per rendered object: the larger of twice its own repeatability (the spread of its 4 renders before the Nightly) and "
+            "the floor (spectral 0.34, capture.py's known-good pair), per metric; every render within it; the scene named as not rendered",
+            lambda: set(rep) == {"project:1", "preset:4", "preset:71", "preset:72"} and QV_FLOOR()["spectral_db"] >= 0.34
+            and all(rep[k]["tol"][m] == round(max(QV_FLOOR()[m], 2 * rep[k]["spread"][m]), 3) for k in rep for m in QV_FLOOR())
+            and line["renders"] and all(r["ok"] for r in line["renders"]) and len(line["renders"]) == 4
+            and any(x.startswith("scene 1:1") for x in line["not_rendered"]))
+    attempt("q4a: the Nov 22 stored differences come out end to end on the mock's records in the firmware's layout and are explained: the DUB conversion, "
+            "proj_hash and bank_checksum in object 2, G_SLOT in object 0, phrase 1's version (OCP_VER)",
+            lambda: (lambda c: {"DUB", "proj_hash", "bank_checksum", "G_SLOT", "OCP_VER phrase 1"} <= c)(
+                {r["cause"] for x in line["stored"] for rs in x["objects"].values() for r in rs})
+            and all(x["ok"] for x in line["stored"]))
     nightly0 = Q4.nightly
 
     def after(change):
@@ -1679,6 +1687,71 @@ def q4a_case_checks(Q4, UO, EM, u, d, res):
     attempt("q4a: case a without the AUDIO4c is refused before any backup or install (the renders are part of the judgement)", lambda: refused)
 
 
+def q4a_noseed_checks(Q4, UO, EM):
+    """(the review of 4f89939c) case a with --no-seed on a unit holding two projects and music of its own: motion read over MOTION 64 (a lane on
+    DUB's old id 107 dropped at the Nightly's load: explained, project.c:534; another event changed: a fail), a non-zero DUB id converting to an
+    audible DUB (a fail, with its render reported for the owner), the owner's music put back (no false difference in objects 0 and 84)"""
+    import argparse as AP
+    import copy
+    keep = {k: getattr(Q4, k) for k in ("backup", "page", "nightly", "CAPTURE", "A")}
+    import fm1hw as F
+    unit0 = F.Unit
+
+    def run(change_before=None, change_on_install=None):
+        d = tempfile.mkdtemp(prefix="q4n-")
+        u = EM.EditorMock("nightly")
+        m0 = copy.deepcopy(u.music)
+        p0 = copy.deepcopy(m0)
+        p0["tracks"][0]["banks"][0][0] = (1, 60, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100)
+        p0["tracks"][0]["banks"][0][4] = (1, 67, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100)
+        p0["tracks"][0]["lens"][0] = 16
+        p0["tracks"][0]["mev"][0] = [[0, 107, 50], [4, 0, 90]]
+        p1 = copy.deepcopy(p0)
+        p1["tracks"][0]["banks"][0][0] = (1, 64, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100)
+        u.projects[0], u.projects[1] = p0, p1
+        if change_before:
+            change_before(u)
+        n = {"k": 0}
+        Q4.A = AP.Namespace(out=d, label="A", case="a", expect="0.16.0", layout=None, yes=True, confirm=[], url="x", nightly_build="b",
+                            backup=None, answers=None, minutes=1.0, standard="0.15.0", no_seed=True, no_pause=False)
+        Q4.backup = lambda tag, u=u, d=d, n=n: (n.__setitem__("k", n["k"] + 1), mock_backup(u, os.path.join(d, f"backup-{tag}-{n['k']}.json")))[1]
+        Q4.page = lambda step, u=u, **k: (u.set_fw("0.15.0") if step == "a1-standard" else None, {"ok": True})[1]
+        Q4.nightly = lambda step, take_backup=True, u=u: (u.set_fw("nightly"), change_on_install and change_on_install(u), {"ok": True})[2]
+        Q4.CAPTURE = lambda out, u=u: EM.MockCapture(u, out)
+        import fm1hw as F
+        F.Unit = lambda u=u: u
+        try:
+            hushed(Q4.case_a); ex = None
+        except SystemExit as e:
+            ex = str(e)
+        return _last_a_line(d), ex
+    try:
+        ln, ex = run()
+        attempt("q4a review: --no-seed, two projects and the unit's own music: the motion lane on id 107 of a converted track dropped at the Nightly's load "
+                "is explained (project.c:534), the music put back (objects 0 and 84 as before), case a passes",
+                lambda: ln["ok"] and ex is None and any("id 107 dropped" in x["field"] and "project.c:534" in x["source"] for x in ln["normalised"])
+                and all(x["ok"] for x in ln["stored"]) and ln["stored"][0]["objects"] == {})
+
+        def ev(u):
+            u.projects[0]["tracks"][0]["mev"][0][1] = [4, 0, 91]
+        ln, ex = run(change_on_install=ev)
+        attempt("q4a review: a motion event changed on the install (step 5, LEVEL 90 -> 91) fails case a, named in the views",
+                lambda: not ln["ok"] and any("motion step 5 id 0" in x for x in ln["views_differing"]))
+
+        def dub(u):
+            u.projects[1]["tracks"][0]["p"]["SPEED"] = 1                 # (0.15.0's free id 45 at 1: the old LEN 32K)
+        ln, ex = run(change_before=dub)
+        attempt("q4a review: a non-zero DUB id before converts to an audible DUB (ECHO 100): a difference in the views, its stored bytes unexplained, "
+                "and its render reported with the object, the metrics and its engines for the owner to rule on (not passed)",
+                lambda: not ln["ok"] and any("slot 2 track 1 DUB fields" in x for x in ln["views_differing"])
+                and not all(x["ok"] for x in ln["stored"])
+                and any("project slot 2" in r and "MACRO" in r and "owner" in r and "dB (tolerance" in r for r in ln["render_failures"]))
+    finally:
+        for k, v in keep.items():
+            setattr(Q4, k, v)
+        F.Unit = unit0
+
+
 def QV_FLOOR():
     import q4_views
     return q4_views.TOL_FLOOR
@@ -1701,7 +1774,10 @@ def q4a_checks():
     old = {104: 70, 105: 90, 106: 30, 107: 40, 45: 1, 46: 0, 47: 0, 111: 0, 112: 0, 113: 0}
     attempt("q4a: dub_convert_old's port: LEN 32K PTRN SLAP SPACE 40 (1 beat: heads 1 and 3) -> ECHO 100, TIME L 67 (1/4), TIME R 96 (3/4 ... 1/2D), FDBK SEND TONE kept",
             lambda: QV.dub_convert_old(old) == {104: 70, 105: 90, 106: 30, 107: 100, 111: 67, 112: 96, 113: 0, 45: 64, 46: 65, 47: 8}
-            and QV.dub_explained(old, QV.dub_convert_old(old)) and not QV.dub_explained(QV.dub_convert_old(old), QV.dub_convert_old(old)))
+            and not QV.dub_explained(old, QV.dub_convert_old(old)) and QV.dub_explained(z, QV.dub_convert_old(z))
+            and not QV.dub_explained({**z, 45: 1}, QV.dub_convert_old({**z, 45: 1})))
+    attempt("q4a: (review) DUB's conversion is normalised only for an all-zero DUB before (0.15.0's free ids at 0): a non-zero id 45 converts to ECHO 100 and is a difference",
+            lambda: QV.dub_convert_old({**z, 45: 1})[107] == 100 and not QV.dub_explained({**z, 45: 1}, QV.dub_convert_old({**z, 45: 1})))
     rng = np.random.default_rng(22)
     b2 = bytearray(rng.integers(0, 256, 27904, dtype=np.uint8).tobytes())
     for t in range(4):
@@ -1869,6 +1945,7 @@ def _remote_q4_checks():
                 "loads and renders as before (q4_views), no stored byte unexplained, and (review) the backup taken before a1 is restored on the Nightly: "
                 "the unit equals it (LIST 0 and 1)", case_a)
         q4a_case_checks(Q4, UO, EM, u, d, res)
+        q4a_noseed_checks(Q4, UO, EM)
 
         def no_seed_word(u=u, d=d):
             calls = []

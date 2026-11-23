@@ -41,7 +41,7 @@ RENDER_BARS = 4
 RENDER_TAIL_S = 1.5
 NOTE, NOTE_VEL, NOTE_HELD_S, NOTE_TAIL_S = 60, 100, 1.5, 1.0
 REPEATS = 3
-TOL_FLOOR = {"level_db": 0.2, "spectral_db": 0.3, "envelope_db": 0.5}   # (capture.py TOL_DB's known-good pair: 0.34 dB)
+TOL_FLOOR = {"level_db": 0.2, "spectral_db": 0.34, "envelope_db": 0.5}  # (spectral: capture.py's known-good pair, 0.34 dB, capture.py:44)
 SPREAD_MAX = {"level_db": 1.0, "spectral_db": 1.5, "envelope_db": 3.0}  # a chain that repeats worse than this is not fit to judge
 OVER_IDLE_DB = 10.0
 ALIGN_MS = 300
@@ -92,8 +92,23 @@ def dub_convert_old(p):
 
 
 def dub_explained(before, after):
-    """{id: value} of the ten before and after -> True when after is exactly the conversion of a before of the layout from before"""
-    return before[46] < 64 and dub_convert_old(before) == after
+    """{id: value} of the ten before and after -> True only when every one of the ten was 0 before (on 0.15.0 they are free ids, unlabelled,
+    default 0: v0.15.0 params.c:162-241; a track that never had DUB) and after is exactly dub_convert_old of that (ECHO 0: DUB stays off). A
+    non-zero id before converts to other sound (id 45 = 1 becomes ECHO 100): a difference, not explained"""
+    return all(not before.get(i) for i in DUB_IDS) and dub_convert_old(before) == after
+
+
+DROP_IDS = (107, 45, 111, 112, 113)                       # project.c:429-433 proj_motion_drop_old_dub: P_JRES3, P_RESERVED45, P_JRES4..6
+DROP_SRC_TRACK = ("project.c:534 proj_motion_drop_old_dub (with proj_dub_fix's old_dub, :510): a track of the layout from before loses its lanes on "
+                  "ids 107, 45, 111..113 (SPACE, LEN, THRW, CUT, KICK then; ECHO, SPEED, TIME L, TIME R, SPRING now) at the load, in RAM")
+DROP_SRC_V1 = "oc_pool.c:483 (ocp_parse: a version 1 pattern, oc_pool.c:38): its lanes on DUB's ids 107, 45, 111..113 dropped at the read, in RAM"
+
+
+def motion_reply(r):
+    """MOTION (64) query reply: track, rc, on, count, max, then per event of the track's bank: step | (id & 128) >> 1, id, value (v14)
+    (editor.c ed_motion_reply) -> (on, [[step, id, value]])"""
+    ev = [[r[i] & 63, r[i + 1] | ((r[i] & 64) << 1), r14(r[i + 2:i + 4])] for i in range(5, len(r) - 3, 4)]
+    return r[2], ev
 
 
 # ------------------------------------------------------------------------------------------------ reads
@@ -173,7 +188,8 @@ def music_view(u):
             if r[2] or r[3] != b:
                 raise UO.Refused(f"q4_views: track {t + 1}: bank {b + 1} not selected ({r[:4]})")
             bp = {lab: r14(u.req(31, [t, p], timeout=2.0)[2:4]) for lab, p in ids.items()}
-            banks.append({"bank": b + 1, "params": bp, "steps": [u.req(30, [t, s], timeout=2.0)[2:] for s in range(nstep)]})
+            on, ev = motion_reply(u.req(64, [t], timeout=2.0))      # (the bank's motion as the load placed it, in RAM)
+            banks.append({"bank": b + 1, "params": bp, "steps": [u.req(30, [t, s], timeout=2.0)[2:] for s in range(nstep)], "motion": ev, "motion_on": on})
         r = u.req(73, [t, 1, active], timeout=2.0)
         if r[3] != active:
             raise UO.Refused(f"q4_views: track {t + 1}: bank {active + 1} not selected back ({r[:4]})")
@@ -187,6 +203,46 @@ def music_view(u):
         for b in tv["banks"]:
             b["phrase"] = pids[t][b["bank"] - 1] if pids else None
     return v
+
+
+OCP_STEP, OCP_NOTE, OCP_HEAD_N = 11, 10, 20                 # oc_pool.c:40-43 (step_snapshot.h:16, core.h:555)
+
+
+def pool_phrases(path):
+    """the pool's phrases decoded from a backup's chunks 68..83 (oc_pool.c's layout: the table of four 16-bit lengths, then each phrase: head of
+    20 (version, P_COUNT, flags, 0, timing 4 x 16 bits, the step mask 8 bytes), its used steps (11 bytes), the motion count and events (step,
+    id, value 16 bits), the count of recorded notes and the notes (10 bytes): the phrases' motion and recorded notes, which no editor command
+    reads) -> {phrase number: {...}}"""
+    objs = b64objects(path)
+    out = {}
+    for c in range(16):
+        b = objs.get(68 + c) or b""
+        if len(b) < OCP_TABLE:
+            continue
+        at = OCP_TABLE
+        for j in range(4):
+            ln = b[2 * j] | b[2 * j + 1] << 8
+            item = b[at:at + ln]
+            at += ln
+            if not ln:
+                continue
+            pid = 4 * c + j + 1
+            try:
+                mask = int.from_bytes(item[12:20], "little")
+                o, steps = OCP_HEAD_N, {}
+                for i in range(64):
+                    if (mask >> i) & 1:
+                        steps[str(i + 1)] = item[o:o + OCP_STEP].hex(); o += OCP_STEP
+                nm = item[o]; o += 1
+                mot = [[item[o + 4 * e], item[o + 4 * e + 1], int.from_bytes(item[o + 4 * e + 2:o + 4 * e + 4], "little", signed=True)] for e in range(nm)]
+                o += 4 * nm
+                nn = item[o] | item[o + 1] << 8; o += 2
+                notes = [item[o + OCP_NOTE * e:o + OCP_NOTE * (e + 1)].hex() for e in range(nn)]
+                out[str(pid)] = {"ver": item[0], "np": item[1], "flags": item[2], "timing": item[4:12].hex(), "steps": steps, "motion": mot,
+                                 "notes": notes, "len": ln}
+            except IndexError:
+                out[str(pid)] = {"ver": item[0] if item else None, "unreadable": True, "bytes": item.hex()}
+    return out
 
 
 def load_project(u, slot):
@@ -333,7 +389,7 @@ def render_distance(a, b, rate, floor_db):
 
 
 # ------------------------------------------------------------------------------------------------ the views
-def views(u, cap, tag, render=True, log=lambda o: None, music_first=False):
+def views(u, cap, tag, render=True, log=lambda o: None, music_first=False, put_back=None, repeats=0):
     """every non-empty project slot, user preset and pool phrase, each used scene, and the music loaded: their derived views and (render) renders.
     music_first: the music loaded is read before anything is loaded (after the Nightly: what it booted with); else last, after the presets'
     project is loaded back (before the Nightly: what the Nightly boots with)"""
@@ -363,6 +419,10 @@ def views(u, cap, tag, render=True, log=lambda o: None, music_first=False):
             out["presets"][str(k + 1)] = preset_view(u, cap, tag, k, render)
             load_project(u, slots[0])
             log({"q4_view": tag, "preset": k + 1, "name": out["presets"][str(k + 1)]["get"]["name"]})
+    if repeats and render:
+        out["repeatability"] = repeatability(u, cap, out, repeats, log)
+    if put_back:                                          # (the owner's music back: objects 0 and 84 from the backup taken before the views)
+        out["put_back"] = put_back(u)
     if not music_first:
         out["music"] = music_view(u)
     phrases = {}
@@ -399,19 +459,16 @@ def preset_view(u, cap, tag, k, render):
     return v
 
 
-def repeatability(u, cap, v, log=lambda o: None):
-    """(before the Nightly) the first project's and the first preset's renders REPEATS more times, then the presets' project loaded back -> per
-    kind: the renders, the spread per metric (the largest pairwise distance), the tolerance (max(TOL_FLOOR, 2 x spread)), fit or not and why"""
+def repeatability(u, cap, v, repeats=REPEATS, log=lambda o: None):
+    """(before the Nightly) every rendered project and preset rendered `repeats` more times (a preset over its project, loaded again) -> per
+    object: its renders, its spread per metric (the largest distance between two of them), its tolerance max(TOL_FLOOR, 2 x spread), fit or not;
+    the chain: fit only when some project render is OVER_IDLE_DB over the idle unit"""
     floor = v["idle"]["rms_dbfs"] + 3.0
-    out = {"idle_rms_dbfs": v["idle"]["rms_dbfs"], "floor_db": floor, "kinds": {}}
-    subjects = []
-    if v["projects"]:
-        subjects.append(("project", next(iter(v["projects"]))))
-    if v["presets"]:
-        subjects.append(("preset", next(iter(v["presets"]))))
+    out = {"idle_rms_dbfs": v["idle"]["rms_dbfs"], "floor_db": floor, "objects": {}, "chain_why": []}
+    subjects = [("project", k) for k in v["projects"]] + [("preset", k) for k in v["presets"]]
     for kind, key in subjects:
         recs = [(v["projects"] if kind == "project" else v["presets"])[key]["render"]]
-        for n in range(REPEATS):
+        for n in range(repeats):
             t = f"{v['tag']}-repeat-{kind}-{key}-{n + 1}"
             if kind == "project":
                 load_project(u, int(key) - 1)
@@ -428,10 +485,10 @@ def repeatability(u, cap, v, log=lambda o: None):
         spread = {m: max(p[m] for p in pairs) for m in TOL_FLOOR}
         tol = {m: round(max(TOL_FLOOR[m], 2 * spread[m]), 3) for m in TOL_FLOOR}
         why = [f"{m} spread {spread[m]} dB over {SPREAD_MAX[m]}" for m in TOL_FLOOR if spread[m] > SPREAD_MAX[m]]
-        if kind == "project" and recs[0]["rms_dbfs"] < v["idle"]["rms_dbfs"] + OVER_IDLE_DB:
-            why.append(f"the project render ({recs[0]['rms_dbfs']} dBFS) is not {OVER_IDLE_DB} dB over the idle unit ({v['idle']['rms_dbfs']} dBFS)")
-        out["kinds"][kind] = {"subject": key, "renders": recs, "pairs": pairs, "spread": spread, "tol": tol, "fit": not why, "why": why}
-        log({"q4_repeatability": kind, "spread": spread, "tol": tol, "fit": not why})
+        out["objects"][f"{kind}:{key}"] = {"kind": kind, "subject": key, "renders": recs, "pairs": pairs, "spread": spread, "tol": tol, "fit": not why, "why": why}
+        log({"q4_repeatability": f"{kind}:{key}", "spread": spread, "tol": tol, "fit": not why})
+    if v["projects"] and max(v["projects"][k]["render"]["rms_dbfs"] for k in v["projects"]) < v["idle"]["rms_dbfs"] + OVER_IDLE_DB:
+        out["chain_why"].append(f"no project render is {OVER_IDLE_DB} dB over the idle unit ({v['idle']['rms_dbfs']} dBFS): the AUDIO4c hears nothing")
     if v.get("preset_base"):
         load_project(u, v["preset_base"] - 1)
     return out
@@ -463,11 +520,14 @@ class Cmp:
 
     def params(self, where, pb, pa, e0b, e0a, skip=(), dub=True):
         B, A = keyed(pb, e0b, dub), keyed(pa, e0a, dub)
+        converted = False
         db = {int(k[4:]): x["value"] for k, x in B.items() if k.startswith("dub:")}
         da = {int(k[4:]): x["value"] for k, x in A.items() if k.startswith("dub:")}
         if db != da or len(db) != len(da):
             if len(db) == len(da) == len(DUB_IDS) and dub_explained(db, da):
-                self.normalised.append({"where": where, "field": "DUB's ten ids (the conversion of the layout from before)", "before": db, "after": da, "source": DUB_SRC})
+                self.normalised.append({"where": where, "field": "DUB's ten ids (the conversion of an all-zero DUB: ECHO 0, DUB stays off)", "before": db, "after": da,
+                                        "source": DUB_SRC})
+                converted = True
             else:
                 self.diff(f"{where} DUB fields", db, da)
         for k in sorted(set(B) | set(A)):
@@ -484,8 +544,9 @@ class Cmp:
                     self.diff(f"{where} {k} (only on {side}): not at its DESC default {z['def']}", None, z["value"])
                 else:
                     self.new_fields.append(f"{where} {k}: only on {side}, at its default {z['value']}")
+        return converted
 
-    def music(self, where, b, a, explained_phrases):
+    def music(self, where, b, a, explained_phrases, phrase_ver=None):
         for k in GLOBALS_FIRMWARE_SET:
             gb = next((x["value"] for x in b["globals"] if x["label"] == k), None)
             ga = next((x["value"] for x in a["globals"] if x["label"] == k), None)
@@ -501,9 +562,13 @@ class Cmp:
             for k in ("engine", "preset", "level", "mute", "active"):
                 if tb[k] != ta[k]:
                     self.diff(f"{w} {k}", tb[k], ta[k])
-            self.params(w, tb["params"], ta["params"], b["p_e0"], a["p_e0"])
+            converted = self.params(w, tb["params"], ta["params"], b["p_e0"], a["p_e0"])
             for bb, ba in zip(tb["banks"], ta["banks"]):
                 wb = f"{w} bank {bb['bank']}"
+                v1 = bool(bb.get("phrase")) and (phrase_ver or {}).get(str(bb["phrase"])) == 1
+                self.motion(wb, bb.get("motion"), ba.get("motion"), converted, v1)
+                if bb.get("motion_on") != ba.get("motion_on"):
+                    self.diff(f"{wb} motion on", bb.get("motion_on"), ba.get("motion_on"))
                 if bb["params"] != ba["params"]:
                     self.diff(f"{wb} LEN/DIV/SWG/GATE", bb["params"], ba["params"])
                 if bb.get("phrase") != ba.get("phrase"):
@@ -517,6 +582,37 @@ class Cmp:
             if b["lists"][k] != a["lists"][k]:
                 self.diff(f"{where} lists {k}", b["lists"][k], a["lists"][k])
         self.pool(where, b["pool"], a["pool"], explained_phrases)
+
+    def motion(self, where, mb, ma, converted, v1):
+        """a bank's motion events (MOTION 64, in RAM): an event gone after is explained only on DUB's old ids (DROP_IDS) of a track converted
+        here or of a version 1 phrase; any other event gone, added or changed is a difference"""
+        if mb is None or ma is None:
+            if mb != ma:
+                self.diff(f"{where} motion read", mb is not None, ma is not None)
+            return
+        B, A = {(e[0], e[1]): e[2] for e in mb}, {(e[0], e[1]): e[2] for e in ma}
+        for key in sorted(set(B) | set(A)):
+            if key in B and key in A:
+                if B[key] != A[key]:
+                    self.diff(f"{where} motion step {key[0] + 1} id {key[1]}", B[key], A[key])
+            elif key in B and key[1] in DROP_IDS and (converted or v1):
+                self.normalised.append({"where": where, "field": f"motion step {key[0] + 1} id {key[1]} dropped at the load", "before": B[key], "after": None,
+                                        "source": DROP_SRC_TRACK if converted else DROP_SRC_V1})
+            else:
+                self.diff(f"{where} motion step {key[0] + 1} id {key[1]}", B.get(key), A.get(key))
+
+    def stored_pool(self, pb, pa):
+        """the phrases decoded from the pool chunks (their steps, motion and recorded notes as stored): equal but the version 1 -> 2 (OCP_VER)"""
+        for pid in sorted(set(pb) | set(pa), key=int):
+            x, y = pb.get(pid), pa.get(pid)
+            if not x or not y:
+                self.diff(f"stored pool phrase {pid}", bool(x), bool(y))
+                continue
+            for k in sorted(set(x) | set(y)):
+                if k == "ver" and x.get(k) == 1 and y.get(k) == 2:
+                    self.normalised.append({"where": f"stored pool phrase {pid}", "field": "version 1 -> 2", "before": 1, "after": 2, "source": CAUSES["OCP_VER"]})
+                elif x.get(k) != y.get(k):
+                    self.diff(f"stored pool phrase {pid} {k}", x.get(k), y.get(k))
 
     def pool(self, where, pb, pa, explained_phrases):
         for pid in sorted(set(pb) | set(pa), key=int):
@@ -534,17 +630,24 @@ class Cmp:
                     self.diff(f"{where} pool phrase {pid} CRC (its bytes; no OCP_VER explanation in the stored diff)", x["crc"], y["crc"])
 
 
-def compare_views(before, after, tol=None, explained_phrases=()):
-    """the views of before and after -> {differences, normalised, new_fields, renders: [...], ok}; tol: repeatability()'s kinds (None: renders not judged)"""
+def engines_of(v, names=None):
+    names = names or {}
+    return [names.get(t["engine"], t["engine"]) for t in v["tracks"] if not t["mute"]] if "tracks" in v else [names.get(v["track1"]["engine"], v["track1"]["engine"])]
+
+
+def compare_views(before, after, tol=None, explained_phrases=(), pool_before=None, pool_after=None, engine_names=None):
+    """the views of before and after -> {differences, normalised, new_fields, renders, not_rendered, ok}; tol: repeatability()'s result (None:
+    renders not judged); pool_before / pool_after: pool_phrases() of the backups before and after (the phrases' motion and recorded notes)"""
     c = Cmp()
     ex = set(explained_phrases)
-    c.music("the music loaded", before["music"], after["music"], ex)
+    pv = {k: x.get("ver") for k, x in (pool_before or {}).items()}
+    c.music("the music loaded", before["music"], after["music"], ex, pv)
     for s in sorted(set(before["projects"]) | set(after["projects"]), key=int):
         b, a = before["projects"].get(s), after["projects"].get(s)
         if not b or not a:
             c.diff(f"project slot {s}", "held" if b else "empty", "held" if a else "empty")
             continue
-        c.music(f"project slot {s}", b, a, ex)
+        c.music(f"project slot {s}", b, a, ex, pv)
     for k in sorted(set(before["presets"]) | set(after["presets"]), key=int):
         b, a = before["presets"].get(k), after["presets"].get(k)
         if not b or not a:
@@ -577,20 +680,24 @@ def compare_views(before, after, tol=None, explained_phrases=()):
     for k in sorted(set(before["scenes"]) | set(after["scenes"])):
         if before["scenes"].get(k) != after["scenes"].get(k):
             c.diff(f"scene {k} (slot:scene)", before["scenes"].get(k), after["scenes"].get(k))
+    if pool_before is not None or pool_after is not None:
+        c.stored_pool(pool_before or {}, pool_after or {})
     renders = []
     if tol is not None:
         floor = before["idle"]["rms_dbfs"] + 3.0 if before.get("idle") else -90.0
-        pairs = [(f"project slot {s}", "project", before["projects"][s].get("render"), (after["projects"].get(s) or {}).get("render"))
-                 for s in before["projects"]]
-        pairs += [(f"user preset U{k}", "preset", before["presets"][k].get("render"), (after["presets"].get(k) or {}).get("render"))
-                  for k in before["presets"]]
-        for what, kind, rb, ra in pairs:
-            t = (tol.get(kind) or {})
+        objs = tol.get("objects") or {}
+        pairs = [(f"project slot {s}", "project", s, before["projects"][s], after["projects"].get(s) or {}) for s in before["projects"]]
+        pairs += [(f"user preset U{k}", "preset", k, before["presets"][k], after["presets"].get(k) or {}) for k in before["presets"]]
+        for what, kind, key, vb, va in pairs:
+            rb, ra = vb.get("render"), va.get("render")
+            t = objs.get(f"{kind}:{key}") or {}
+            eng = {"engines_before": engines_of(vb, engine_names), "engines_after": engines_of(va, engine_names) if va else None}
             if not rb or not ra:
-                renders.append({"what": what, "ok": False, "why": "not rendered on both sides"})
+                renders.append({"what": what, **eng, "ok": False, "why": "not rendered on both sides"})
                 continue
-            if not t.get("fit"):
-                renders.append({"what": what, "ok": False, "why": f"the capture chain's repeatability for a {kind} is not fit or not measured: {t.get('why')}"})
+            if tol.get("chain_why") or not t.get("fit"):
+                renders.append({"what": what, **eng, "ok": False, "why": f"not judgeable: the capture chain's repeatability for it is not fit or not measured: "
+                                                                       f"{tol.get('chain_why') or t.get('why') or 'no repeats'}"})
                 continue
             xb, rate = load_render(rb)
             xa, rate_a = load_render(ra)
@@ -599,9 +706,18 @@ def compare_views(before, after, tol=None, explained_phrases=()):
                 continue
             d = render_distance(xb, xa, rate, floor)
             bad = [m for m in TOL_FLOOR if d[m] > t["tol"][m]]
-            renders.append({"what": what, "kind": kind, **d, "tol": t["tol"], "ok": not bad, "over": bad})
+            r = {"what": what, "kind": kind, **eng, **d, "tol": t["tol"], "ok": not bad, "over": bad}
+            if bad:
+                r["report"] = (f"{what} ({', '.join(map(str, eng['engines_before']))}) renders outside the session's tolerance: "
+                               + ", ".join(f"{m} {d[m]} dB (tolerance {t['tol'][m]})" for m in bad)
+                               + ". It may be a legitimate change of an engine between 0.15.0 and the Nightly: for the owner to rule on; not passed here")
+            renders.append(r)
+    not_rendered = [f"scene {k} (slot:scene): no editor command launches a scene; its decoded view is judged" for k in sorted(before["scenes"])]
+    not_rendered += [f"pool phrase {pid}: no bank of a saved project holds it; judged by its LEN, CRC and stored bytes only"
+                     for pid, x in sorted(before["phrases"].items(), key=lambda kv: int(kv[0])) if x.get("pool") and not x.get("decoded")]
     ok = not c.differences and all(r["ok"] for r in renders)
-    return {"differences": c.differences, "normalised": c.normalised, "new_fields": c.new_fields, "renders": renders, "ok": ok}
+    return {"differences": c.differences, "normalised": c.normalised, "new_fields": c.new_fields, "renders": renders, "not_rendered": not_rendered,
+            "render_failures": [r["report"] for r in renders if r.get("report")], "ok": ok}
 
 
 # ------------------------------------------------------------------------------------------------ the stored records

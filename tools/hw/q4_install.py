@@ -439,15 +439,30 @@ def case_a():
     return r2
 
 
-def views_of(cap, tag, music_first, repeat=False):
+def views_of(cap, tag, music_first, music_backup, repeat=False):
     """(BUILD.md 7.37, the owner's decision on Q4 case (a)) the derived views and renders of everything the unit holds, saved to OUT; with repeat
-    the capture chain's repeatability after them (before the Nightly)"""
+    every rendered object's repeatability (before the Nightly); then the owner's music put back: objects 0 and 84 (the music loaded and its
+    lists) written from `music_backup` (taken before the views, on this firmware) and read back, so the music in RAM is not the last slot loaded"""
+    objs = QV.b64objects(music_backup)
+
+    def put_back(u):
+        done = {}
+        for oid in (0, 84):                              # (restoreBackup's order: the music, then its arrangement)
+            if oid in objs and objs[oid]:
+                UO.put_object(u, oid, objs[oid], log=lambda line: log({"put_back": json.loads(line)}))
+                done[oid] = len(objs[oid])
+        now = UO.backup_list(u, arr=True)
+        bad = [oid for oid in done if now.get(oid) != (len(objs[oid]), UO.crc32(objs[oid]))]
+        if bad:
+            raise UO.Refused(f"q4_install: the music put back does not read back (objects {bad}): {music_backup}")
+        return {"from": music_backup, "objects": done}
     u = fm1hw.Unit()
     try:
-        v = QV.views(u, cap, f"{A.label}-{tag}", render=True, log=log, music_first=music_first)
-        rep = QV.repeatability(u, cap, v, log=log) if repeat else None
+        v = QV.views(u, cap, f"{A.label}-{tag}", render=True, log=log, music_first=music_first, put_back=put_back,
+                     repeats=QV.REPEATS if repeat else 0)
     finally:
         u.close()
+    rep = v.pop("repeatability", None)
     f = os.path.join(A.out, f"q4-views-{A.label}-{tag}.json")
     json.dump({"views": v, "repeatability": rep}, open(f, "w"), indent=1, default=str)
     log({"case": "a", "views": tag, "file": f, "projects": sorted(v["projects"], key=int), "presets": sorted(v["presets"], key=int),
@@ -467,7 +482,7 @@ def case_a_run(cap):
     if not A.no_seed:                                    # (Round 32) the plan's objects written over the editor, not on the panel
         manifest = seed_objects()
     b_saved = backup("a-saved")
-    v1, rep = views_of(cap, "before", music_first=False, repeat=True)     # (on the Standard: what the Nightly must keep, rendered)
+    v1, rep = views_of(cap, "before", False, b_saved, repeat=True)      # (on the Standard: what the Nightly must keep, rendered)
     b_pre = backup("a-before-nightly")
     r2 = nightly("a2-nightly", take_backup=False)
     s2 = state("a: after the Nightly")
@@ -475,16 +490,25 @@ def case_a_run(cap):
         log({"case": "a", "ok": False, "error": r2.get("error") or r2.get("final")})
         raise SystemExit(f"q4_install: case a: the Nightly install did not end clean (NOT ok): {r2.get('error') or r2.get('final')}")
     b_after = backup("a-after")
-    v2, _ = views_of(cap, "after", music_first=True)
+    v2, _ = views_of(cap, "after", True, b_after)
     b_views = backup("a-after-views")
-    stored = [QV.diff_backups(b_saved, b_pre, what="a-saved -> a-before-nightly (the tool's own loads and renders on 0.15.0)"),
+    stored = [QV.diff_backups(b_saved, b_pre, what="a-saved -> a-before-nightly (the tool's own loads and renders on 0.15.0, the music put back)"),
               QV.diff_backups(b_pre, b_after, what="a-before-nightly -> a-after (the upgrade: every object)"),
-              QV.diff_backups(b_pre, b_views, ids=STORED_RECORDS, what="a-before-nightly -> a-after-views (the stored records 2..28, 64..83)")]
+              QV.diff_backups(b_pre, b_views, what="a-before-nightly -> a-after-views (every object, the music put back)")]
     explained = set().union(*(d["explained_phrases"] for d in stored))
-    tol = (rep or {}).get("kinds") or {}
-    rep_why = [f"{k}: {w}" for k, x in tol.items() for w in x["why"]] + [f"{k}: no repeatability measured (nothing of this kind to render)"
-                                                                         for k in ("project",) if k not in tol]
-    cmpv = QV.compare_views(v1, v2, tol=tol, explained_phrases=explained)
+    rep = rep or {}
+    rep_why = list(rep.get("chain_why") or []) + [f"{k}: {w}" for k, x in (rep.get("objects") or {}).items() for w in x["why"]]
+    names = {}
+    try:
+        u = fm1hw.Unit()
+        try:
+            names = u.info()["engines"]
+        finally:
+            u.close()
+    except BaseException:                                # (the engines' names only label the report)
+        pass
+    cmpv = QV.compare_views(v1, v2, tol=rep, explained_phrases=explained, pool_before=QV.pool_phrases(b_pre), pool_after=QV.pool_phrases(b_views),
+                            engine_names=names)
     sv = None
     if manifest:
         u = fm1hw.Unit()
@@ -493,15 +517,20 @@ def case_a_run(cap):
         finally:
             u.close()
     ok = cmpv["ok"] and all(d["ok"] for d in stored) and not rep_why
-    res = {"views": cmpv, "stored": stored, "repeatability": {k: {m: x[m] for m in ("spread", "tol", "fit", "why")} for k, x in tol.items()},
+    res = {"views": cmpv, "stored": stored, "repeatability": {k: {m: x[m] for m in ("spread", "tol", "fit", "why")} for k, x in (rep.get("objects") or {}).items()},
            "repeatability_why": rep_why}
     log({"case": "a", "ok": ok, "views_differing": cmpv["differences"], "normalised": cmpv["normalised"], "new_fields": cmpv["new_fields"],
-         "renders": cmpv["renders"], "stored": [{k: d[k] for k in ("what", "objects", "unexplained", "new", "ok")} for d in stored],
+         "renders": cmpv["renders"], "render_failures": cmpv["render_failures"], "not_rendered": cmpv["not_rendered"],
+         "stored": [{k: d[k] for k in ("what", "objects", "unexplained", "new", "ok")} for d in stored],
          "repeatability": res["repeatability"], "repeatability_why": rep_why, "seed_verified": sv,
-         "checked": "every project slot, user preset, pool phrase and scene loaded over the editor and decoded (q4_views.views), each project and preset "
-                    "rendered from the AUDIO4c and compared within the session's tolerance; every stored-record byte difference explained (q4_views.CAUSES)",
-         "not_checked": "a scene launched and heard (no editor command launches one: its decoded view is judged); the AUDIO4c's analog path only (USB reads digital zero)",
+         "checked": "every project slot, user preset, pool phrase and scene loaded over the editor and decoded (q4_views.views: parameters, steps, "
+                    "each bank's motion (MOTION 64), the lists), the pool's phrases decoded from their chunks (steps, motion, recorded notes), each "
+                    "project and preset rendered from the AUDIO4c and compared within its own repeatability; every stored byte difference explained",
+         "not_checked": "a scene launched and heard (no editor command launches one: its decoded view is judged); recorded notes in RAM (no editor "
+                        "command reads them: compared as stored); the AUDIO4c's analog path only (USB reads digital zero)",
          "pass_mark": "BUILD.md 7.37, the owner's decision on Q4 case (a): views equal after the listed normalisations, renders within tolerance, no unexplained byte"})
+    if cmpv["render_failures"]:
+        print("q4_install: RENDER FAILURES (for the owner to rule on; not passed):\n  " + "\n  ".join(cmpv["render_failures"]), flush=True)
     return r2, ok, res
 
 

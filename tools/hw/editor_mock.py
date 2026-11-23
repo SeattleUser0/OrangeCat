@@ -81,6 +81,95 @@ def dub_convert_track(p):
     return True
 
 
+FBK_SIZE, TRACK_BASE, TRACK_STRIDE, BLOB_AT, HASH_AT, SUM_AT, G_SLOT_AT = 27904, 76, 638, 2628, 13216, 27900, 48
+NEW_DEF = {"NEWA": 11, "NEWB": 22}
+
+
+def fnv(b):
+    h = 2166136261
+    for x in b:
+        h = ((h ^ x) * 16777619) & 0xFFFFFFFF
+    return h
+
+
+def fbk(m, convert=False):
+    """(Round 32, the firmware's layout where q4_views' rules read it) a project or the music loaded as an FBK record of 27,904 bytes: G_SLOT at
+    48 (int16), each track's parameters one byte an id at 76 + 638 t + id (value + 64; the 0.15.0 layout's ids; NEWA NEWB at + 124, + 125 as
+    their offset from the default + 64: an install alone changes no byte), the rest compressed at 2628, proj_hash at 13216 (FNV of what is
+    before it), bank_checksum at 27900. convert: the Nightly's proj_import view (DUB's ten of the layout from before converted)"""
+    import zlib
+    b = bytearray(FBK_SIZE)
+    b[0:4] = b"FBK9"
+    b[G_SLOT_AT:G_SLOT_AT + 2] = int(m.get("g_slot", 0)).to_bytes(2, "little")
+    lab0 = [lab for lab, lo, hi, d in layout("0.15.0")]
+    rest = {"sel": m.get("sel", 0), "bpm": m.get("bpm"), "tracks": []}
+    for t, tr in enumerate(m["tracks"]):
+        p = dict(tr["p"])
+        if convert:
+            dub_convert_track(p)
+        base, extra = TRACK_BASE + TRACK_STRIDE * t, {}
+        for i, lab in enumerate(lab0):
+            v = p.get(lab, layout("0.15.0")[i][3]) + 64
+            if 0 <= v <= 255: b[base + i] = v
+            else: extra[lab] = v - 64
+        for j, lab in enumerate(("NEWA", "NEWB")):
+            b[base + 124 + j] = p.get(lab, NEW_DEF[lab]) - NEW_DEF[lab] + 64
+        rest["tracks"].append({k: tr[k] for k in ("engine", "preset", "level", "mute", "motion", "active", "banks", "lens")} | {"mev": tr.get("mev"), "extra": extra})
+    z = zlib.compress(json.dumps(rest, sort_keys=True).encode(), 9)
+    assert len(z) + 2 < HASH_AT - BLOB_AT, "mock: the music does not fit its record"
+    b[BLOB_AT:BLOB_AT + 2] = len(z).to_bytes(2, "little")
+    b[BLOB_AT + 2:BLOB_AT + 2 + len(z)] = z
+    b[HASH_AT:HASH_AT + 4] = fnv(b[:HASH_AT]).to_bytes(4, "little")
+    b[SUM_AT:SUM_AT + 4] = fnv(b[:SUM_AT]).to_bytes(4, "little")
+    return bytes(b)
+
+
+def unfbk(b):
+    import zlib
+    n = int.from_bytes(b[BLOB_AT:BLOB_AT + 2], "little")
+    rest = json.loads(zlib.decompress(bytes(b[BLOB_AT + 2:BLOB_AT + 2 + n])))
+    lay = layout("0.15.0")
+    for t, tr in enumerate(rest["tracks"]):
+        base = TRACK_BASE + TRACK_STRIDE * t
+        tr["p"] = {lab: b[base + i] - 64 for i, (lab, lo, hi, d) in enumerate(lay)} | tr.pop("extra")
+        for j, lab in enumerate(("NEWA", "NEWB")):
+            tr["p"][lab] = b[base + 124 + j] - 64 + NEW_DEF[lab]
+        tr["banks"] = [[tuple(s) for s in bk] for bk in tr["banks"]]
+    rest["g_slot"] = int.from_bytes(b[G_SLOT_AT:G_SLOT_AT + 2], "little")
+    return rest
+
+
+def pool_item(content, ver):
+    """a pool phrase in oc_pool.c's layout: head of 20 (version, P_COUNT, flags, 0, timing (LEN first), the step mask), its used steps (11 bytes:
+    the step without its bits byte), the motion count and events (step, id, value 16 bits), the recorded notes' count (0)"""
+    steps, ln = content[0], content[1]
+    mev = content[2] if len(content) > 2 else []
+    mask = sum(1 << i for i, st in enumerate(steps) if tuple(st) != EMPTY)
+    b = bytearray([ver, 116, 0, 0]) + int(ln).to_bytes(2, "little") + bytes(6) + mask.to_bytes(8, "little")
+    for i, st in enumerate(steps):
+        if (mask >> i) & 1:
+            b += bytes(list(st[:10]) + [st[11]])
+    b += bytes([len(mev)])
+    for e in mev:
+        b += bytes([e[0], e[1] & 255]) + int(e[2]).to_bytes(2, "little", signed=True)
+    return bytes(b + bytes(2))
+
+
+def pool_unitem(item):
+    ln = int.from_bytes(item[4:6], "little")
+    mask = int.from_bytes(item[12:20], "little")
+    o, steps = 20, []
+    for i in range(NSTEP):
+        if (mask >> i) & 1:
+            v = item[o:o + 11]; o += 11
+            steps.append(tuple(list(v[:10]) + [0, v[10]]))
+        else:
+            steps.append(EMPTY)
+    nm = item[o]; o += 1
+    mev = tuple((item[o + 4 * e], item[o + 4 * e + 1], int.from_bytes(item[o + 4 * e + 2:o + 4 * e + 4], "little", signed=True)) for e in range(nm))
+    return (tuple(steps), ln, mev), item[0]
+
+
 def bank_obj(k):
     b = k // 18
     return [6, 7, 17, 18][b] if b < 4 else [21, 22, 19, 20][b - 4] if b < 8 else 9 + b - 8 if b < 16 else 23 + b - 16 if b < 21 else 28
@@ -94,7 +183,8 @@ class EditorMock(fm1hw.Unit):
         self.lib = {3: ("MACRO", 8, "USER PAD", {"LEVEL": 90})}          # the unit's own preset (slot 3)
         self.projects = {}
         self.old_records = {}                                         # slot -> a record of a format the slot list does not read (OLD FORMAT)
-        self.pool = {}                                                # phrase id -> (steps, len)
+        self.pool = {}                                                # phrase id -> (steps, len, motion events)
+        self.pool_ver = {}                                            # phrase id -> its version (oc_pool.c: 0.15.0's keep here writes 1, the Nightly's 2)
         self.music = self.blank()
         self.music["tracks"][1]["banks"][3][5] = (1, 50, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100)   # the unit's music: a note on track 2 bank 4
         self.music["tracks"][2]["motion"] = 3
@@ -111,18 +201,25 @@ class EditorMock(fm1hw.Unit):
 
     # ---------------------------------------------------------------- the model
     def set_fw(self, fw):
-        """the firmware the unit runs (an install): the records stay as they are (OC_PJ4 0 on both)"""
+        """the firmware the unit runs (an install): the records stay as they are (OC_PJ4 0 on both). The Nightly's first start, as on the unit
+        (Nov 22): G_SLOT set (the first free slot + 1, project.c:926), each phrase kept again at version 2 (OCP_VER, the keep project.c:1042)"""
+        was = getattr(self, "fw", None)
         self.fw = fw
         self._info = None
         self.tp = layout(fw)
         for t in self.music["tracks"]:
             t["p"] = {lab: t["p"].get(lab, d) for lab, lo, hi, d in self.tp}
+            t.setdefault("mev", [[] for _ in range(NPAT)])
+        if fw == "nightly" and was not in (None, "nightly"):
+            self.music["g_slot"] = next((s for s in range(4) if s not in self.projects), 4) + 1
+            for i in self.pool_ver:
+                self.pool_ver[i] = 2
 
     def blank(self):
         tp = layout("0.15.0")
-        return {"tracks": [{"engine": 8, "preset": 2, "level": 80, "mute": 1 if k == 3 else 0, "motion": 0, "active": 0, "p": {l: d for l, lo, hi, d in tp},
+        return {"tracks": [{"engine": 8, "preset": 2, "level": 80, "mute": 1 if k == 3 else 0, "motion": 0, "active": 0, "p": {l: d for l, lo, hi, d in tp}, "mev": [[] for _ in range(NPAT)],
                             "banks": [[EMPTY] * NSTEP for _ in range(NPAT)], "lens": [64] * NPAT} for k in range(NTRK)],
-                "sel": 0, "bpm": 98, "lists": [0] * LISTS, "pid": [[0] * NPAT for _ in range(NTRK)]}
+                "sel": 0, "bpm": 98, "lists": [0] * LISTS, "pid": [[0] * NPAT for _ in range(NTRK)], "g_slot": 0}
 
     def info_reply(self):
         names = ["-"] * 32
@@ -137,7 +234,7 @@ class EditorMock(fm1hw.Unit):
         """a save's keep: each bank that holds steps is a pool phrase (its own kept, a new one the first free id)"""
         for k, t in enumerate(self.music["tracks"]):
             for b in range(NPAT):
-                content = (tuple(map(tuple, t["banks"][b])), t["lens"][b])
+                content = (tuple(map(tuple, t["banks"][b])), t["lens"][b], tuple(tuple(e) for e in t["mev"][b]))
                 if not any(self.used(s) for s in t["banks"][b]):
                     self.music["pid"][k][b] = 0
                     continue
@@ -146,6 +243,7 @@ class EditorMock(fm1hw.Unit):
                     continue
                 free = next(i for i in range(64) if i not in self.pool)
                 self.pool[free] = content
+                self.pool_ver[free] = 1 if self.fw == "0.15.0" else 2
                 self.music["pid"][k][b] = free + 1
 
     def flags(self):
@@ -170,18 +268,18 @@ class EditorMock(fm1hw.Unit):
                 for k in ("NEWA", "NEWB"):
                     t.get("p", {}).pop(k, None)
             return json.dumps(o, sort_keys=True).encode()
-        o = {0: j(self.music), 1: self.settings}
+        o = {0: fbk(self.music), 1: self.settings}
         for s in range(4):
             rec = self.projects.get(s)
-            o[2 + s] = j({k: rec[k] for k in ("tracks", "bpm")}) if rec else b""
+            o[2 + s] = fbk(rec, convert=self.fw == "nightly") if rec else b""     # (proj_import's view of the record: the Nightly converts DUB)
         for oid in list(range(6, 29)):
             o[oid] = j(sorted([(k, v[0], v[1], v[2], sorted(v[3].items())) for k, v in self.lib.items() if bank_obj(k) == oid]
                               + [(k, "OLD", 0, nm, []) for k, nm in self.lib_old.items() if bank_obj(k) == oid])) if oid != 8 else b""
         for s in range(4):
             o[64 + s] = j(self.projects[s]) if s in self.projects else j(self.old_records[s]) if s in self.old_records else b""
         for c in range(16):
-            ph = {i: self.pool[i] for i in range(4 * c, 4 * c + 4) if i in self.pool}
-            o[68 + c] = j(sorted(ph.items())) if ph else b""
+            items = [pool_item(self.pool[i], self.pool_ver.get(i, 2)) if i in self.pool else b"" for i in range(4 * c, 4 * c + 4)]
+            o[68 + c] = b"".join(len(x).to_bytes(2, "little") for x in items) + b"".join(items) if any(items) else b""
         o[84] = bytes(self.music["lists"]) + bytes(sum(self.music["pid"], []))
         return o
 
@@ -210,12 +308,16 @@ class EditorMock(fm1hw.Unit):
         """a restored object taken into the model (the inverse of objects())"""
         m = self.music
         if oid == 0:
-            self.music = json.loads(b)
+            new = unfbk(b)
+            new["lists"], new["pid"] = m["lists"], m["pid"]
+            for t in new["tracks"]:
+                t["p"] = {lab: t["p"].get(lab, d) for lab, lo, hi, d in self.tp}
+            self.music = new
         elif oid == 1:
             self.settings = b
         elif 2 <= oid <= 5:
             rec = self.projects.setdefault(oid - 2, copy.deepcopy(self.blank()))
-            rec.update(json.loads(b))
+            rec.update({k: v for k, v in unfbk(b).items() if k != "g_slot"})
         elif 6 <= oid <= 28:
             for k in [k for k in self.lib if bank_obj(k) == oid]: del self.lib[k]
             for k in [k for k in self.lib_old if bank_obj(k) == oid]: del self.lib_old[k]
@@ -226,8 +328,15 @@ class EditorMock(fm1hw.Unit):
             self.projects[oid - 64] = json.loads(b)
         elif 68 <= oid <= 83:
             c = oid - 68
-            for i in range(4 * c, 4 * c + 4): self.pool.pop(i, None)
-            for i, content in json.loads(b): self.pool[int(i)] = content
+            for i in range(4 * c, 4 * c + 4):
+                self.pool.pop(i, None); self.pool_ver.pop(i, None)
+            if len(b) >= 8:
+                at = 8
+                for j in range(4):
+                    ln = b[2 * j] | b[2 * j + 1] << 8
+                    if ln:
+                        self.pool[4 * c + j], self.pool_ver[4 * c + j] = pool_unitem(b[at:at + ln])
+                    at += ln
         elif oid == 84:
             m["lists"] = list(b[:LISTS])
             m["pid"] = [list(b[LISTS + NPAT * k:LISTS + NPAT * (k + 1)]) for k in range(NTRK)]
@@ -305,8 +414,14 @@ class EditorMock(fm1hw.Unit):
             return self.step_reply(a[0], a[1])
         if cmd == 64:
             t = trs[a[0]]
-            if a[1:] == [2]: t["motion"] = 0
-            return [a[0], 0, 1, t["motion"], 64]
+            if a[1:] == [2]:
+                t["motion"] = 0
+                t["mev"] = [[] for _ in range(NPAT)]
+            ev = t.get("mev", [[]] * NPAT)[t["active"]]
+            out = [a[0], 0, 1, len(ev), 64]
+            for e in ev:
+                out += [(e[0] & 63) | ((e[1] & 128) >> 1), e[1] & 127, *v14(e[2])]
+            return out
         if cmd == 73:
             t = trs[a[0]]
             rc = 0
@@ -324,9 +439,16 @@ class EditorMock(fm1hw.Unit):
                 self.projects[s] = copy.deepcopy(m)
                 self.old_records.pop(s, None)
             elif op == 0 and s in self.projects:
+                g = m.get("g_slot", 0)
                 self.music = copy.deepcopy(self.projects[s])
-                if self.fw == "nightly":                                  # (proj_import: proj_dub_fix converts a track of the layout from before)
-                    self.converted = sum(dub_convert_track(t["p"]) for t in self.music["tracks"])
+                self.music["g_slot"] = g                                  # (a load keeps SLOT: project.c:1157)
+                for t in self.music["tracks"]:
+                    t["p"] = {lab: t["p"].get(lab, d) for lab, lo, hi, d in self.tp}
+                    t.setdefault("mev", [[] for _ in range(NPAT)])
+                if self.fw == "nightly":                                  # (proj_import: proj_dub_fix converts a track of the layout from before,
+                    for t in self.music["tracks"]:                        #  and proj_motion_drop_old_dub drops its lanes on 107, 45, 111..113)
+                        if dub_convert_track(t["p"]):
+                            t["mev"] = [[e for e in bk if e[1] not in (107, 45, 111, 112, 113)] for bk in t["mev"]]
             return [op, s, 1 if s in self.projects else 0]
         if cmd == 65:
             if self.busy: return [1, 3, 0]
@@ -419,7 +541,7 @@ class EditorMock(fm1hw.Unit):
                 out = [0, 0, 1, LISTS & 127, LISTS >> 7, 64, 64, 16, 64, 8, NTRK, NTRK, self.busy, *n5(crc(m["lists"]))]
                 for i in range(64):
                     c = self.pool.get(i)
-                    out += [f[i], c[1] if c else 0, *n5(crc(json.dumps(c).encode()) if c else 0)]
+                    out += [f[i], c[1] if c else 0, *n5(crc(pool_item(c, self.pool_ver.get(i, 2))) if c else 0)]
                 return out
             if op == 1:
                 off, n = a[1] | a[2] << 7, a[3] | a[4] << 7
@@ -479,6 +601,16 @@ class MockCapture:
         rel = np.minimum(1.0, (n - np.arange(n)) / max(1, int(0.05 * self.rate)))     # (a 50 ms release, not a cut)
         x[i0:i0 + n] += amp * rel * np.exp(-t / max(dur / 3, 0.02)) * (np.sin(2 * np.pi * f * t) + h2 * np.sin(4 * np.pi * f * t))
 
+    def _dub(self, x, at, note, amp, dur, h2, tr):
+        """DUB TAPE heard: with ECHO over 0 each note repeats (TIME L in sixteenths, FEEDBACK the repeats' fall): the converter's sound side"""
+        echo = tr["p"].get("ECHO", 0)
+        if echo <= 0:
+            return
+        dt = max(1, tr["p"].get("TIML", 0) * 18 // 128 + 1) * 60.0 / self.QV.RENDER_BPM / 4
+        g = echo / 127 * 0.6
+        for k in range(1, 4):
+            self._note(x, at + k * dt, note, amp * g ** k, dur, h2)
+
     def _amp(self, tr, vel):
         return 0.05 * max(tr["level"], 0) / 127 * tr["p"].get("LEVEL", 100) / 100 * vel / 127 * getattr(self.u, "render_gain", 1.0)
 
@@ -495,6 +627,7 @@ class MockCapture:
                 s = bank[i % ln]
                 for nt in s[1:1 + s[0]]:
                     self._note(x, off / self.rate + i * step, nt, self._amp(tr, s[7]), 0.12, tr["p"].get("E1", 64) / 254)
+                    self._dub(x, off / self.rate + i * step, nt, self._amp(tr, s[7]), 0.12, tr["p"].get("E1", 64) / 254, tr)
         return np.stack([x, x], axis=1), self.rate
 
     def note(self, u, tag, channel=0):
@@ -504,6 +637,7 @@ class MockCapture:
         tr = self.u.music["tracks"][channel]
         if not tr["mute"]:
             self._note(x, off / self.rate, QV.NOTE, self._amp(tr, QV.NOTE_VEL), QV.NOTE_HELD_S + 0.2, tr["p"].get("E1", 64) / 254)
+            self._dub(x, off / self.rate, QV.NOTE, self._amp(tr, QV.NOTE_VEL), QV.NOTE_HELD_S + 0.2, tr["p"].get("E1", 64) / 254, tr)
         return np.stack([x, x], axis=1), self.rate
 
     def idle(self, u, tag, seconds=2.0):
