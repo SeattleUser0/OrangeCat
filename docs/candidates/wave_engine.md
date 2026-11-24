@@ -146,3 +146,30 @@ Fixed at 328294e5: the product in 64 bits on both lanes (inline on pi32v2, no he
 overflow). WAVE is now 28,672 B of 28,672: a further code change needs room found first, or an eighth sector. **Full SAN=1 suite through
 tools/suite_lock.sh, CI's test-step environment, at 328294e5: ALL HOST TESTS PASSED in 12,008 s** (296 jobs). engines-b-presets at c0cd4775 passed
 in 16,906 s (engines_b.md 13).
+
+## 6. Room inside the 7 sectors (November 24)
+
+After the overflow fix WAVE filled its 7 sectors (28,672 of 28,672 B). Session A's timing work may need code changes, so room was found without touching
+a sound. Measured where built, estimated (~) where not:
+
+| Option | Saves | Sound cost | Other cost | Done |
+|---|---|---|---|---|
+| store the 25 odd built-in frames (x[N - n] = -x[n]: all of BASIC, VOWEL, BRIGHT and PULSE's first) as their halves | 6,386 B of tables (16,384 to 9,998) | none: bit for bit | host render cost -0.3 % (inside the 2.7 % run-to-run spread) | yes |
+| PULSE's other 7 frames | 0 | - | no symmetry to use | - |
+| the tables as int8 | ~5 KB more | quantisation noise near -48 dB, audible on pure tones | - | no |
+| 128-sample frames | ~5 KB more | the harmonics above 64 gone (BRIGHT's top) | - | no |
+| pack WV_PATCH (36 x 41 B) sparsely | ~400..600 B | none | a decode at load | no |
+| one voice kernel for mono and stereo | ~900 B | none | a branch a sample in the hot loop | no |
+| an eighth sector | +4,096 B | none | module area | no |
+
+**Built (0cbb4925):** tools/module/wave/gen_wave_tables.py stores an odd frame as its samples 1..127 (WV_ROM, WV_FOFF with a flag a frame; it asserts the
+symmetry exactly). wv_cache blends two odd frames straight from their halves (the mirrored half from -a, -b, so its rounding is the whole frame's); other
+pairs go through wv_frame, which rebuilds an odd frame. tests/wave_bank_render_test.c pins the 32 rebuilt frames to the old whole tables (FNV-1a 64
+f294b1dc8ea33cd2); all 36 golden lines (mono, stereo) are unchanged. **WAVE is 22,568 B of 28,672 (6,104 B left)** with the browse categories of
+section 7. It would also fit 6 sectors (24,576 B, 2,008 B left), which would give a sector back to the module area: Session A's call.
+
+## 7. The factory presets under their roles in the browser (November 24)
+
+The mechanism is engines_b.md 14 (the byte after each name, FW_MOD_COST_CATS, no interface change). WAVE's 36: bass, lead, keys, pad, pluck in the bank's
+order, texture as FX, USER TABLE A and B PC_NONE (OTHER): `BBBBBLLLLKKKKKPPPPPPPUUUUFFFFFOOBLLU`, checked through the browser itself in
+tests/wave_patch_test.c (and every one OTHER for the same module with the bit clear). Its header's cost word: 0x00c00000 (stereo, cats).
