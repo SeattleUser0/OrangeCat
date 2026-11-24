@@ -147,6 +147,25 @@ int main(void)
     h = OC_MODULE_HDR;
     check("WAVE registers (engine 32), its descriptor's native block 49 bytes (8 for the edit values, the 41 of the patch)",
           eng_register(&h, em) == EM_OK && (pg = pages_of_engine(ENGI_WAVE)) == wave_host_pages() && pg->npanel == WNB && pg->native && pg->loaded);
+    {   /* (engines-b) the browser files WAVE's factory presets under their roles: the byte after each name (core.h PC_*), read because its header sets
+         * FW_MOD_COST_CATS (browse.c has no PRESET_CAT string for it); the user tables none (OTHER). The same module with the bit clear (an older
+         * module): every one OTHER, no name read past its end */
+        static const char WANT[] = "BBBBBLLLLKKKKKPPPPPPPUUUUFFFFFOOBLLU";
+        char got[64], old[64];
+        fw_mod_hdr_t h0 = h;
+        uint32_t n = em->npresets < 63u ? em->npresets : 63u;
+        for (k = 0; k < n; k++) got[k] = CAT_LETTER[preset_cat(ENGI_WAVE, k)];
+        got[n] = 0;
+        h0.cost &= ~FW_MOD_COST_CATS;
+        eng_unregister(ENGI_WAVE);
+        (void)eng_register(&h0, em);
+        for (k = 0; k < n; k++) old[k] = CAT_LETTER[preset_cat(ENGI_WAVE, k)];
+        old[n] = 0;
+        eng_unregister(ENGI_WAVE);
+        printf("wave patch:   categories %s\n", got);
+        check("the browser files WAVE's 36 under their roles (bass .. pluck, texture as FX; the user tables OTHER); without FW_MOD_COST_CATS all OTHER",
+              !strcmp(got, WANT) && strspn(old, "O") == n && eng_register(&h, em) == EM_OK && pages_of_engine(ENGI_WAVE) == pg);
+    }
     /* the pages: after PAGES, SHAPES' and the Prophet's indices; on a WAVE track only */
     for (i = NPAGES + 2u * FW_PAGES_MAX; i < NPAGES + 3u * FW_PAGES_MAX; i++)
         if (modpage_engine(i, 0) == ENGI_WAVE) rows++;
