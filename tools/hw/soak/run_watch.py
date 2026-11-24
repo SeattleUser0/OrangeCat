@@ -34,6 +34,16 @@ BROWSERS = ("chrome", "chromium", "chromium-browser", "google-chrome", "google-c
 JUMP_QUERY = ("--sessions", "--json", "--version", "--status", "--help", "-h", "--list", "--info")
 JUMP_WATCHER = "jump-display"
 JUMP_MIN_AGE_S = 5.0
+# (the owner, November 23: "any outside load marks the run invalid") the CPU time (utime + stime, and cutime + cstime for children reaped
+# between two scans) of every process outside the soak's tree, the kernel's threads and LOAD_IGNORE. This NUC's idle baseline (November 24,
+# 04:25, a quiet minute: the desktop and the Claude sessions idle, no build): 0.36 .. 0.96 cores per 2 s, 0.45 .. 0.75 over 10 s; the
+# busiest single process gnome-terminal-server at 0.22 core (0.28 at its 6 s peak), every claude process under 0.1. A minute later, with
+# another session's build: cc1 processes at 1.0 core each, 2.84 cores over 10 s, localsearch-3 (GNOME's indexer, after the build's files)
+# at 1.03 core. So: over LOAD_TOTAL_CORES for LOAD_TOTAL_S (twice the quiet maximum; one compile on top of the idle desktop passes it), or
+# one process over LOAD_PROC_CORES for LOAD_PROC_S (nearly twice the quiet busiest; a compile, an indexer run, a browser tab at work)
+LOAD_TOTAL_CORES, LOAD_TOTAL_S = 1.5, 10.0
+LOAD_PROC_CORES, LOAD_PROC_S = 0.5, 6.0
+LOAD_IGNORE = ("pipewire", "pipewire-pulse", "wireplumber")   # (the soak's own audio path: its captures load the audio server)
 TICK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
 
@@ -142,6 +152,22 @@ class Proc:
             return None
         return datetime.datetime.fromtimestamp(self.btime() + ticks / TICK).isoformat(timespec="seconds")
 
+    def stat_cpu(self, pid):
+        """(ppid, start ticks, utime + stime, cutime + cstime) or None"""
+        try:
+            with open(f"{self.root}/{pid}/stat") as f:
+                s = f.read()
+            x = s[s.rindex(")") + 2:].split()
+            return int(x[1]), int(x[19]), int(x[11]) + int(x[12]), int(x[13]) + int(x[14])
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def cwd(self, pid):
+        try:
+            return os.readlink(f"{self.root}/{pid}/cwd")
+        except OSError:
+            return None
+
     def uptime(self):
         try:
             with open(f"{self.root}/uptime") as f:
@@ -223,6 +249,8 @@ class Watch:
         self.lock = threading.Lock()
         self.lock_mtimes = {}                            # (the review) each lock file's mtime at the start: suite_lock.sh's `exec 9>` truncates it on every attempt
         self.t_wall0 = None
+        self.cpu_prev, self.cpu_hist, self.argv_cache = {}, [], {}
+        self.load_on, self.load_episode = False, 0
 
     # ---- the soak's own tree (its ancestors and its descendants)
     def own_tree(self, pid, stats):
@@ -324,9 +352,117 @@ class Watch:
         self.scans += 1
         return found
 
+    def load_ignored(self, pid, stats):
+        """the kernel's threads, the known idle daemons (Jump's two, the jump-display watcher and its queries), the audio server"""
+        st = stats[pid]
+        if pid == 2 or st[0] == 2:
+            return True
+        q, hops = pid, 0
+        while q > 1 and hops < 16:
+            key = (q, (stats.get(q) or (0, 0))[1])
+            a = self.argv_cache.get(key)
+            if a is None:
+                a = self.argv_cache[key] = self.p.argv(q) or []
+            if not a and q == pid:
+                return True                              # (no cmdline: a kernel thread or a zombie)
+            if any(JUMP_WATCHER in x for x in a[:3]):
+                return True
+            if q == pid:
+                b = os.path.basename(a[0]) if a else ""
+                if b in LOAD_IGNORE or (b == "jumpconnect" and rd_idle(b, a)):
+                    return True
+            q = (stats.get(q) or (0,))[0]
+            hops += 1
+        return False
+
+    def load_scan(self):
+        """the outside CPU since the last scan, judged over the windows: [found] (kind "load")"""
+        now = self.clock()
+        stats = {}
+        for pid in self.p.pids():
+            s = self.p.stat_cpu(pid)
+            if s:
+                stats[pid] = s
+        kids = {}
+        for pid, s in stats.items():
+            kids.setdefault(s[0], []).append(pid)
+        own, todo = set(), [self.pid]
+        while todo:
+            q = todo.pop()
+            if q not in own:
+                own.add(q)
+                todo += kids.get(q, [])
+        q = self.pid
+        while q > 1 and q in stats:
+            own.add(q)
+            q = stats[q][0]
+        first = not self.cpu_prev
+        prev, d = self.cpu_prev, {}
+        gone = {}                                        # (ppid: the CPU last seen of its children gone since: their parent's cutime has it)
+        for pid, (pp, start, c, cc) in prev.items():
+            if pid not in stats or stats[pid][1] != start:
+                gone[pp] = gone.get(pp, 0) + c + cc
+        for pid, (pp, start, c, cc) in stats.items():
+            if pid in own or self.load_ignored(pid, stats):
+                continue
+            if pid in prev and prev[pid][1] == start:
+                dd = (c - prev[pid][2]) + max(0, (cc - prev[pid][3]) - gone.get(pid, 0))
+            else:
+                dd = 0 if first else c + cc
+            if dd > 0:
+                d[pid] = dd
+        self.cpu_prev = stats
+        if first:
+            self.cpu_t = now
+            return []
+        dt, self.cpu_t = now - self.cpu_t, now
+        self.cpu_hist.append((now, dt, d))
+        keep = max(LOAD_TOTAL_S, LOAD_PROC_S) * 1.5
+        self.cpu_hist = [h for h in self.cpu_hist if h[0] > now - keep]
+        found = []
+
+        def window(secs):
+            hs = [h for h in self.cpu_hist if h[0] > now - secs - 1e-6]
+            span = sum(h[1] for h in hs)
+            per = {}
+            for h in hs:
+                for pid, v in h[2].items():
+                    per[pid] = per.get(pid, 0) + v
+            return span, per
+
+        def top(per, span, n=5):
+            out = []
+            for pid, v in sorted(per.items(), key=lambda kv: -kv[1])[:n]:
+                a = self.p.argv(pid) or self.argv_cache.get((pid, (stats.get(pid) or (0, 0))[1])) or []
+                out.append({"pid": pid, "cmdline": " ".join(a)[:80], "cwd": self.p.cwd(pid), "cores": round(v / TICK / span, 2)})
+            return out
+        span, per = window(LOAD_TOTAL_S)
+        if span >= 0.8 * LOAD_TOTAL_S:
+            cores = sum(per.values()) / TICK / span
+            if cores > LOAD_TOTAL_CORES and not self.load_on:
+                self.load_on = True
+                t = top(per, span)
+                found.append({"kind": "load", "name": f"outside CPU {cores:.2f} cores over {span:.0f} s (line {LOAD_TOTAL_CORES})", "pid": t[0]["pid"] if t else None,
+                              "cmdline": t[0]["cmdline"] if t else "", "start": None, "cores": round(cores, 2), "top": t,
+                              "key": ("load-total", self.load_episode), "idle": False})
+            elif cores <= LOAD_TOTAL_CORES and self.load_on:
+                self.load_on, self.load_episode = False, self.load_episode + 1
+        span, per = window(LOAD_PROC_S)
+        if span >= 0.8 * LOAD_PROC_S:
+            for pid, v in per.items():
+                cores = v / TICK / span
+                if cores > LOAD_PROC_CORES and pid in stats:
+                    t = top({pid: v}, span, 1)[0]
+                    found.append({"kind": "load", "name": f"one process at {cores:.2f} cores over {span:.0f} s (line {LOAD_PROC_CORES})", "pid": pid,
+                                  "cmdline": t["cmdline"], "start": self.p.start_iso(stats[pid][1]), "cores": round(cores, 2), "top": [t],
+                                  "key": ("load-proc", pid, stats[pid][1]), "idle": False})
+        live = {k for h in self.cpu_hist for k in h[2]}
+        self.argv_cache = {k: v for k, v in self.argv_cache.items() if k[0] in stats or k[0] in live}
+        return found
+
     def counts(self, x):
         """what marks a run: a suite, a held lock, a remote-desktop session or a process not idle, a browser not in the baseline"""
-        if x["kind"] in ("suite", "lock"):
+        if x["kind"] in ("suite", "lock", "load"):
             return True
         if x["kind"] == "remote-desktop":
             return not (x["idle"] and x["key"] in self.baseline)
@@ -345,7 +481,7 @@ class Watch:
 
     def poll(self):
         new = []
-        for x in self.scan():
+        for x in self.scan() + (self.load_scan() if self.t0 is not None else []):
             if not self.counts(x):
                 continue
             with self.lock:                              # (the review: stop()'s last scan and the thread's never both report one thing)

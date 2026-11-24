@@ -2069,11 +2069,23 @@ class FakeProc:
     def set_uptime(self, secs):
         open(os.path.join(self.root, "uptime"), "w").write(f"{secs:.2f} 0.00\n")
 
-    def add(self, pid, argv, ppid=1, start=1000):
+    def add(self, pid, argv, ppid=1, start=1000, cpu=0, ccpu=0, cwd=None):
         d = os.path.join(self.root, str(pid))
         os.makedirs(d, exist_ok=True)
         open(os.path.join(d, "cmdline"), "wb").write(b"\0".join(a.encode() for a in argv) + b"\0")
-        open(os.path.join(d, "stat"), "w").write(f"{pid} ({os.path.basename(argv[0])[:15]}) S {ppid} {pid} {pid} 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {start} 1000 100\n")
+        if cwd and not os.path.lexists(os.path.join(d, "cwd")):
+            os.symlink(cwd, os.path.join(d, "cwd"))
+        if not hasattr(self, "meta"):
+            self.meta = {}
+        self.meta[pid] = (argv, ppid, start)
+        self.set_cpu(pid, cpu, ccpu)
+
+    def set_cpu(self, pid, cpu, ccpu=0):
+        """utime (cpu) and cutime (ccpu: children reaped), in ticks"""
+        argv, ppid, start = self.meta[pid]
+        tmp = os.path.join(self.root, str(pid), "stat.tmp")
+        open(tmp, "w").write(f"{pid} ({os.path.basename(argv[0])[:15]}) S {ppid} {pid} {pid} 0 -1 0 0 0 0 0 {int(cpu)} 0 {int(ccpu)} 0 20 0 1 0 {start} 1000 100\n")
+        os.replace(tmp, os.path.join(self.root, str(pid), "stat"))
 
     def remove(self, pid):
         import shutil
@@ -2318,6 +2330,78 @@ def watch_checks():
         with tempfile.TemporaryDirectory() as d:
             attempt(f"watch (unit): a jumpconnect counts once it has lived {5.0:.0f} s; one that exits younger never",
                     lambda: (lambda r: [e["pid"] for e in last(r[1]).get("invalid_events", [])] == [6400])(soak(d, during=young_then_old)))
+        # ---- (the owner, November 23: "any outside load marks the run invalid"; each fails on 357ddd94) the outside CPU
+        RWm = getattr(Q, "RW", None)
+        lw = {k: getattr(RWm, k, None) for k in ("LOAD_TOTAL_S", "LOAD_PROC_S")}
+
+        def burn(spec, secs=1.4, step=0.02):
+            """spec: {pid: (cores, children_cores)}: the fake processes' CPU rising at those rates for secs"""
+            def f(fp, d, l):
+                acc = {p: [0.0, 0.0] for p in spec}
+                t_end = time.monotonic() + secs
+                while time.monotonic() < t_end:
+                    for p, (c, cc) in spec.items():
+                        acc[p][0] += c * 100 * step; acc[p][1] += cc * 100 * step
+                        fp.set_cpu(p, acc[p][0], acc[p][1])
+                    time.sleep(step)
+            return f
+
+        def idle_desktop(fp, d, l):                      # (this NUC's quiet minute, November 24: 0.45 .. 0.75 cores, the busiest 0.22)
+            fp.add(1867, ["/usr/bin/gnome-shell", "--mode=ubuntu"], start=300); fp.add(5541, ["/usr/libexec/gnome-terminal-server"], start=300)
+            fp.add(3536706, ["claude", "--continue"], start=300); fp.add(1398777, ["/usr/libexec/localsearch-3"], start=300)
+            fp.add(2516, ["/usr/bin/python3", "-I", "/usr/local/lib/jump-display/watcher.py"], start=400)
+            fp.add(6600, ["/usr/libexec/jump/jumpconnect", "--sessions", "--json"], ppid=2516, start=7000)
+            fp.add(1500, ["/usr/bin/pipewire"], start=300); fp.add(40, ["kworker/0:1"], ppid=2, start=10)
+
+        def lsoak(d, before, during):
+            if None in lw.values():
+                raise AssertionError("run_watch has no LOAD_TOTAL_S / LOAD_PROC_S (no outside-load check)")
+            RWm.LOAD_TOTAL_S, RWm.LOAD_PROC_S = 0.5, 0.3
+            try:
+                return soak(d, before=before, during=during)
+            finally:
+                for k, v in lw.items():
+                    setattr(RWm, k, v)
+        IDLE = {1867: (0.1, 0), 5541: (0.22, 0), 3536706: (0.08, 0), 1398777: (0.08, 0), 2511: (2.0, 0), 2516: (0.05, 1.0), 6600: (1.0, 0), 1500: (1.0, 0), 40: (2.0, 0)}
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load): the idle desktop of this NUC (0.48 cores in all, the busiest 0.22) with Jump's daemons, the watcher's queries, "
+                    "the audio server and a kernel thread busy -> a quiet run, normal verdict",
+                    lambda: quiet(lsoak(d, idle_desktop, burn(IDLE))))
+
+        def session_b(fp, d, l):                         # (Nov 23 12:32 .. 12:57: Session B's module builds, names no pattern knows)
+            idle_desktop(fp, d, l)
+            fp.add(6700, ["python3", "tools/mod_tool.py", "--module", "x0x303"], start=7000, cwd="/home/userzero/oc-session-b")
+            fp.add(6701, ["/usr/libexec/gcc/x86_64-linux-gnu/15/cc1", "-quiet", "x0x303.c"], ppid=6700, start=7001, cwd="/home/userzero/oc-session-b")
+            fp.add(6702, ["/usr/libexec/gcc/x86_64-linux-gnu/15/cc1", "-quiet", "arc.c"], ppid=6700, start=7001, cwd="/home/userzero/oc-session-b")
+            burn({**IDLE, 6701: (1.0, 0), 6702: (1.0, 0)})(fp, d, l)
+
+        def load_ok(r, what, pid=None):
+            v = last(r[1])
+            evs = [e for e in v.get("invalid_events") or [] if e["kind"] == "load" and what in e["name"] and (pid is None or e["pid"] == pid)]
+            return (v.get("VERDICT") == "INVALID" and evs and evs[0].get("top") and all(k in evs[0]["top"][0] for k in ("pid", "cmdline", "cwd", "cores"))
+                    and r[3] is False)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load): Session B's two module compiles mid-run (no suite name) -> INVALID, the top processes with pid, cmdline, cwd and cores",
+                    lambda: (lambda r: load_ok(r, "outside CPU") and load_ok(r, "one process")
+                             and any(t["cwd"] == "/home/userzero/oc-session-b" for e in last(r[1])["invalid_events"] for t in e["top"]))(lsoak(d, None, session_b)))
+        with tempfile.TemporaryDirectory() as d:
+            def spread(fp, d, l):
+                for k in range(4):
+                    fp.add(6800 + k, ["/usr/bin/worker", str(k)], start=7000)
+                burn({6800 + k: (0.45, 0) for k in range(4)})(fp, d, l)
+            attempt("watch (load): four processes at 0.45 core each (each under 0.5, 1.8 in all) -> INVALID by the total",
+                    lambda: (lambda r: load_ok(r, "outside CPU") and not any("one process" in e["name"] for e in last(r[1])["invalid_events"]))(lsoak(d, None, spread)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load): one process at 0.8 core (the total under 1.5) -> INVALID by the process",
+                    lambda: load_ok(lsoak(d, None, lambda fp, d, l: (fp.add(6900, ["/usr/bin/indexer"], start=7000), burn({6900: (0.8, 0)})(fp, d, l))), "one process", 6900))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load): short jobs reaped between two scans (never seen; their parent's cutime at 1.6 cores) -> INVALID",
+                    lambda: load_ok(lsoak(d, None, lambda fp, d, l: (fp.add(7000, ["/bin/sh", "./many_jobs.sh"], start=7000), burn({7000: (0.0, 1.6)})(fp, d, l))), "outside CPU", 7000))
+        with tempfile.TemporaryDirectory() as d:
+            def mine(fp, d, l):
+                fp.add(7100, ["/usr/bin/arecord", "-D", "x"], ppid=me, start=7000); fp.add(7101, ["/usr/bin/node", "x.mjs"], ppid=7100, start=7001)
+                burn({7100: (1.0, 0), 7101: (1.0, 0)})(fp, d, l)
+            attempt("watch (load): the soak's own tree at 2 cores is not outside load", lambda: quiet(lsoak(d, None, mine)))
         # ---- the review of a9486c01 (each fails on 694424ff)
 
         def children(fp, d, l):
