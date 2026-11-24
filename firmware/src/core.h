@@ -467,7 +467,9 @@ typedef struct {
                                   * not set it) */
 } preset_t;
 /* (engines-b) a module's factory preset with its browse category (fw_api.h FW_MOD_COST_CATS): the byte after the name's NUL is 0x80 | the category,
- * browse.c's CAT_* (it asserts these): {"SUB WOBBLE" PC_BASS, ...}. The roles of the auditions: bass, lead, keys, pad, pluck; texture is FX */
+ * browse.c's CAT_* (it asserts these): {"SUB WOBBLE" PC_BASS, ...}. The roles of the auditions: bass, lead, keys, pad, pluck; texture is FX.
+ * A module that sets the bit gives EVERY factory preset its byte: PC_NONE for one without a role (OTHER) */
+#define PC_NONE "\0\x80"
 #define PC_BASS "\0\x81"
 #define PC_LEAD "\0\x82"
 #define PC_PAD "\0\x83"
