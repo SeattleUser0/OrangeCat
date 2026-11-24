@@ -74,15 +74,15 @@ OP1G_ENGINE_FUNCS(ENGINE_brass)
 
 static const preset_t BRASS_PRESETS[] = {
     /* bass */
-    {"TUBA", {90, 50, 5, 20, 0, 0, 0, 115}, {5, 70, 110, 25}, 0, 1},   /* (engines-b) a low horn, MONO */
+    {"TUBA" PC_BASS, {90, 50, 5, 20, 0, 0, 0, 115}, {5, 70, 110, 25}, 0, 1},   /* (engines-b) a low horn, MONO */
     /* lead */
-    {"HORN LD", {60, 90, 60, 45, 0, 0, 0, 115}, {14, 90, 120, 50}, 0, 1},   /* a slow attack, deep vibrato; MONO; (engines-b) LEVL 115 */
-    {"BRASS", {76, 64, 15, 29, 0, 0, 0, 115}, {0, 80, 100, 40}, 0, 1},   /* the plugin's defaults; (round 2 rework, kept November 23) MONO, attack 0, LEVL 115 */
+    {"HORN LD" PC_LEAD, {60, 90, 60, 45, 0, 0, 0, 115}, {14, 90, 120, 50}, 0, 1},   /* a slow attack, deep vibrato; MONO; (engines-b) LEVL 115 */
+    {"BRASS" PC_LEAD, {76, 64, 15, 29, 0, 0, 0, 115}, {0, 80, 100, 40}, 0, 1},   /* the plugin's defaults; (round 2 rework, kept November 23) MONO, attack 0, LEVL 115 */
     /* keys */
-    {"BRASS STAB", {40, 110, 0, 0, 0, 0, 0, 107}, {0, 45, 30, 25}, 0, 0},   /* (engines-b) short, bright stabs */
+    {"BRASS STAB" PC_KEYS, {40, 110, 0, 0, 0, 0, 0, 107}, {0, 45, 30, 25}, 0, 0},   /* (engines-b) short, bright stabs */
     /* pad */
-    {"BRASS SECTION", {70, 70, 10, 30, 0, 0, 0, 86}, {20, 80, 110, 60}, 0, 0},   /* (engines-b) a held section */
-    {"SOFT HORN", {110, 30, 20, 35, 0, 0, 0, 76}, {40, 80, 110, 70}, 0, 0},   /* (engines-b) near the sine, slow */
+    {"BRASS SECTION" PC_PAD, {70, 70, 10, 30, 0, 0, 0, 86}, {20, 80, 110, 60}, 0, 0},   /* (engines-b) a held section */
+    {"SOFT HORN" PC_PAD, {110, 30, 20, 35, 0, 0, 0, 76}, {40, 80, 110, 70}, 0, 0},   /* (engines-b) near the sine, slow */
 };
 /* (engines-b) the page descriptor (fw_pages_t version 3): the rows, the pid table, HOME's four macro knobs (tools/module/cand_pages.h) */
 #include "cand_pages.h"
@@ -120,7 +120,7 @@ static const engine_t ENG_BRASS = {
 const fw_mod_hdr_t OC_MODULE_HDR = {
     FW_MOD_MAGIC, FW_API_IFACE, sizeof(fw_api_t), FW_API_VERSION_BASE, FW_API_ADDR,
     ENGI_BRASS, sizeof(op1g_part_t), 0, 0, OC_PACK_HASH,
-    0, OC_MODULE_VERSION, 0, 0, 0,
+    FW_MOD_COST_CATS, OC_MODULE_VERSION, 0, 0, 0,   /* (the host's cost word as tools/build.py writes it from tools/module/brassophone.cost) */
 };
 const fw_api_t *oc_host_fw;
 const engine_t *oc_host_module_engine(void) { return &ENG_BRASS; }

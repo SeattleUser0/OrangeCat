@@ -18,6 +18,7 @@
  *   - its own envelopes (ownenv): the voice ends when the 303 is idle (done); voice.c's amplitude still brings the LFO on AMP and the fades;
  *   - the 303's own pitch: voice.c's glide, bend, LFO on the pitch and microtonal scale do not reach it (the gate's "modulation" row).
  */
+#define CL_HOST_COST FW_MOD_COST_CATS     /* (engines-b) its presets name their browse categories (tools/module/x0x303.cost) */
 #include "clipper/clipper_unit.h"
 #define blep bass303_blep                /* (bass303.c's own float polyBLEP; Orange Cat's dsp.c has a fixed-point one by that name) */
 #include "x0x/bass303.c"
@@ -90,12 +91,12 @@ static int x0x303_done(track_t *t, voice_t *v)
 static const preset_t X0X303_PRESETS[] = {
     /* {CUT RES ENV DEC, ACC WAVE DRIV SLID}, {A D S R} (unused: its own envelopes), ENV -> FILTER, mono */
     /* bass */
-    {"303", {64, 64, 64, 64, 64, 0, 0, 21}, {0, 64, 127, 10}, 0, 1},                 /* X0X's pot defaults */
-    {"DEEP 303", {20, 40, 40, 70, 30, 0, 0, 21}, {0, 64, 127, 10}, 0, 1},      /* (engines-b) closed, round, a long decay */
-    {"RAT 303", {30, 110, 90, 40, 120, 0, 90, 21}, {0, 64, 127, 10}, 0, 1},
-    {"SQR ACID", {100, 105, 110, 55, 90, 1, 40, 30}, {0, 64, 127, 10}, 0, 1},   /* (round 2 rework, kept November 23) opened up: CUT 100, RES 105, ENV 110 */
+    {"303" PC_BASS, {64, 64, 64, 64, 64, 0, 0, 21}, {0, 64, 127, 10}, 0, 1},                 /* X0X's pot defaults */
+    {"DEEP 303" PC_BASS, {20, 40, 40, 70, 30, 0, 0, 21}, {0, 64, 127, 10}, 0, 1},      /* (engines-b) closed, round, a long decay */
+    {"RAT 303" PC_BASS, {30, 110, 90, 40, 120, 0, 90, 21}, {0, 64, 127, 10}, 0, 1},
+    {"SQR ACID" PC_BASS, {100, 105, 110, 55, 90, 1, 40, 30}, {0, 64, 127, 10}, 0, 1},   /* (round 2 rework, kept November 23) opened up: CUT 100, RES 105, ENV 110 */
     /* pluck */
-    {"303 PLUCK", {45, 60, 90, 15, 40, 0, 10, 0}, {0, 64, 127, 10}, 0, 1},     /* (engines-b) a short decay, no slide */
+    {"303 PLUCK" PC_PLUCK, {45, 60, 90, 15, 40, 0, 10, 0}, {0, 64, 127, 10}, 0, 1},     /* (engines-b) a short decay, no slide */
 };
 /* (engines-b) the page descriptor (fw_pages_t version 3): the rows, the pid table, HOME's four macro knobs (tools/module/cand_pages.h) */
 #include "cand_pages.h"

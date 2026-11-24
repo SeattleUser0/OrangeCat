@@ -332,15 +332,21 @@ with tempfile.TemporaryDirectory() as td:
     (td / "tools" / "module" / "a.cost").write_text("# the functions\nsh_render   # the loop\nsh_pass\n")
     (td / "tools" / "module" / "b.cost").write_text("# nothing measured\n")
     (td / "tools" / "module" / "c.cost").write_text("sh_render\nnot_there\n")
+    (td / "tools" / "module" / "d.cost").write_text("cats   # (engines-b) the presets name their categories\n")
+    (td / "tools" / "module" / "e.cost").write_text("sh_render\ncats\n")
+    (td / "tools" / "module" / "f.cost").write_text("part 4\nsh_pass\ncats\n")
     keep = build.SRC
     build.SRC = td
     try:
         got = (build.module_cost("a"), build.module_cost("b"), build.module_cost("c"), build.module_cost("none"))
+        cats = (build.module_cost("d"), build.module_cost("e"), build.module_cost("f"))
     finally:
         build.SRC = keep
 check("module cost: the named budget lines are summed (300 + 45), a file with no names is 0, no file is 0",
       got[0] == (345, []) and got[1] == (0, []) and got[3] == (0, []))
 check("module cost: a name the budget lacks is reported (and the sum is of the rest)", got[2] == (300, ["not_there"]))
+check("module cost: \"cats\" sets bit 22 (fw_api.h FW_MOD_COST_CATS) alone, beside a measured cost, and with \"part\"",
+      cats == ((0x00400000, []), (0x00400000 | 300, []), (0x80000000 | 4 << 24 | 0x00400000 | 45, [])))
 check("the real SHAPES module names no function: its cost is 0, not measured (tools/module/shapes.cost)", build.module_cost("shapes") == (0, []))
 check("the header is 15 words (60 B) with cost and version before length, as fw_api.h", build.MOD_HDR.size == 60 and build.MOD_NAMES[-5:] == ["cost", "version", "length", "crc", "hcrc"])
 

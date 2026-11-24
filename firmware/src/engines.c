@@ -114,6 +114,11 @@ FW_API_SECTION __attribute__((used)) const fw_api_t FW_API = {
 };
 /* (0.10.0) the module registered under an engine number, or 0 (the loader, eng_register): its header says the state size */
 static const fw_mod_hdr_t *eng_mod[NENGINES];
+/* (engines-b) a registered module whose factory presets name their browse categories (fw_api.h FW_MOD_COST_CATS) */
+static int eng_cats(uint32_t e)
+{
+    return e < NENGINES && eng_mod[e] && (eng_mod[e]->cost & FW_MOD_COST_CATS);
+}
 static uint32_t eng_state_size(uint32_t e)
 {
     if (e < NENGINES && eng_mod[e])

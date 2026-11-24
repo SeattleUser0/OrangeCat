@@ -55,20 +55,20 @@ OP1G_ENGINE_FUNCS(ENGINE_supersaw)
 
 static const preset_t SUPERSAW_PRESETS[] = {
     /* bass */
-    {"DRIVE BAS", {10, 40, 110, 127, 0, 0, 0, 94}, {0, 70, 90, 24}, 0, 1},   /* the sub up, the drive full, MONO; (engines-b) LEVL 94 */
-    {"SUB BASS", {0, 100, 127, 20, 0, 0, 0, 99}, {0, 60, 110, 20}, 0, 1},   /* (engines-b) the pulse and the sub, MONO */
+    {"DRIVE BAS" PC_BASS, {10, 40, 110, 127, 0, 0, 0, 94}, {0, 70, 90, 24}, 0, 1},   /* the sub up, the drive full, MONO; (engines-b) LEVL 94 */
+    {"SUB BASS" PC_BASS, {0, 100, 127, 20, 0, 0, 0, 99}, {0, 60, 110, 20}, 0, 1},   /* (engines-b) the pulse and the sub, MONO */
     /* lead */
-    {"SQR LEAD", {20, 127, 60, 60, 0, 0, 0, 86}, {0, 60, 100, 30}, 0, 1},   /* the morph at pulse, MONO; (engines-b) LEVL 86 */
-    {"TRANCE LEAD", {95, 15, 0, 70, 0, 0, 0, 82}, {0, 70, 115, 40}, 0, 1},   /* (round 2 rework, kept November 23) wider detune, a little morph, driven, no sub; MONO */
+    {"SQR LEAD" PC_LEAD, {20, 127, 60, 60, 0, 0, 0, 86}, {0, 60, 100, 30}, 0, 1},   /* the morph at pulse, MONO; (engines-b) LEVL 86 */
+    {"TRANCE LEAD" PC_LEAD, {95, 15, 0, 70, 0, 0, 0, 82}, {0, 70, 115, 40}, 0, 1},   /* (round 2 rework, kept November 23) wider detune, a little morph, driven, no sub; MONO */
     /* keys */
-    {"SAW KEYS", {25, 45, 25, 45, 0, 0, 0, 100}, {0, 58, 30, 35}, 0, 0},   /* (round 2 rework, kept November 23) a short chord sound, brighter and driven */
+    {"SAW KEYS" PC_KEYS, {25, 45, 25, 45, 0, 0, 0, 100}, {0, 58, 30, 35}, 0, 0},   /* (round 2 rework, kept November 23) a short chord sound, brighter and driven */
     /* pad */
-    {"SUPERSAW", {31, 0, 47, 23, 0, 0, 0, 66}, {4, 60, 110, 50}, 0, 0},   /* the plugin's defaults; (engines-b) LEVL 66 */
-    {"SAW PAD", {127, 30, 0, 0, 0, 0, 0, 78}, {50, 90, 115, 100}, 0, 0},   /* (round 2 rework, kept November 23) full detune, some morph, no sub or drive, a slow swell */
+    {"SUPERSAW" PC_PAD, {31, 0, 47, 23, 0, 0, 0, 66}, {4, 60, 110, 50}, 0, 0},   /* the plugin's defaults; (engines-b) LEVL 66 */
+    {"SAW PAD" PC_PAD, {127, 30, 0, 0, 0, 0, 0, 78}, {50, 90, 115, 100}, 0, 0},   /* (round 2 rework, kept November 23) full detune, some morph, no sub or drive, a slow swell */
     /* pluck */
-    {"SAW PLUCK", {30, 0, 20, 30, 0, 0, 0, 113}, {0, 60, 0, 40}, 0, 0},   /* (engines-b) plucked saws */
+    {"SAW PLUCK" PC_PLUCK, {30, 0, 20, 30, 0, 0, 0, 113}, {0, 60, 0, 40}, 0, 0},   /* (engines-b) plucked saws */
     /* texture */
-    {"HOOVER", {127, 60, 90, 80, 0, 0, 0, 75}, {10, 80, 120, 50}, 0, 1},   /* (engines-b) wide, morphed, driven: a texture, MONO */
+    {"HOOVER" PC_FX, {127, 60, 90, 80, 0, 0, 0, 75}, {10, 80, 120, 50}, 0, 1},   /* (engines-b) wide, morphed, driven: a texture, MONO */
 };
 /* (engines-b) the page descriptor (fw_pages_t version 3): the rows, the pid table, HOME's four macro knobs (tools/module/cand_pages.h) */
 #include "cand_pages.h"
@@ -102,7 +102,7 @@ static const engine_t ENG_SUPERSAW = {
 const fw_mod_hdr_t OC_MODULE_HDR = {
     FW_MOD_MAGIC, FW_API_IFACE, sizeof(fw_api_t), FW_API_VERSION_BASE, FW_API_ADDR,
     ENGI_SUPERSAW, sizeof(op1g_part_t), 0, 0, OC_PACK_HASH,
-    0, OC_MODULE_VERSION, 0, 0, 0,
+    FW_MOD_COST_CATS, OC_MODULE_VERSION, 0, 0, 0,   /* (the host's cost word as tools/build.py writes it from tools/module/supersaw.cost) */
 };
 const fw_api_t *oc_host_fw;
 const engine_t *oc_host_module_engine(void) { return &ENG_SUPERSAW; }

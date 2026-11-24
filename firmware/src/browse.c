@@ -51,11 +51,15 @@ static const char *const PRESET_CAT[NENGINES] = {
         "OOOKBPROOOGKLPWPOLOUUBEOEGFPOOBOEOOODDDEOOGKSGBPEPPLBROOOOPOKPKOFOSOOEPRODFLFOOEOULWOPBOLOPKFORGLPOBULROOSKOO"
         "PSBUEFDEEEWEUOUEOOOOSERPUOBOOOBOFLGUGRLOOOBUFOOFEUFORSKKWKLGLGGKROGBGLKSLOOFOFOFLUUEFFEOFEPF",
 };
+_Static_assert(CAT_N == PC_N && CAT_BASS == 1 && CAT_LEAD == 2 && CAT_PAD == 3 && CAT_PLUCK == 4 && CAT_KEYS == 5 && CAT_FX == 7,
+               "core.h PC_*: a module's category byte is 0x80 | CAT_*");
 static uint32_t cat_of_engine(uint32_t e) { return ((MELODEE_DRUM && e == ENGI_DRUM) || (MELODEE_DRUMX && e == ENGI_DRUMX)) ? CAT_DRUM : e == 11u ? CAT_FX : CAT_OTHER; }
 static uint32_t preset_cat(uint32_t e, uint32_t k)           /* factory preset k of engine e */
 {
     const char *s = e < NENGINES ? PRESET_CAT[e] : 0;
     uint32_t c;
+    if (e < NENGINES && !s && eng_cats(e) && ENGINES[e]->presets && k < ENGINES[e]->npresets && (c = preset_tail_cat(ENGINES[e]->presets[k].name)) != 0u)
+        return c;                                            /* (engines-b) a module's: the byte after the name (core.h PC_*) */
     if (!s || !s[0] || k >= ENGINES[e]->npresets)
         return cat_of_engine(e);
     for (c = 1; c < CAT_N && CAT_LETTER[c] != s[k]; c++)
