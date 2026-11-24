@@ -316,3 +316,29 @@ them by name as it does for user presets (cat_guess); not done here.
 
 **Full SAN=1 suite through tools/suite_lock.sh, CI's test-step environment, at c0cd4775 (November 23): ALL HOST TESTS PASSED in 16,906 s** (296 jobs).
 wave-engine, which merges this branch, needed one WAVE fix first (an overflow on S&H SWARM; wave_engine.md 5) and passed at 328294e5.
+
+## 14. Module factory presets under their roles in the browser (November 24)
+
+Every module engine's factory presets were filed under OTHER: browse.c's `PRESET_CAT` holds letter strings for the firmware's own engines only.
+
+**The options weighed** (bytes are a module's, the interface is FW_API_ID, which wave-engine and linux-hw share: 0xCAF53177):
+
+| Option | Module bytes | Interface | Notes |
+|---|---|---|---|
+| a byte in preset_t (its 2 bytes of padding) | 0 | moves | preset_t's text is hashed: every module refused by the other side's firmware until both are rebuilt and installed together |
+| a category range table in the module header | ~6 | header grows | FW_MOD_HDR_BYTES and the loader change; the bank must be in category order |
+| letter strings for the module engines in browse.c | 0 (firmware ~1 B a preset) | stays | the firmware must change with every module bank |
+| **the byte after each name's NUL, flagged in the header's cost word** | **~2..4 a preset** | **stays** | **chosen** |
+
+**Built:** a module writes `0x80 | CAT_*` after each name (`{"SUB WOBBLE" PC_BASS, ...}`, core.h `PC_*`; `PC_NONE` for none) and declares it with bit 22 of
+its header's cost word (fw_api.h `FW_MOD_COST_CATS`; a line `cats` in tools/module/<name>.cost), as the stereo lane's bit 23 does. browse.c `preset_cat`
+reads the byte only from a module with the bit, and such a module gives every preset its byte, so no name is read past its end (the case is under
+AddressSanitizer: tests/wave_patch_test.c caught WAVE's user tables before PC_NONE). A firmware before this ignores the bit and stops at the NUL; a module
+before this has no bit and stays OTHER. User presets saved from these sounds take the category too (cat_guess finds the factory name).
+
+**The roles** are the auditions'; the browser has no TEXTURE category, so texture is FX (where the firmware's engines file such sounds):
+X0X303 `BBBBU`, SUPERSAW `BBLLKPPUF`, BRASS `BLLKPP`, MIXTUR `LKPPPFF`, FMBELL `BKPUUFL`, ARC `BLKPPF`, AETHER `LPLF`, DDDD `FFFF` (and WAVE on
+wave-engine). Pinned by a line `module/<NAME>/categories` in tests/golden_modules.txt (tests/module_host_cand_test.c). Renders unchanged. Cost: 12..28 B
+a module (X0X303 12,248 B of 12,288; SUPERSAW 2,456; BRASS 15,344; MIXTUR 4,380; FMBELL 2,056; ARC 11,620; AETHER 3,036; DDDD 4,636).
+**Not tagged here:** WHEEL, SEM and HADES (other sessions' banks; SEM and HADES read `????????`): each needs only its roles, `PC_*` on its names and
+`cats` in its .cost file.
