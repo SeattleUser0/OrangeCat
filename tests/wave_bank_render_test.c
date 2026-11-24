@@ -14,6 +14,7 @@ extern const fw_api_t *oc_host_fw;
 extern const fw_mod_hdr_t OC_MODULE_HDR;
 extern const engine_t *oc_host_module_engine(void);
 extern uint8_t wvb_host_flash[0xC2000u];
+extern void wave_host_frame(uint32_t t, uint32_t f, int16_t *dst);
 
 static int bad;
 static void check(const char *what, int ok)
@@ -48,6 +49,19 @@ int main(int argc, char **argv)
     em = oc_host_module_engine();
     h = OC_MODULE_HDR;
     check("WAVE registers", eng_register(&h, em) == EM_OK);
+    {   /* (wave-engine, room) the built-in tables as the engine rebuilds them: the 32 frames byte for byte as stored whole before (4 x 8 x 256 int16, FNV-1a 64) */
+        int16_t fr[256];
+        uint64_t x = 0xcbf29ce484222325ull;
+        for (uint32_t t = 0; t < 4u; t++)
+            for (uint32_t k = 0; k < 8u; k++) {
+                wave_host_frame(t, k, fr);
+                for (uint32_t n = 0; n < 256u; n++) {
+                    x = (x ^ (uint8_t)fr[n]) * 0x100000001b3ull;
+                    x = (x ^ (uint8_t)((uint16_t)fr[n] >> 8)) * 0x100000001b3ull;
+                }
+            }
+        check("the built-in tables, odd frames rebuilt from their halves: the 32 frames as stored whole (f294b1dc8ea33cd2)", x == 0xf294b1dc8ea33cd2ull);
+    }
     np = em->npresets;
     for (i = 0; i < np; i++) {                              /* (November 23) found by name: the bank's order is the owner's (bass .. texture, then these) */
         if (!strcmp(eng_preset(em, i)->name, "USER TABLE A")) ua = i;

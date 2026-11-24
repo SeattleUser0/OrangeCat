@@ -97,11 +97,11 @@ static inline float wv_exp2(float x)
 
 /* (wave-bank) where an oscillator's frames come from: a built-in table (rom), or table t - WV_NTAB of the bank in the sample slot's room (wv_bank.h), read in
  * place; a bank that is absent, being rewritten or does not hold that table: the built-in BASIC */
-typedef struct { const int16_t *rom; uint32_t f0, nf; } wv_src_t;
+typedef struct { const uint16_t *rom; uint32_t f0, nf; } wv_src_t;   /* rom: the table's WV_FOFF row */
 static void wv_source(uint32_t tab, wv_src_t *s)
 {
-    s->rom = WV_TABLES[0]; s->f0 = 0; s->nf = WV_NFRAME;
-    if (tab < WV_NTAB) { s->rom = WV_TABLES[tab]; return; }
+    s->rom = WV_FOFF[0]; s->f0 = 0; s->nf = WV_NFRAME;
+    if (tab < WV_NTAB) { s->rom = WV_FOFF[tab]; return; }
     {
         const uint8_t *h = WVB_PTR(wvb_flash(WVB_HDR_OFF)), *e;
         uint32_t k = tab - WV_NTAB, len, f0, nf;
@@ -116,7 +116,14 @@ static void wv_source(uint32_t tab, wv_src_t *s)
 static void wv_frame(const wv_src_t *s, uint32_t f, int16_t *dst)
 {
     uint32_t room, first;
-    if (s->rom) { memcpy(dst, s->rom + f * WV_LEN, WV_LEN * sizeof(int16_t)); return; }
+    if (s->rom) {                                /* a built-in frame: whole, or its half rebuilt (wave_tables.h: odd about its start) */
+        const uint32_t o = s->rom[f];
+        const int16_t *h = WV_ROM + (o & ~WV_FODD);
+        if (!(o & WV_FODD)) { memcpy(dst, h, WV_LEN * sizeof(int16_t)); return; }
+        dst[0] = dst[WV_LEN / 2u] = 0;
+        for (uint32_t i = 1; i < WV_LEN / 2u; i++) { dst[i] = h[i - 1u]; dst[WV_LEN - i] = (int16_t)-h[i - 1u]; }
+        return;
+    }
     room = WVB_DATA_OFF + (s->f0 + f) * WVB_FBYTES;
     first = WVB_SLOT_SPAN - room % WVB_SLOT_SPAN;
     if (first > WVB_FBYTES) first = WVB_FBYTES;
@@ -130,10 +137,20 @@ static void wv_cache(wv_voice_t *V, uint32_t o, const wv_src_t *src, uint32_t po
     int16_t tmp[WV_LEN];
     uint32_t nframes = src->nf, span = pos16 * (nframes - 1u), f0 = span >> 16, frac = (span & 0xFFFFu) >> 1, i, n = WV_LEN, k;
     int16_t *d = V->frame[o];
-    wv_frame(src, f0, d);
-    wv_frame(src, f0 + 1u < nframes ? f0 + 1u : f0, tmp);
-    for (i = 0; i < WV_LEN; i++)
-        d[i] = (int16_t)wv_lerp(d[i], tmp[i], frac);
+    const uint32_t f1 = f0 + 1u < nframes ? f0 + 1u : f0;
+    if (src->rom && src->rom[f0] & src->rom[f1] & WV_FODD) {   /* two odd built-in frames: blended from their halves in place, each half as the whole would be */
+        const int16_t *a = WV_ROM + (src->rom[f0] & ~WV_FODD), *b = WV_ROM + (src->rom[f1] & ~WV_FODD);
+        d[0] = d[WV_LEN / 2u] = 0;
+        for (i = 1; i < WV_LEN / 2u; i++) {
+            d[i] = (int16_t)wv_lerp(a[i - 1u], b[i - 1u], frac);
+            d[WV_LEN - i] = (int16_t)wv_lerp(-a[i - 1u], -b[i - 1u], frac);
+        }
+    } else {
+        wv_frame(src, f0, d);
+        wv_frame(src, f1, tmp);
+        for (i = 0; i < WV_LEN; i++)
+            d[i] = (int16_t)wv_lerp(d[i], tmp[i], frac);
+    }
     for (k = 0; k < level && n > 16u; k++) {
         uint32_t m = n / 2u;
         for (i = 0; i < m; i++) {
