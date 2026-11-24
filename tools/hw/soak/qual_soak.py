@@ -222,6 +222,12 @@ RETURN_FLOOR_DB = -90.0                                 # (Round 32) a return at
 RETURN_DIFF_DB, RETURN_SLOPE_DB_H, RETURN_MEAN_N = 4.8, 2.6, 3
 
 
+def return_series(caps):
+    """(Round 32) the captures as qual_soak.py keeps them (first, one per interval: a dict with return_db None for one that failed, last) ->
+    (returns_db, times_h) for return_rule"""
+    return [c.get("return_db") for c in caps], [None if c.get("t_min") is None else c["t_min"] / 60.0 for c in caps]
+
+
 def return_rule(returns_db, times_h):
     """(Round 32, BUILD.md 7.37) PASS: every capture there and over RETURN_FLOOR_DB, |mean(last 3) - mean(first 3)| <= RETURN_DIFF_DB and the
     least-squares slope over all captures against their time in hours |slope| <= RETURN_SLOPE_DB_H -> {ok, diff_db, slope_db_per_h, n, why}"""
@@ -229,8 +235,9 @@ def return_rule(returns_db, times_h):
            "diff_max_db": RETURN_DIFF_DB, "slope_max_db_per_h": RETURN_SLOPE_DB_H, "diff_db": None, "slope_db_per_h": None}
     why = []
     pts = [(t, r) for t, r in zip(times_h, returns_db) if r is not None and t is not None]
-    if len(pts) != len(returns_db):
-        why.append(f"{len(returns_db) - len(pts)} capture(s) missing")
+    out["judgeable"] = len(pts) == len(returns_db)
+    if not out["judgeable"]:
+        why.append(f"{len(returns_db) - len(pts)} of {len(returns_db)} capture(s) missing: the return rule is not judgeable for this run")
     if any(r <= RETURN_FLOOR_DB for _, r in pts):
         why.append(f"a return at or under {RETURN_FLOOR_DB} dBFS")
     if len(pts) >= 2:
@@ -284,7 +291,8 @@ def soak_problems(v, end, clock, restore, left, identical):
     if v["dac_silences"]: why.append(f"{v['dac_silences']} DAC silences")
     if not v["dub_running_at_end"]: why.append("DUB not running at the end")
     if not v["uses_1_every_row"]: why.append("`uses` not 1 in every row")
-    if not v["return_rule_ok"]: why.append("the return rule: " + "; ".join((v.get("return_rule") or {}).get("why") or ["not met"])
+    if (v.get("return_rule") or {}).get("judgeable") is False: why.append("the return rule not judgeable: " + "; ".join(v["return_rule"]["why"]))
+    elif not v["return_rule_ok"]: why.append("the return rule: " + "; ".join((v.get("return_rule") or {}).get("why") or ["not met"])
                                           + f" ({RETURN_DIFF_DB} dB, {RETURN_SLOPE_DB_H} dB/h, every capture over {RETURN_FLOOR_DB} dB)")
     if clock == "ext" and not v["all_clocks_received"]: why.append("a clock lost")
     if v.get("row_errors"): why.append(f"{v['row_errors']} interval row(s) raised an error (their counters were reset unread)")
@@ -431,14 +439,24 @@ class PcClock:
         self.stop_.set(); self.th.join(timeout=2); self.send(mido.Message("stop"))
 
 
-def analyse_pair(xa, rate_a, xu, rate_u):
+MUTE_GUARD_S = 0.05                                     # (Round 32) the DAC-silence scan ends this long before a deliberate mute (dac_gaps' context: 1 ms)
+
+
+def analyse_pair(xa, rate_a, xu, rate_u, mute_from_s=None):
+    """(Round 32) mute_from_s: the four tracks muted from there to the recording's end (return_capture): the DAC-silence scan covers only the
+    recording before it (less MUTE_GUARD_S), so a tail sinking to the -62 dBFS floor in the mute is not a silence; every other figure is the whole"""
     a, uu = capture.analyse(xa, rate_a), capture.analyse(xu, rate_u)
+    if mute_from_s is not None:
+        n = max(0, int((mute_from_s - MUTE_GUARD_S) * rate_a))
+        sc = capture.analyse(xa[:n], rate_a) if n else None
+        a = {k: (dict(v, dac_silences=sc[k]["dac_silences"] if sc else 0) if k.startswith("ch") else v) for k, v in a.items()}
     x = xa[:, 0]
     w = int(rate_a * 0.5)
     win = [float((x[i:i + w].astype("float64") ** 2).mean()) for i in range(0, len(x) - w + 1, w)]
     return {"dac_silences": max(a["ch1"]["dac_silences"], a["ch2"]["dac_silences"]), "usb_holes": uu["ch1"]["dropouts"],
             "peak_dbfs": a["ch1"]["peak_dbfs"], "rms_dbfs": a["ch1"]["rms_dbfs"], "usb_rms_dbfs": uu["ch1"]["rms_dbfs"],
-            "playing": round(sum(1 for v in win if v > 1e-6) / max(1, len(win)), 2)}
+            "playing": round(sum(1 for v in win if v > 1e-6) / max(1, len(win)), 2),
+            **({"dac_scan_s": round(max(0.0, mute_from_s - MUTE_GUARD_S), 3)} if mute_from_s is not None else {})}
 
 
 def expected_end(a, start):
@@ -566,9 +584,20 @@ def write_load(u, info, rtype_name, div16, mono):
     time.sleep(1.5)
 
 
+def quiet_dir(d):
+    """(Round 32) a .trackerignore in a directory of captures: GNOME's localsearch indexed the soak's WAVs at over a core (November 24)"""
+    try:
+        p = os.path.join(d or ".", ".trackerignore")
+        if not os.path.exists(p):
+            open(p, "w").close()
+    except OSError:
+        pass
+
+
 def return_capture(u, prefix, name, cap_s, wait, keep=False):
     """(Round 32, shared with shimmer_hold.py) cap_s: the load, then the four tracks muted for 2 s (put back after): the effect's return is the
     USB capture's RMS 0.15 .. 1.15 s after the mute; keep: also the USB samples, their rate and the mute's time ("_usb": (x, rate, t_mute))"""
+    quiet_dir(os.path.dirname(prefix))
     t_rec = time.monotonic()
     ra = capture.Recorder(f"{prefix}-a4c.wav", "audio4c").start()
     ru = capture.Recorder(f"{prefix}-usb.wav", "usb").start()
@@ -585,7 +614,7 @@ def return_capture(u, prefix, name, cap_s, wait, keep=False):
     pre = m[int(0.5 * rate_u):int(max(0.6, t_mute - 0.1) * rate_u)]
     ret = {"name": name, "return_db": round(float(20 * np.log10(max(np.sqrt(np.mean(seg ** 2)) if len(seg) else 0.0, 1e-9))), 2),
            "playing_rms_db": round(float(20 * np.log10(max(np.sqrt(np.mean(pre ** 2)) if len(pre) else 0.0, 1e-9))), 2),
-           "mute_at_s": round(t_mute, 3), **analyse_pair(xa, rate_a, xu, rate_u), "fx_table": UG.fx_table(u)}
+           "mute_at_s": round(t_mute, 3), **analyse_pair(xa, rate_a, xu, rate_u, mute_from_s=t_mute), "fx_table": UG.fx_table(u)}
     if keep:
         ret["_usb"] = (xu, rate_u, t_mute)
     return ret
@@ -631,6 +660,7 @@ def main():
     A.period_min = A.period_min if A.period_min is not None else (max(1.0, A.minutes / 3) if short else 10.0)
     A.warmup_s = A.warmup_s if A.warmup_s is not None else (30.0 if short else 120.0)
     os.makedirs(A.out, exist_ok=True)
+    quiet_dir(A.out)                                     # (before any WAV is written there: not indexed)
     tmo = f"{A.out}/timeouts-{A.label}.jsonl"
     mcap = f"{A.out}/midicap-{A.label}.jsonl"
     g = UG.Guard("qual_soak", A.out, A.label)
@@ -764,9 +794,19 @@ def main():
             while time.monotonic() < e:
                 poll(); time.sleep(0.5)
 
+        caps = []                                         # (Round 32) every return capture in order, a failed one kept as return_db None
+
         def ret_capture(name):
-            """cap-s: the load, then the four tracks muted for 2 s: the effect's return after the mute (return_capture)"""
-            ret = return_capture(u, f"{A.out}/{A.label}-{name}", name, A.cap_s, wait)
+            """cap-s: the load, then the four tracks muted for 2 s: the effect's return after the mute (return_capture); an error is recorded
+            (return_db None: the rule sees the capture missing), never raised: the row it belongs to is kept"""
+            t_min = round((time.monotonic() - t0 - A.warmup_s) / 60, 2)
+            try:
+                ret = return_capture(u, f"{A.out}/{A.label}-{name}", name, A.cap_s, wait)
+            except Exception as e:
+                st["capture_errors"] = st.get("capture_errors", 0) + 1
+                ret = {"name": name, "return_db": None, "dac_silences": 0, "usb_holes": 0, "error": repr(e)[:200]}
+            ret["t_min"] = t_min
+            caps.append(ret)
             log(ret)
             return ret
 
@@ -786,7 +826,6 @@ def main():
         f0 = u.trk_off()["failures"]
         W.phase = "capture first"
         first = ret_capture("cap-first")
-        first["t_min"] = 0.0
         W.phase = "intervals"
         rows, nxt, last_fail = [], A.period_min * 60.0, f0
         end_s = A.minutes * 60.0
@@ -811,20 +850,19 @@ def main():
                     if st["clk"]:
                         row.update(clock=clockstats(u), clocks_sent=st["clk"].sent, send_gap_max_ms=round(st["clk"].gap_max_ms, 1))
                     # (Round 32, BUILD.md 7.37, the owner's decision of November 24) the muted-tail return at every interval, after the row's reads
-                    t_ret = round((time.monotonic() - t0 - A.warmup_s) / 60, 2)
                     rr = ret_capture(f"cap-s{len(rows):02d}")
-                    row["return"] = {"t_min": t_ret, "return_db": rr["return_db"], "playing_rms_db": rr["playing_rms_db"], "mute_at_s": rr["mute_at_s"],
-                                     "dac_silences": rr["dac_silences"], "usb_holes": rr["usb_holes"]}
+                    row["return"] = {k: rr.get(k) for k in ("t_min", "return_db", "playing_rms_db", "mute_at_s", "dac_silences", "usb_holes", "error")}
                     rows.append(row); log(row)
                     json.dump(rows, open(f"{A.out}/rows-{A.label}.json", "w"), indent=1, default=str)
                 except Exception as e:
                     st["row_errors"] += 1                # (the counters were reset at the row's start: this interval is unread)
+                    if len(caps) < len(rows) + 2:         # (its return capture not taken: the rule sees it missing)
+                        caps.append({"name": f"cap-s{len(rows):02d}", "return_db": None, "dac_silences": 0, "usb_holes": 0, "t_min": round(el / 60, 2),
+                                     "error": "the interval row raised before its capture"})
                     log({"t_min": round(el / 60, 2), "error": repr(e)[:200], "row_errors": st["row_errors"]})
             time.sleep(0.5)
         W.phase = "capture last"
-        t_last = round((time.monotonic() - t0 - A.warmup_s) / 60, 2)
         last = ret_capture("cap-last")
-        last["t_min"] = t_last
         W.phase = "end"
         while time.monotonic() - t0 - A.warmup_s < end_s:
             poll(); time.sleep(0.5)
@@ -845,13 +883,12 @@ def main():
         mid = lv["module"]
         uses_ok = all((r.get("fx_uses", {}).get(UG.FX_NAMES[mid]) or (0, 0))[1] == 1 for r in rows)
         late = sum(r["interval_late"] for r in rows) + end["last_interval_late"]
-        caps = [first] + [r["return"] for r in rows if "return" in r] + [last]
-        rule = return_rule([c["return_db"] for c in caps], [c["t_min"] / 60.0 for c in caps])
+        rule = return_rule(*return_series(caps))
         verdict = {"late_halves": late, "worst_us": max([r["interval_worst_us"] for r in rows] + [end["last_interval_worst_us"]]),
                    "dac_silences": sum(r["dac_silences"] for r in rows) + sum(c["dac_silences"] for c in caps),
                    "usb_holes": sum(r["usb_holes"] for r in rows), "dub_running_at_end": end["dub_at_end"]["running"],
                    "uses_1_every_row": uses_ok, "return_first_db": first["return_db"], "return_last_db": last["return_db"],
-                   "return_rule_ok": rule["ok"], "return_rule": rule, "return_captures": len(caps), "all_clocks_received": end.get("all_clocks_received"),
+                   "return_rule_ok": rule["ok"], "return_rule": rule, "return_captures": len(caps), "return_capture_errors": st.get("capture_errors", 0), "all_clocks_received": end.get("all_clocks_received"),
                    "row_errors": st["row_errors"], "din_row": st["din"],
                    "take_failures": end["take_failures_total"], "dub_gov_fires_end": end["dub_at_end"]["gov_fires"],
                    "latch_at_end": latch_problem(A.fx, end["fx_table_at_end"])}

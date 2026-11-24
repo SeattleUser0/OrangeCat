@@ -2783,16 +2783,38 @@ def q1_return_checks(Q, LoadU, fw):
     tilt = [-30.0 - 2.8 * x for x in t]
     d3 = Q.return_rule([v + (0.9 if k % 2 else -0.9) for k, v in enumerate(tilt)], t)
     check(not d3["ok"] and any("slope" in w for w in d3["why"]), f"Q1 return: a steady 2.8 dB/h tilt fails on its slope ({d3['why']})")
-    check(not Q.return_rule(base[:12] + [-180.0], t)["ok"] and not Q.return_rule(base[:12] + [None], t)["ok"],
-          "Q1 return: a capture at the floor or missing fails")
-    for label, levels, want in (("flat", None, True), ("6 dB down over the last third", 9, False)):
-        attempt(f"Q1 return: qual_soak.py's run on a fake unit takes 13 captures in 120 minutes; {label}: the rule {'passes' if want else 'fails'}",
-                lambda levels=levels, want=want: q1_mock_run(Q, LoadU, fw, levels, want))
+    check(not Q.return_rule(base[:12] + [-180.0], t)["ok"], "Q1 return: a capture at the floor fails")
+    # (the review of bffb10c5) a capture that failed as qual_soak keeps it: return_db None, its time, its error -> the rule not judgeable
+    kept = [{"name": f"cap-s{k:02d}", "return_db": r, "t_min": 10.0 * k} for k, r in enumerate(base)]
+    kept[5] = {"name": "cap-s04", "return_db": None, "dac_silences": 0, "usb_holes": 0, "error": "RuntimeError('arecord ended')", "t_min": 50.0}
+    m = Q.return_rule(*Q.return_series(kept))
+    check(not m["ok"] and m["judgeable"] is False and m["n"] == 13 and any("not judgeable" in w for w in m["why"])
+          and any("not judgeable" in w for w in Q.soak_problems({"late_halves": 0, "dac_silences": 0, "dub_running_at_end": True, "uses_1_every_row": True,
+                                                                  "return_rule_ok": False, "return_rule": m, "all_clocks_received": None, "row_errors": 0},
+                                                                 {"answering_at_end": "v"}, "int", {"verify": "ok"}, [], True)),
+          f"Q1 return: a failed capture (as qual_soak keeps it) makes the rule not judgeable for the run, said in PASS_MARK_fails: {m['why']}")
+    # (the review) the DAC-silence scan leaves out the deliberate mute and its tail, and keeps everything before it
+    rng = np.random.default_rng(5)
+    ra_ = 48000
+    xa = np.stack([rng.normal(0, 0.1, 10 * ra_)] * 2, axis=1)
+    xa[int(8.0 * ra_):] *= 10 ** (-50 / 20)                          # (the mute at 8 s: a tail sinking toward the floor)
+    xin = xa.copy(); xin[int(9.0 * ra_):int(9.0 * ra_) + 96] = 0.0; xin[int(9.0 * ra_) - 96:int(9.0 * ra_)] *= 10 ** (45 / 20); xin[int(9.0 * ra_) + 96:int(9.0 * ra_) + 192] *= 10 ** (45 / 20)
+    xout = xa.copy(); xout[int(3.0 * ra_):int(3.0 * ra_) + 96] = 0.0
+    xu = np.stack([rng.normal(0, 0.1, 10 * 44100)] * 2, axis=1)
+    pin, pout, pall = Q.analyse_pair(xin, ra_, xu, 44100, mute_from_s=8.0), Q.analyse_pair(xout, ra_, xu, 44100, mute_from_s=8.0), Q.analyse_pair(xout, ra_, xu, 44100)
+    check(pin["dac_silences"] == 0 and Q.analyse_pair(xin, ra_, xu, 44100)["dac_silences"] >= 1 and pout["dac_silences"] >= 1 and pall["dac_silences"] == pout["dac_silences"] and pin["dac_scan_s"] == 7.95,
+          f"Q1 DAC silences: a 2 ms gap in the mute (a silence by the old scan) is not counted ({pin['dac_silences']}), one at 3 s still is ({pout['dac_silences']}), the scan to 7.95 s")
+    for label, kw, want in (("flat", {}, True), ("6 dB down over the last third", {"drop_from": 9}, False),
+                            ("a capture failing (arecord) at 40 minutes: the row kept, the rule not judgeable", {"raise_at": 4}, "unjudgeable"),
+                            ("a DAC silence in one capture's playing part: still a fail", {"gap_outside": 6}, "dac")):
+        attempt(f"Q1 return: qual_soak.py's run on a fake unit takes 13 captures in 120 minutes; {label}",
+                lambda kw=kw, want=want: q1_mock_run(Q, LoadU, fw, want=want, **kw))
 
 
-def q1_mock_run(Q, LoadU, fw, drop_from, want):
+def q1_mock_run(Q, LoadU, fw, drop_from=None, want=True, raise_at=None, gap_outside=None):
     """qual_soak.main --fx REV --clock int, 120 minutes on a fake unit, guard, recorders, clock and /proc; the k-th return capture's level from
-    Nov 23's run 1 (6 dB lower from capture drop_from on) -> 13 captures, the rule as `want`"""
+    Nov 23's run 1 (6 dB lower from capture drop_from on); every capture's AUDIO4c with a 2 ms gap in its mute (not a silence), capture
+    gap_outside with one at 3 s too (a silence); capture raise_at's USB recorder failing -> 13 captures, the rule as `want`"""
     import capture as C
     import types
     fx = [{"id": 1, "kind": 1, "state": 7, "uses": 0}, {"id": 2, "kind": 2, "state": 7, "uses": 0}, {"id": 3, "kind": 3, "state": 7, "uses": 0}]
@@ -2810,8 +2832,17 @@ def q1_mock_run(Q, LoadU, fw, drop_from, want):
             n = int((clk["t"] - self.t0 + 0.3) * rate)
             rng = np.random.default_rng(len(self.path))
             lev = 0.05
+            if self.src == "audio4c" and "-cap-" in os.path.basename(self.path):
+                x = rng.normal(0, lev, n)
+                x[int(9.0 * rate):] *= 10 ** (-40 / 20)
+                x[int(9.0 * rate):int(9.0 * rate) + 96] = 0.0
+                if gap_outside is not None and ncap["n"] == gap_outside:
+                    x[int(3.0 * rate):int(3.0 * rate) + 96] = 0.0
+                return np.stack([x, x], axis=1), rate
             if self.src == "usb" and "-cap-" in os.path.basename(self.path):
                 k = ncap["n"]; ncap["n"] += 1
+                if k == raise_at:
+                    raise RuntimeError("mock: arecord on hw:FM1,0 ended")
                 db_ = NOV23_RUNS[0][min(k, 12)] - (6.0 if drop_from is not None and k >= drop_from else 0.0)
                 lev = 10 ** (db_ / 20)
             x = rng.normal(0, lev, n)
@@ -2865,13 +2896,22 @@ def q1_mock_run(Q, LoadU, fw, drop_from, want):
         out = next((x for x in reversed(lines) if "VERDICT" in x), {})
         rule = parts.get("return_rule") or {}
         fails = out.get("PASS_MARK_fails") or []
-        ok = (len(caps) == 13 and ncap["n"] == 13 and parts.get("return_captures") == 13 and rule.get("n") == 13
+        rows = [x for x in lines if "interval_late" in x and "t_min" in x]
+        ok = (len(caps) == 13 and ncap["n"] == 13 and parts.get("return_captures") == 13 and rule.get("n") == 13 and len(rows) == 11
               and rule.get("times_h", [None])[0] == 0.0 and 1.95 <= rule["times_h"][-1] <= 2.0
               and all(abs(b - a - 1 / 6) < 0.01 for a, b in zip(rule["times_h"][:12], rule["times_h"][1:12]))
-              and parts.get("return_rule_ok") is want and (any("the return rule" in f for f in fails) is (not want))
-              and parts.get("uses_1_every_row") is True and out.get("VERDICT") in ("PASS", "FAIL"))
+              and parts.get("uses_1_every_row") is True and out.get("VERDICT") in ("PASS", "FAIL") and os.path.exists(os.path.join(d, ".trackerignore"))
+              and parts.get("row_errors") == 0)
+        if want in (True, False):
+            ok = ok and parts.get("return_rule_ok") is want and (any("the return rule" in f for f in fails) is (not want)) and parts.get("dac_silences") == 0
+        elif want == "unjudgeable":
+            bad = [r for r in rows if (r.get("return") or {}).get("error")]
+            ok = (ok and rule.get("judgeable") is False and any("not judgeable" in f for f in fails) and parts.get("return_capture_errors") == 1
+                  and len(bad) == 1 and bad[0]["return"]["return_db"] is None and "dub" in bad[0] and bad[0]["t_min"] == 40.0)
+        elif want == "dac":
+            ok = ok and parts.get("dac_silences", 0) >= 1 and any("DAC silences" in f for f in fails) and parts.get("return_rule_ok") is True
         if not ok:
-            print("     q1 mock:", rc, len(caps), ncap, rule, fails, out.get("VERDICT"), parts.get("uses_1_every_row"))
+            print("     q1 mock:", rc, len(caps), ncap, len(rows), rule.get("why"), fails, out.get("VERDICT"), parts.get("dac_silences"), parts.get("row_errors"))
         return ok
 
 
