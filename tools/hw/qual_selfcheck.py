@@ -2334,7 +2334,7 @@ def watch_checks():
         RWm = getattr(Q, "RW", None)
         lw = {k: getattr(RWm, k, None) for k in ("LOAD_TOTAL_S", "LOAD_PROC_S")}
 
-        def burn(spec, secs=1.4, step=0.02):
+        def burn(spec, secs=12.5, step=0.05):
             """spec: {pid: (cores, children_cores)}: the fake processes' CPU rising at those rates for secs"""
             def f(fp, d, l):
                 acc = {p: [0.0, 0.0] for p in spec}
@@ -2356,7 +2356,7 @@ def watch_checks():
         def lsoak(d, before, during):
             if None in lw.values():
                 raise AssertionError("run_watch has no LOAD_TOTAL_S / LOAD_PROC_S (no outside-load check)")
-            RWm.LOAD_TOTAL_S, RWm.LOAD_PROC_S = 0.5, 0.3
+            RWm.LOAD_TOTAL_S, RWm.LOAD_PROC_S = 10.0, 6.0           # (the review of 5f2c4319: the real windows, span >= 0.8 of them)
             try:
                 return soak(d, before=before, during=during)
             finally:
@@ -2402,6 +2402,56 @@ def watch_checks():
                 fp.add(7100, ["/usr/bin/arecord", "-D", "x"], ppid=me, start=7000); fp.add(7101, ["/usr/bin/node", "x.mjs"], ppid=7100, start=7001)
                 burn({7100: (1.0, 0), 7101: (1.0, 0)})(fp, d, l)
             attempt("watch (load): the soak's own tree at 2 cores is not outside load", lambda: quiet(lsoak(d, None, mine)))
+        # ---- the review of 5f2c4319 (each fails on 5f2c4319): reaped children, the reparent case, the soak's ancestors
+        def advance(fp, acc, rates, secs, step=0.05):
+            """acc {pid: [utime, cutime]} grown at rates {pid: (cores, children cores)} for secs, written to the fake /proc"""
+            t_end = time.monotonic() + secs
+            while time.monotonic() < t_end:
+                for p, (c, cc) in rates.items():
+                    acc[p][0] += c * 100 * step; acc[p][1] += cc * 100 * step
+                    fp.set_cpu(p, *acc[p])
+                time.sleep(step)
+
+        def reaped(fp, d, l):
+            fp.add(7200, ["/bin/sh", "./job.sh"], start=7000); fp.add(7201, ["/usr/bin/worker"], ppid=7200, start=7001)
+            acc = {7200: [0.0, 0.0], 7201: [0.0, 0.0]}
+            advance(fp, acc, {7201: (0.4, 0)}, 9.0)
+            fp.remove(7201); acc[7200][1] += acc[7201][0]; fp.set_cpu(7200, *acc[7200])     # (the child exits; its parent's cutime takes its lifetime)
+            advance(fp, acc, {}, 4.0)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load, review): a child seen at 0.4 core for 9 s, then exited and reaped (its parent's cutime +3.6 core-s at once): counted once, a quiet run",
+                    lambda: quiet(lsoak(d, None, reaped)))
+
+        def reparent(fp, d, l):
+            fp.add(7300, ["/usr/lib/systemd/systemd", "--user"], start=500)
+            fp.add(7301, ["/bin/sh", "./parent.sh"], ppid=7300, start=7000)
+            fp.add(7302, ["/usr/bin/worker", "a"], ppid=7301, start=7001); fp.add(7303, ["/usr/bin/worker", "b"], ppid=7301, start=7001)
+            acc = {p: [0.0, 0.0] for p in (7300, 7301, 7302, 7303)}
+            advance(fp, acc, {7302: (0.4, 0), 7303: (0.4, 0)}, 9.0)
+            for p in (7301, 7302, 7303):                 # (the parent dies with its children within one scan; systemd --user reaps them all)
+                fp.remove(p)
+            acc[7300][1] += sum(acc[p][0] + acc[p][1] for p in (7301, 7302, 7303)); fp.set_cpu(7300, *acc[7300])
+            advance(fp, acc, {}, 4.0)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load, review): a parent dying with its two 0.4-core children in one scan, all reaped by systemd --user: their CPU counted once, a quiet run",
+                    lambda: quiet(lsoak(d, None, reparent)))
+
+        def ancestors(fp, d, l, own_child=False):
+            fp.add(7400, ["/bin/bash", "-c", "qual_soak.py"], start=600); fp.add(me, ["python3", "qual_soak.py"], ppid=7400, start=700)
+            acc = {7400: [0.0, 0.0], me: [0.0, 0.0]}
+            if not own_child:
+                advance(fp, acc, {7400: (0.3, 1.6), me: (1.0, 0)}, 12.5)    # (the shell's own 0.3 not counted; the short jobs it reaps are)
+                return
+            fp.add(7501, ["/usr/bin/arecord"], ppid=me, start=7000); acc[7501] = [0.0, 0.0]
+            advance(fp, acc, {7501: (1.0, 0)}, 8.0)
+            fp.remove(7501); acc[7400][1] += acc[7501][0]; fp.set_cpu(7400, *acc[7400])   # (the soak's own child, reaped by its ancestor)
+            advance(fp, acc, {}, 4.0)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load, review): short jobs reaped by the soak's launching shell (its cutime at 1.6 cores) -> INVALID, that shell named",
+                    lambda: load_ok(lsoak(d, None, ancestors), "outside CPU", 7400))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load, review): the soak's own child (1 core), reaped by its ancestor: not outside load, a quiet run",
+                    lambda: quiet(lsoak(d, None, lambda fp, d, l: ancestors(fp, d, l, own_child=True))))
         # ---- the review of a9486c01 (each fails on 694424ff)
 
         def children(fp, d, l):

@@ -384,31 +384,42 @@ class Watch:
             if s:
                 stats[pid] = s
         kids = {}
-        for pid, s in stats.items():
-            kids.setdefault(s[0], []).append(pid)
-        own, todo = set(), [self.pid]
+        for pid, x in stats.items():
+            kids.setdefault(x[0], []).append(pid)
+        own, todo = set(), [self.pid]                    # (the soak and its descendants: not counted)
         while todo:
             q = todo.pop()
             if q not in own:
                 own.add(q)
                 todo += kids.get(q, [])
-        q = self.pid
-        while q > 1 and q in stats:
-            own.add(q)
+        anc, q = set(), (stats.get(self.pid) or (0,))[0]  # (its ancestors: the launching shell, the terminal, systemd --user: only what they reap counts)
+        while q > 1 and q in stats and q not in anc:
+            anc.add(q)
             q = stats[q][0]
         first = not self.cpu_prev
         prev, d = self.cpu_prev, {}
-        gone = {}                                        # (ppid: the CPU last seen of its children gone since: their parent's cutime has it)
-        for pid, (pp, start, c, cc) in prev.items():
-            if pid not in stats or stats[pid][1] != start:
-                gone[pp] = gone.get(pp, 0) + c + cc
+        # the growth of each live process's cutime + cstime (what it reaped since the last scan), less the CPU last seen of every process gone
+        # since: a gone process's last-seen CPU is subtracted once, from the first live process up its last-seen ancestor chain that reaped
+        # anything (its parent, or the subreaper / init it was reparented to when its parent died with it)
+        dcc = {pid: x[3] - prev[pid][3] for pid, x in stats.items() if pid in prev and prev[pid][1] == x[1]}
+        for g, (gpp, gstart, gc, gcc) in prev.items():
+            if g in stats and stats[g][1] == gstart:
+                continue
+            credit, q, hops = gc + gcc, gpp, 0
+            while credit > 0 and q and hops < 64:
+                if q in dcc and dcc[q] > 0:
+                    take = min(credit, dcc[q])
+                    dcc[q] -= take
+                    credit -= take
+                q = prev[q][0] if q in prev else (stats[q][0] if q in stats else 0)
+                hops += 1
         for pid, (pp, start, c, cc) in stats.items():
             if pid in own or self.load_ignored(pid, stats):
                 continue
             if pid in prev and prev[pid][1] == start:
-                dd = (c - prev[pid][2]) + max(0, (cc - prev[pid][3]) - gone.get(pid, 0))
+                dd = max(0, dcc.get(pid, 0)) + (0 if pid in anc else c - prev[pid][2])
             else:
-                dd = 0 if first else c + cc
+                dd = 0 if first or pid in anc else c + cc
             if dd > 0:
                 d[pid] = dd
         self.cpu_prev = stats
