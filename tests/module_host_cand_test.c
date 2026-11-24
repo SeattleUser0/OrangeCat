@@ -135,18 +135,19 @@ int main(int argc, char **argv)
         char key[64], got[72];
         const char *want;
         const int on = (OC_MODULE_HDR.cost & FW_MOD_COST_CATS) != 0u;
-        uint32_t tagged = 0;
+        uint32_t marked = 0;
         for (i = 0; i < np && i < 64u; i++) {
-            uint32_t c = on && em->presets ? preset_tail_cat(em->presets[i].name) : 0u;
+            const char *nm = em->presets ? em->presets[i].name : "";
+            uint32_t c = on ? preset_tail_cat(nm) : 0u;
             got[i] = c < sizeof L - 1u ? L[c] : '!';
-            tagged += c != 0u;
+            marked += on && ((uint8_t)nm[strlen(nm) + 1u] & 0x80u) != 0u;   /* (read only with the bit: then every name must have its byte, PC_NONE at least) */
         }
         got[i] = 0;
         snprintf(key, sizeof key, "module/%s/categories", em->name);
         want = kv_get(gold, ng, key);
         if (getenv("GOLDEN_PRINT")) printf("%s %s\n", key, got);
         else if (!want || strcmp(want, got)) printf("module host:   %s %s golden %s\n", key, got, want ? want : "-");
-        check("its factory presets' browse categories (the byte after each name, FW_MOD_COST_CATS in its header) are its line's", want && !strcmp(want, got) && (on || !tagged));
+        check("its factory presets' browse categories (the byte after each name, FW_MOD_COST_CATS in its header) are its line's; with the bit, every preset has its byte", want && !strcmp(want, got) && (!on || (em->presets && marked == np)));
     }
     if (CAND_ENGINE == ENGI_SEM) {             /* (0.14.0) TYPE on SEM's STAT control: 64 the notch blend, 127 exact HP (Caravel's TYPE HP), 128 TYPE BP */
         uint32_t k0 = nj;
