@@ -53,18 +53,18 @@ OP1G_ENGINE_FUNCS(ENGINE_fmbell)
 
 static const preset_t FMBELL_PRESETS[] = {
     /* bass */
-    {"FM BASS", {0, 90, 90, 40, 0, 0, 0, 105}, {0, 72, 64, 20}, 0, 1},   /* ratio 0.5, feedback, MONO */
+    {"FM BASS" PC_BASS, {0, 90, 90, 40, 0, 0, 0, 105}, {0, 72, 64, 20}, 0, 1},   /* ratio 0.5, feedback, MONO */
     /* keys */
-    {"E PIANO", {12, 40, 60, 0, 0, 0, 0, 83}, {0, 84, 36, 52}, 0, 0},   /* ratio 1, a faster index decay */
+    {"E PIANO" PC_KEYS, {12, 40, 60, 0, 0, 0, 0, 83}, {0, 84, 36, 52}, 0, 0},   /* ratio 1, a faster index decay */
     /* pad */
-    {"FM PAD", {24, 40, 10, 10, 0, 0, 0, 73}, {60, 90, 110, 90}, 0, 0},   /* (round 2, kept November 23) ratio 2, a slow index decay: a soft pad */
+    {"FM PAD" PC_PAD, {24, 40, 10, 10, 0, 0, 0, 73}, {60, 90, 110, 90}, 0, 0},   /* (round 2, kept November 23) ratio 2, a slow index decay: a soft pad */
     /* pluck */
-    {"FM BELL", {32, 62, 31, 0, 0, 0, 0, 84}, {0, 96, 0, 84}, 0, 0},   /* the plugin's defaults */
-    {"GLASS", {60, 30, 20, 10, 0, 0, 0, 78}, {0, 108, 20, 92}, 0, 0},   /* ratio 4 */
+    {"FM BELL" PC_PLUCK, {32, 62, 31, 0, 0, 0, 0, 84}, {0, 96, 0, 84}, 0, 0},   /* the plugin's defaults */
+    {"GLASS" PC_PLUCK, {60, 30, 20, 10, 0, 0, 0, 78}, {0, 108, 20, 92}, 0, 0},   /* ratio 4 */
     /* texture */
-    {"FM NOISE", {100, 127, 0, 127, 0, 0, 0, 67}, {20, 80, 100, 70}, 0, 0},   /* (round 2, kept November 23) ratio 6.5, full index and feedback: noise */
+    {"FM NOISE" PC_FX, {100, 127, 0, 127, 0, 0, 0, 67}, {20, 80, 100, 70}, 0, 0},   /* (round 2, kept November 23) ratio 6.5, full index and feedback: noise */
     /* (November 23) the owner's maybes, after the rest */
-    {"FM LEAD", {12, 70, 0, 50, 0, 0, 0, 90}, {0, 70, 110, 30}, 0, 1},   /* (round 2) ratio 1, feedback, MONO (November 23: a maybe; its round 3 rework in docs/candidates/engines_b.md 13) */
+    {"FM LEAD" PC_LEAD, {12, 70, 0, 50, 0, 0, 0, 90}, {0, 70, 110, 30}, 0, 1},   /* (round 2) ratio 1, feedback, MONO (November 23: a maybe; its round 3 rework in docs/candidates/engines_b.md 13) */
 };
 static const engine_t ENG_FMBELL = {
     .name = "FMBELL", .page_title = {"FM", "OUT"},
@@ -85,7 +85,7 @@ static const engine_t ENG_FMBELL = {
 const fw_mod_hdr_t OC_MODULE_HDR = {
     FW_MOD_MAGIC, FW_API_IFACE, sizeof(fw_api_t), FW_API_VERSION_BASE, FW_API_ADDR,
     ENGI_FMBELL, sizeof(op1g_part_t), 0, 0, OC_PACK_HASH,
-    0, OC_MODULE_VERSION, 0, 0, 0,
+    FW_MOD_COST_CATS, OC_MODULE_VERSION, 0, 0, 0,   /* (the host's cost word as tools/build.py writes it from tools/module/fmbell.cost) */
 };
 const fw_api_t *oc_host_fw;
 const engine_t *oc_host_module_engine(void) { return &ENG_FMBELL; }

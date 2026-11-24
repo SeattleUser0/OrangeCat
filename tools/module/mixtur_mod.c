@@ -66,16 +66,16 @@ OP1G_ENGINE_FUNCS(ENGINE_mixtur)
 
 static const preset_t MIXTUR_PRESETS[] = {
     /* lead */
-    {"MIX LEAD", {8, 13, 18, 0, 55, 85, 35, 105}, {0, 64, 120, 30}, 0, 1},   /* (round 2 rework, kept November 23) undertones 1 2 3, lower formants, less Q; MONO */
+    {"MIX LEAD" PC_LEAD, {8, 13, 18, 0, 55, 85, 35, 105}, {0, 64, 120, 30}, 0, 1},   /* (round 2 rework, kept November 23) undertones 1 2 3, lower formants, less Q; MONO */
     /* keys */
-    {"MIXTUR", {8, 13, 18, 28, 0, 0, 0, 96}, {0, 80, 40, 60}, 0, 0},   /* the plugin's defaults: undertones 1 2 3 5, formants unset; (engines-b) LEVL 96 */
+    {"MIXTUR" PC_KEYS, {8, 13, 18, 28, 0, 0, 0, 96}, {0, 80, 40, 60}, 0, 0},   /* the plugin's defaults: undertones 1 2 3 5, formants unset; (engines-b) LEVL 96 */
     /* pad */
-    {"MIX ORGAN", {8, 13, 18, 23, 50, 60, 20, 84}, {0, 64, 127, 40}, 0, 0},   /* (engines-b) undertones 1 to 4, held */
-    {"VOWEL O", {8, 18, 0, 0, 12, 18, 90, 103}, {0, 64, 90, 50}, 0, 0},   /* 1 3, low F1 and F2: an "o"; (engines-b) LEVL 103 */
-    {"SUBHARM", {8, 13, 23, 33, 20, 30, 80, 76}, {40, 90, 110, 80}, 0, 0},   /* (round 2 rework, kept November 23) 1 2 4 6, a darker formant pair, more Q, a slow pad */
+    {"MIX ORGAN" PC_PAD, {8, 13, 18, 23, 50, 60, 20, 84}, {0, 64, 127, 40}, 0, 0},   /* (engines-b) undertones 1 to 4, held */
+    {"VOWEL O" PC_PAD, {8, 18, 0, 0, 12, 18, 90, 103}, {0, 64, 90, 50}, 0, 0},   /* 1 3, low F1 and F2: an "o"; (engines-b) LEVL 103 */
+    {"SUBHARM" PC_PAD, {8, 13, 23, 33, 20, 30, 80, 76}, {40, 90, 110, 80}, 0, 0},   /* (round 2 rework, kept November 23) 1 2 4 6, a darker formant pair, more Q, a slow pad */
     /* texture */
-    {"DRONE CHOIR", {8, 13, 23, 33, 30, 70, 100, 88}, {60, 90, 120, 90}, 0, 0},   /* (engines-b) 1 2 4 6, resonant formants, slow */
-    {"BIRDS", {8, 48, 63, 98, 70, 90, 110, 64}, {0, 60, 0, 40}, 0, 1},   /* 1 9 12 19, bright and resonant, MONO (Hitchcock's Birds) */
+    {"DRONE CHOIR" PC_FX, {8, 13, 23, 33, 30, 70, 100, 88}, {60, 90, 120, 90}, 0, 0},   /* (engines-b) 1 2 4 6, resonant formants, slow */
+    {"BIRDS" PC_FX, {8, 48, 63, 98, 70, 90, 110, 64}, {0, 60, 0, 40}, 0, 1},   /* 1 9 12 19, bright and resonant, MONO (Hitchcock's Birds) */
 };
 /* (engines-b) the page descriptor (fw_pages_t version 3): the rows, the pid table, HOME's four macro knobs (tools/module/cand_pages.h) */
 #include "cand_pages.h"
@@ -112,7 +112,7 @@ static const engine_t ENG_MIXTUR = {
 const fw_mod_hdr_t OC_MODULE_HDR = {
     FW_MOD_MAGIC, FW_API_IFACE, sizeof(fw_api_t), FW_API_VERSION_BASE, FW_API_ADDR,
     ENGI_MIXTUR, sizeof(op1g_part_t), 0, 0, OC_PACK_HASH,
-    0, OC_MODULE_VERSION, 0, 0, 0,
+    FW_MOD_COST_CATS, OC_MODULE_VERSION, 0, 0, 0,   /* (the host's cost word as tools/build.py writes it from tools/module/mixtur.cost) */
 };
 const fw_api_t *oc_host_fw;
 const engine_t *oc_host_module_engine(void) { return &ENG_MIXTUR; }

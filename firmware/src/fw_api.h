@@ -128,6 +128,11 @@ typedef struct fw_api {
 #define FW_MOD_COST_STEREO 0x00800000u
 #define FW_STEREO_MAGIC 0x4F455453u                      /* "STEO" little endian */
 typedef struct { uint32_t magic, on; int32_t right[32]; } fw_stereo_lane_t;   /* (right: CTL frames) */
+/* (engines-b) bit 22 of the cost word: the module's factory presets name their browse categories, each in the byte after its name's NUL (core.h PC_*;
+ * browse.c reads it only from a module that sets this bit, so a name without one is never read past its end). A firmware before this ignores the
+ * bit and the bytes (the names read as before): no layout or interface change. tools/module/<name>.cost says it with a line "cats"; the measured
+ * cost stays under 2^22 */
+#define FW_MOD_COST_CATS 0x00400000u
 #define FW_MOD_MAGIC 0x444F4D4Fu                         /* "OMOD" little endian */
 #define FW_MOD_CODE_OFF 0x100u
 typedef struct fw_mod_hdr {
