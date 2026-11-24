@@ -38,6 +38,9 @@ tables (web/app/lib/fw_tables.js, generated from tests/web_tables.c with the Nig
      marker): a flat run NOT REPRODUCED, a falling one REAL DROP, a chrome or a make started mid-run INVALID (with what the data reads), a suite
      at the start refused before the marker; the soak's preflight run; a control whose quiet never settles in 60 s or whose return is not 10 dB
      over its floor not judgeable (UNCLEAR, said); --clock ext through PcClock with every clock counted
+     (Q1 return, BUILD.md 7.37, the owner's decision of November 24, fixed) qual_soak.return_rule: Nov 23's two runs pass, a sustained 6 dB
+     drop over the last third fails, a steady 2.8 dB/h tilt fails, a floor or missing capture fails; qual_soak.main on the fake bench: 13
+     captures in 120 minutes, every 10 minutes, the rule in the pass-mark parts and PASS_MARK_fails
   ~/fm1-hw/hwvenv/bin/python3 tools/hw/qual_selfcheck.py        (exit 0: every check passed)
 """
 import contextlib
@@ -1009,12 +1012,13 @@ def round32_checks():
     spec = importlib.util.spec_from_file_location("qual_soak_r32", os.path.join(HERE, "soak", "qual_soak.py"))
     Q = importlib.util.module_from_spec(spec); spec.loader.exec_module(Q)
     # ---- Q1
-    attempt("Q1: two -180 dB returns do not pass the 3 dB rule; -40 / -41 does; -40 / -44 does not",
-            lambda: not Q.return_ok(-180.0, -180.0) and Q.return_ok(-40.0, -41.0) and not Q.return_ok(-40.0, -44.0))
+    attempt("Q1: -180 dB returns do not pass the return rule; a flat -40 does; a 6 dB fall does not (BUILD.md 7.37, November 24)",
+            lambda: not Q.return_rule([-180.0] * 13, [k / 6 for k in range(13)])["ok"] and Q.return_rule([-40.0] * 13, [k / 6 for k in range(13)])["ok"]
+            and not Q.return_rule([-40.0] * 7 + [-46.0] * 6, [k / 6 for k in range(13)])["ok"])
     ns = lambda **k: AP.Namespace(**{"clock": "int", "din_row": False, "preflight_only": False, **k})
     attempt("Q1: --clock ext without --din-row is refused; with it, or internal, accepted",
             lambda: Q.args_problem(ns(clock="ext")) and Q.args_problem(ns(clock="ext", din_row=True)) is None and Q.args_problem(ns()) is None)
-    v = {"late_halves": 0, "dac_silences": 0, "dub_running_at_end": True, "uses_1_every_row": True, "return_within_3db": True, "return_first_db": -40,
+    v = {"late_halves": 0, "dac_silences": 0, "dub_running_at_end": True, "uses_1_every_row": True, "return_rule_ok": True, "return_first_db": -40,
          "return_last_db": -41, "all_clocks_received": True, "row_errors": 0}
     good = dict(end={"answering_at_end": "v"}, clock="int", restore={"verify": "ok"}, left=[], identical=True)
     attempt("Q1: an interval row that raised an error fails the pass mark (and a clean run passes)",
@@ -2106,7 +2110,7 @@ def watch_checks():
             self.on_restore, self.always, self.backup, self.left, self.u = [], [], None, [], None
             self.verified = {"verify": "ok"}
 
-    V = {"late_halves": 0, "dac_silences": 0, "dub_running_at_end": True, "uses_1_every_row": True, "return_within_3db": True, "return_first_db": -40,
+    V = {"late_halves": 0, "dac_silences": 0, "dub_running_at_end": True, "uses_1_every_row": True, "return_rule_ok": True, "return_first_db": -40,
          "return_last_db": -41, "all_clocks_received": None, "row_errors": 0, "latch_at_end": None}
     RES = {"rows": [], "end": {"answering_at_end": "v", "replies_end": None}, "verdict": V}
 
@@ -2489,16 +2493,14 @@ def shimmer_checks():
                            (dict(ctl_floor=0.03), "UNCLEAR", "a control 4 dB over its floor (not 10): not judgeable"),
                            (dict(clock="ext"), "NOT REPRODUCED", "--clock ext: the PC's clock, every clock counted (B1R1's conditions)")):
         attempt(f"shimmer: a mock run, {what}: {want}", lambda kw=kw, want=want: shimmer_mock_run(S, Q, LoadU, fw, (0.03,) * 3, want, **kw))
+    q1_return_checks(Q, LoadU, fw)
     attempt("shimmer: a suite at the start refuses before the marker and the backup", lambda: shimmer_mock_run(S, Q, LoadU, fw, (0.03,) * 3, "refused",
                                                                                                       (4500, ["sh", "tests/run_tests.sh", "--fast"]), before=True))
 
 
-def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False, clock="int", quiet="settles", ctl_floor=0.0005):
-    """shimmer_hold.main on a fake unit (every command the run sends), a fake guard, fake recorders (the tail's level per capture from `levels`;
-    the quiet before a control settling at -66 dBFS or still falling 1 dB a second; a control's floor `ctl_floor` before its note, 0.05 after),
-    a fake clock (and for ext a fake PcClock): the rows, the controls, the state's parts, the verdict, the marker gone"""
-    import capture as C
-    fx = [{"id": 1, "kind": 1, "state": 7, "uses": 0}, {"id": 2, "kind": 2, "state": 7, "uses": 0}, {"id": 3, "kind": 3, "state": 7, "uses": 0}]
+def mock_run_unit(LoadU, fw, clk, pcs, fx, uses_when_playing=None):
+    """(Round 32) a fake unit answering every command shimmer_hold.py and qual_soak.py's body send (on the fake clock `clk`; pcs["clk"]: the
+    fake PcClock whose clocks CLOCK_STATS counts); uses_when_playing: {module id: `uses` while the transport plays}"""
     n5_ = lambda v: [(v >> (7 * j)) & 127 for j in range(5)]
 
     class RunU(LoadU):
@@ -2534,11 +2536,35 @@ def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False, c
 
         def trk_off(self, mask=None):
             return {"arena": 100000, "used": 60000, "peak": 70000, "failures": 0, "state_bytes": [11000, 960, 960, 960], "blocks_waited": 0, "voices": [1, 0, 0, 0]}
+        def __getattribute__(self, k):
+            if k == "fx":
+                fx_ = object.__getattribute__(self, "_fx")
+                if not uses_when_playing:
+                    return fx_
+                d = object.__getattribute__(self, "__dict__")
+                ch = d.get("chain") or (pcs.get("clk") is not None and pcs["clk"].t1 is None)
+                return [dict(x, uses=uses_when_playing.get(x["id"], x["uses"]) if ch else x["uses"]) for x in fx_]
+            return object.__getattribute__(self, k)
+
+        def __setattr__(self, k, v):
+            object.__setattr__(self, "_fx" if k == "fx" else k, v)
     u = RunU(fw)
     u.note_t = None
+    return u
+
+
+def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False, clock="int", quiet="settles", ctl_floor=0.0005):
+    """shimmer_hold.main on a fake unit (every command the run sends), a fake guard, fake recorders (the tail's level per capture from `levels`;
+    the quiet before a control settling at -66 dBFS or still falling 1 dB a second; a control's floor `ctl_floor` before its note, 0.05 after),
+    a fake clock (and for ext a fake PcClock): the rows, the controls, the state's parts, the verdict, the marker gone"""
+    import capture as C
+    fx = [{"id": 1, "kind": 1, "state": 7, "uses": 0}, {"id": 2, "kind": 2, "state": 7, "uses": 0}, {"id": 3, "kind": 3, "state": 7, "uses": 0}]
+    n5_ = lambda v: [(v >> (7 * j)) & 127 for j in range(5)]
+
     clk = {"t": 0.0}
     caps = {"n": 0, "quiet": 0}
     pcs = {}
+    u = mock_run_unit(LoadU, fw, clk, pcs, fx)
 
     class FakePcClock:
         """48 clocks a second of the fake clock, each one received (CLOCK_STATS' pulses = sent)"""
@@ -2646,6 +2672,122 @@ def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False, c
                                       and u.glob.get(2) == 1)))
         if not ok:
             print("     mock run:", rc, len(rows), len(ctl), errs, parts, notes, out.get("verdict", {}).get("verdict"), out.get("verdict", {}).get("why"), out.get("marker_removed"))
+        return ok
+
+
+NOV23_RUNS = ([-29.1, -29.6, -31.25, -32.17, -26.54, -28.91, -30.43, -27.75, -28.04, -31.82, -27.19, -28.16, -29.31],
+              [-31.07, -24.65, -28.7, -32.84, -28.95, -32.68, -28.93, -29.08, -31.17, -30.96, -29.86, -29.32, -30.42])
+
+
+def q1_return_checks(Q, LoadU, fw):
+    """(Round 32, BUILD.md 7.37, the owner's decision of November 24 on Q1's return rule: fixed) the rule and qual_soak.py's 13 captures"""
+    if not hasattr(Q, "return_rule"):
+        check(False, "Q1 return: qual_soak.py has return_rule (BUILD.md 7.37, the owner's decision of November 24)")
+        return
+    t = [k / 6 for k in range(13)]
+    r1, r2 = (Q.return_rule(r, t) for r in NOV23_RUNS)
+    check(r1["ok"] and r2["ok"] and (r1["diff_db"], r1["slope_db_per_h"], r2["diff_db"], r2["slope_db_per_h"]) == (1.76, 0.71, -1.73, -0.64),
+          f"Q1 return: Nov 23's two shimmer_hold runs pass (diff {r1['diff_db']} / {r2['diff_db']} dB, slope {r1['slope_db_per_h']} / {r2['slope_db_per_h']} dB/h)")
+    check((Q.RETURN_DIFF_DB, Q.RETURN_SLOPE_DB_H, Q.RETURN_MEAN_N) == (4.8, 2.6, 3), "Q1 return: the tolerances 4.8 dB and 2.6 dB/h, means of 3 (fixed)")
+    base = NOV23_RUNS[0]
+    drop = [r - (6.0 if k >= 9 else 0.0) for k, r in enumerate(base)]
+    d = Q.return_rule(drop, t)
+    check(not d["ok"], f"Q1 return: a sustained 6 dB drop over the last third of Nov 23's run 1 fails (diff {d['diff_db']} dB, slope {d['slope_db_per_h']} dB/h: {d['why']})")
+    step = [-30.0 - (6.0 if k >= 9 else 0.0) for k in range(13)]
+    d2 = Q.return_rule(step, t)
+    check(not d2["ok"] and len(d2["why"]) == 2, f"Q1 return: the same drop on a flat return fails on both the means and the slope ({d2['why']})")
+    tilt = [-30.0 - 2.8 * x for x in t]
+    d3 = Q.return_rule([v + (0.9 if k % 2 else -0.9) for k, v in enumerate(tilt)], t)
+    check(not d3["ok"] and any("slope" in w for w in d3["why"]), f"Q1 return: a steady 2.8 dB/h tilt fails on its slope ({d3['why']})")
+    check(not Q.return_rule(base[:12] + [-180.0], t)["ok"] and not Q.return_rule(base[:12] + [None], t)["ok"],
+          "Q1 return: a capture at the floor or missing fails")
+    for label, levels, want in (("flat", None, True), ("6 dB down over the last third", 9, False)):
+        attempt(f"Q1 return: qual_soak.py's run on a fake unit takes 13 captures in 120 minutes; {label}: the rule {'passes' if want else 'fails'}",
+                lambda levels=levels, want=want: q1_mock_run(Q, LoadU, fw, levels, want))
+
+
+def q1_mock_run(Q, LoadU, fw, drop_from, want):
+    """qual_soak.main --fx REV --clock int, 120 minutes on a fake unit, guard, recorders, clock and /proc; the k-th return capture's level from
+    Nov 23's run 1 (6 dB lower from capture drop_from on) -> 13 captures, the rule as `want`"""
+    import capture as C
+    import types
+    fx = [{"id": 1, "kind": 1, "state": 7, "uses": 0}, {"id": 2, "kind": 2, "state": 7, "uses": 0}, {"id": 3, "kind": 3, "state": 7, "uses": 0}]
+    clk, pcs, ncap = {"t": 0.0}, {}, {"n": 0}
+    u = mock_run_unit(LoadU, fw, clk, pcs, fx, uses_when_playing={1: 1, 2: 1})
+
+    class Rec:
+        def __init__(self, path, source="usb", seconds=None):
+            self.src, self.t0, self.path = source, clk["t"], str(path)
+
+        def start(self): return self
+
+        def stop(self):
+            rate = 44100 if self.src == "usb" else 48000
+            n = int((clk["t"] - self.t0 + 0.3) * rate)
+            rng = np.random.default_rng(len(self.path))
+            lev = 0.05
+            if self.src == "usb" and "-cap-" in os.path.basename(self.path):
+                k = ncap["n"]; ncap["n"] += 1
+                db_ = NOV23_RUNS[0][min(k, 12)] - (6.0 if drop_from is not None and k >= drop_from else 0.0)
+                lev = 10 ** (db_ / 20)
+            x = rng.normal(0, lev, n)
+            return np.stack([x, x], axis=1), rate
+
+    class FG:
+        def __init__(self, tool, out, label, backup=True):
+            self.tool, self.u, self.done, self.left, self.on_restore, self.always, self.backup, self.verified = tool, None, [], [], [], [], None, None
+
+        def preflight(self):
+            self.u = u; return u
+
+        def save(self, bank=7):
+            self.done.append("saved"); return {"saved": True}
+
+        def restore(self):
+            for _, f in self.on_restore:
+                f()
+            self.verified = {"verify": "ok", "mismatches": []}; return True
+
+        def close(self): pass
+
+    class Pop:
+        def __init__(self, *a, **k): pass
+        def terminate(self): pass
+        def wait(self, timeout=None): return 0
+        def kill(self): pass
+    real = (Q.time.monotonic, Q.time.sleep, C.Recorder, UG.Guard, Q.subprocess, Q.WATCH_PROC, Q.WATCH_LOCKS, Q.WATCH_JUMP, Q.MARKER_PATH, Q.WATCH_S, sys.argv)
+    term0, hup0 = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)
+    with tempfile.TemporaryDirectory() as d:
+        fp = FakeProc(os.path.join(d, "proc"))
+        fp.add(os.getpid(), ["python3", "tools/hw/soak/qual_soak.py", d, "Q1M"], start=2000)
+        try:
+            Q.time.monotonic = lambda: clk["t"]
+            Q.time.sleep = lambda x: clk.__setitem__("t", clk["t"] + max(x, 0.001))
+            C.Recorder, UG.Guard = Rec, FG
+            Q.subprocess = types.SimpleNamespace(Popen=Pop, run=subprocess.run, TimeoutExpired=subprocess.TimeoutExpired)
+            Q.WATCH_PROC, Q.WATCH_LOCKS, Q.WATCH_JUMP, Q.MARKER_PATH, Q.WATCH_S = fp.root, (), os.path.join(d, "jump-state.json"), os.path.join(d, "oc-soak-running"), 0.05
+            sys.argv = ["qual_soak.py", d, "Q1M", "--clock", "int", "--fx", "REV", "--sample-s", "2"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    rc = Q.main()
+                except SystemExit as e:
+                    rc = str(e)
+        finally:
+            (Q.time.monotonic, Q.time.sleep, C.Recorder, UG.Guard, Q.subprocess, Q.WATCH_PROC, Q.WATCH_LOCKS, Q.WATCH_JUMP, Q.MARKER_PATH, Q.WATCH_S, sys.argv) = real
+            signal.signal(signal.SIGTERM, term0); signal.signal(signal.SIGHUP, hup0)
+        lines = [json.loads(x) for x in open(os.path.join(d, "qual-Q1M.log"))]
+        caps = [x for x in lines if str(x.get("name", "")).startswith("cap-")]
+        parts = next((x["pass_mark_parts"] for x in lines if "pass_mark_parts" in x), {})
+        out = next((x for x in reversed(lines) if "VERDICT" in x), {})
+        rule = parts.get("return_rule") or {}
+        fails = out.get("PASS_MARK_fails") or []
+        ok = (len(caps) == 13 and ncap["n"] == 13 and parts.get("return_captures") == 13 and rule.get("n") == 13
+              and rule.get("times_h", [None])[0] == 0.0 and 1.95 <= rule["times_h"][-1] <= 2.0
+              and all(abs(b - a - 1 / 6) < 0.01 for a, b in zip(rule["times_h"][:12], rule["times_h"][1:12]))
+              and parts.get("return_rule_ok") is want and (any("the return rule" in f for f in fails) is (not want))
+              and parts.get("uses_1_every_row") is True and out.get("VERDICT") in ("PASS", "FAIL"))
+        if not ok:
+            print("     q1 mock:", rc, len(caps), ncap, rule, fails, out.get("VERDICT"), parts.get("uses_1_every_row"))
         return ok
 
 

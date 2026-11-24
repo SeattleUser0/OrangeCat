@@ -43,19 +43,21 @@ THE RUN: the backup (unit_guard: no backup, no run), midicap.py started beside i
 (the counters read for everything since the last row began, then reset), a --sample-s capture of both paths (DAC silences, USB holes, peak,
 RMS, the share of 0.5 s windows playing), DUB's state (jfx_full, the governor's firings, track 1's instance: running = state 2, ready, no DUB
 FULL), FX_TABLE (each module's state and `uses`), the arena's take failures (AUDIO_STATS [0, 11]), the clocks (ext: sent, CLOCK_STATS
-pulses, losses, resyncs, gap), the chain's restarts (int), editor resends and timeouts so far. The two captures (--cap-s, 10 s): the load
+pulses, losses, resyncs, gap), the chain's restarts (int), editor resends and timeouts so far. The return captures (--cap-s, 10 s; Round 32, the owner's decision of November 24: in the first
+minute, after every interval row and in the last minute, 13 in 120 minutes): the load
 for cap-s - 2 s, then the four tracks muted for 2 s (put back after): the effect's return is the USB capture's RMS 0.15 .. 1.15 s after the
 mute (return_db), with the whole capture's RMS. Every editor request that times out is logged (timeouts.jsonl: wall time sent and given up,
 command); at the end each is classified against midicap.jsonl as 7.27 did: PC SIDE (the reply reached ALSA in time, the tool's client lost
 it), LATE (reached ALSA up to 0.25 s after the give-up), or NEVER REACHED ALSA (the unit, or the USB path below ALSA), the last told apart
 by the unit's own reply counters (the command's requests all answered: the unit sent it, the USB path lost it).
 THE PASS MARK (7.37, printed at the end, not a judgment of anything else): 0 late halves, 0 DAC silences, every clock received (ext: CLOCK_STATS
-pulses = clocks sent), DUB running at the end, `uses` 1 for the level's module in every row, the last capture's return within 3 dB of the
-first's, the unit answering, put back identical (the guard's read-back) and the backup objects from 1 up identical before and after.
+pulses = clocks sent), DUB running at the end, `uses` 1 for the level's module in every row, the return rule (BUILD.md 7.37, the owner's
+decision of November 24, fixed: |mean(last 3) - mean(first 3)| <= 4.8 dB and |least-squares slope| <= 2.6 dB/h over all the captures, every
+capture over -90 dBFS; the same for FX and REV), the unit answering, put back identical (the guard's read-back) and the backup objects from 1 up identical before and after.
 
 (Round 32, BUILD.md 7.37) the image's identity (INFO's version, MOD_INFO's image block) heads the log; a run starts from the unit as the last
 restore left it (no DUB TAPE or REVERB MODES instance playing: else refused); --clock ext needs --din-row (its result in the pass-mark parts);
-an interval row that raised an error fails PASS_MARK; the 3 dB return rule needs both returns over -90 dBFS; PASS_MARK_fails names each part.
+an interval row that raised an error fails PASS_MARK; the return rule needs every return over -90 dBFS; PASS_MARK_fails names each part.
 SAFETY: unit_guard.py (a complete backup first, autosave held off by the keep-alive, the step-exact restore read back, a host suite on the PC
 refuses the run). --minutes N for a rehearsal of a few minutes (--warmup-s and --period-min shorten with it if given).
 (Round 32, BUILD.md 7.37, the owner's decisions on Q1's quiet PC) THE WHOLE RUN WATCHED (run_watch.py, /proc every 2 s, no subprocess): another
@@ -214,9 +216,37 @@ def latch_problem(fx, tab):
 RETURN_FLOOR_DB = -90.0                                 # (Round 32) a return at or under this is no return (a muted or digital-zero capture: -180 dB)
 
 
-def return_ok(first_db, last_db):
-    """(Round 32) the 3 dB rule with a floor: both returns over RETURN_FLOOR_DB and the last within 3 dB of the first"""
-    return first_db > RETURN_FLOOR_DB and last_db > RETURN_FLOOR_DB and abs(last_db - first_db) <= 3.0
+# (Round 32, the owner's decision of November 24, BUILD.md 7.37: FIXED once Q1 resumes) the return rule over the 13 captures: from the two
+# shimmer_hold runs of November 23 (SHIMMER, external clock), the residual sd about each run's line pooled 1.97 dB; the mean-of-3 difference's sd
+# 1.97 x sqrt(2/3) = 1.61 dB, the slope's 1.97 / sqrt(5.06 h^2) = 0.88 dB/h; 3 sigma. The FX level takes the same (its own spread not measured)
+RETURN_DIFF_DB, RETURN_SLOPE_DB_H, RETURN_MEAN_N = 4.8, 2.6, 3
+
+
+def return_rule(returns_db, times_h):
+    """(Round 32, BUILD.md 7.37) PASS: every capture there and over RETURN_FLOOR_DB, |mean(last 3) - mean(first 3)| <= RETURN_DIFF_DB and the
+    least-squares slope over all captures against their time in hours |slope| <= RETURN_SLOPE_DB_H -> {ok, diff_db, slope_db_per_h, n, why}"""
+    out = {"n": len(returns_db), "returns_db": list(returns_db), "times_h": [None if t is None else round(t, 3) for t in times_h],
+           "diff_max_db": RETURN_DIFF_DB, "slope_max_db_per_h": RETURN_SLOPE_DB_H, "diff_db": None, "slope_db_per_h": None}
+    why = []
+    pts = [(t, r) for t, r in zip(times_h, returns_db) if r is not None and t is not None]
+    if len(pts) != len(returns_db):
+        why.append(f"{len(returns_db) - len(pts)} capture(s) missing")
+    if any(r <= RETURN_FLOOR_DB for _, r in pts):
+        why.append(f"a return at or under {RETURN_FLOOR_DB} dBFS")
+    if len(pts) >= 2:
+        k = min(RETURN_MEAN_N, len(pts))
+        r = [x for _, x in pts]
+        out["diff_db"] = round(sum(r[-k:]) / k - sum(r[:k]) / k, 2)
+        t = np.asarray([x for x, _ in pts], float)
+        out["slope_db_per_h"] = round(float(np.polyfit(t, np.asarray(r, float), 1)[0]), 2) if np.ptp(t) > 0 else None
+        if abs(out["diff_db"]) > RETURN_DIFF_DB:
+            why.append(f"mean(last {k}) - mean(first {k}) = {out['diff_db']} dB, over {RETURN_DIFF_DB}")
+        if out["slope_db_per_h"] is None or abs(out["slope_db_per_h"]) > RETURN_SLOPE_DB_H:
+            why.append(f"the slope {out['slope_db_per_h']} dB/h, over {RETURN_SLOPE_DB_H}")
+    else:
+        why.append(f"{len(pts)} capture(s): too few")
+    out["ok"], out["why"] = not why, why
+    return out
 
 
 def args_problem(a):
@@ -254,7 +284,8 @@ def soak_problems(v, end, clock, restore, left, identical):
     if v["dac_silences"]: why.append(f"{v['dac_silences']} DAC silences")
     if not v["dub_running_at_end"]: why.append("DUB not running at the end")
     if not v["uses_1_every_row"]: why.append("`uses` not 1 in every row")
-    if not v["return_within_3db"]: why.append(f"the return: first {v['return_first_db']} dB, last {v['return_last_db']} dB (within 3 dB, both over {RETURN_FLOOR_DB} dB)")
+    if not v["return_rule_ok"]: why.append("the return rule: " + "; ".join((v.get("return_rule") or {}).get("why") or ["not met"])
+                                          + f" ({RETURN_DIFF_DB} dB, {RETURN_SLOPE_DB_H} dB/h, every capture over {RETURN_FLOOR_DB} dB)")
     if clock == "ext" and not v["all_clocks_received"]: why.append("a clock lost")
     if v.get("row_errors"): why.append(f"{v['row_errors']} interval row(s) raised an error (their counters were reset unread)")
     if not end.get("answering_at_end"): why.append("the unit not answering at the end")
@@ -755,6 +786,7 @@ def main():
         f0 = u.trk_off()["failures"]
         W.phase = "capture first"
         first = ret_capture("cap-first")
+        first["t_min"] = 0.0
         W.phase = "intervals"
         rows, nxt, last_fail = [], A.period_min * 60.0, f0
         end_s = A.minutes * 60.0
@@ -778,6 +810,11 @@ def main():
                     last_fail = fl
                     if st["clk"]:
                         row.update(clock=clockstats(u), clocks_sent=st["clk"].sent, send_gap_max_ms=round(st["clk"].gap_max_ms, 1))
+                    # (Round 32, BUILD.md 7.37, the owner's decision of November 24) the muted-tail return at every interval, after the row's reads
+                    t_ret = round((time.monotonic() - t0 - A.warmup_s) / 60, 2)
+                    rr = ret_capture(f"cap-s{len(rows):02d}")
+                    row["return"] = {"t_min": t_ret, "return_db": rr["return_db"], "playing_rms_db": rr["playing_rms_db"], "mute_at_s": rr["mute_at_s"],
+                                     "dac_silences": rr["dac_silences"], "usb_holes": rr["usb_holes"]}
                     rows.append(row); log(row)
                     json.dump(rows, open(f"{A.out}/rows-{A.label}.json", "w"), indent=1, default=str)
                 except Exception as e:
@@ -785,7 +822,9 @@ def main():
                     log({"t_min": round(el / 60, 2), "error": repr(e)[:200], "row_errors": st["row_errors"]})
             time.sleep(0.5)
         W.phase = "capture last"
+        t_last = round((time.monotonic() - t0 - A.warmup_s) / 60, 2)
         last = ret_capture("cap-last")
+        last["t_min"] = t_last
         W.phase = "end"
         while time.monotonic() - t0 - A.warmup_s < end_s:
             poll(); time.sleep(0.5)
@@ -806,11 +845,13 @@ def main():
         mid = lv["module"]
         uses_ok = all((r.get("fx_uses", {}).get(UG.FX_NAMES[mid]) or (0, 0))[1] == 1 for r in rows)
         late = sum(r["interval_late"] for r in rows) + end["last_interval_late"]
+        caps = [first] + [r["return"] for r in rows if "return" in r] + [last]
+        rule = return_rule([c["return_db"] for c in caps], [c["t_min"] / 60.0 for c in caps])
         verdict = {"late_halves": late, "worst_us": max([r["interval_worst_us"] for r in rows] + [end["last_interval_worst_us"]]),
-                   "dac_silences": sum(r["dac_silences"] for r in rows) + first["dac_silences"] + last["dac_silences"],
+                   "dac_silences": sum(r["dac_silences"] for r in rows) + sum(c["dac_silences"] for c in caps),
                    "usb_holes": sum(r["usb_holes"] for r in rows), "dub_running_at_end": end["dub_at_end"]["running"],
                    "uses_1_every_row": uses_ok, "return_first_db": first["return_db"], "return_last_db": last["return_db"],
-                   "return_within_3db": return_ok(first["return_db"], last["return_db"]), "all_clocks_received": end.get("all_clocks_received"),
+                   "return_rule_ok": rule["ok"], "return_rule": rule, "return_captures": len(caps), "all_clocks_received": end.get("all_clocks_received"),
                    "row_errors": st["row_errors"], "din_row": st["din"],
                    "take_failures": end["take_failures_total"], "dub_gov_fires_end": end["dub_at_end"]["gov_fires"],
                    "latch_at_end": latch_problem(A.fx, end["fx_table_at_end"])}

@@ -581,6 +581,7 @@ def main(argv=None):
                   [c["return_db"] for c in res["control_end"] if c.get("judgeable")], not st["events"], [r.get("t_min") for r in rows],
                   ctrl_note="; ".join(bad)[:400] or None)
         v["controls_not_judgeable"] = bad
+        v["q1_return_rule"] = Q.return_rule([r.get("return_db") for r in rows], [None if r.get("t_min") is None else r["t_min"] / 60.0 for r in rows])   # (for information: Q1's rule, BUILD.md 7.37)
         v["clock"] = A.clock
         if A.clock == "ext":
             v["all_clocks_received"] = all(x["all_received"] for x in st["clock_segments"]) if st["clock_segments"] else None
