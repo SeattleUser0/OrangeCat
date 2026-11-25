@@ -342,3 +342,41 @@ wave-engine). Pinned by a line `module/<NAME>/categories` in tests/golden_module
 a module (X0X303 12,248 B of 12,288; SUPERSAW 2,456; BRASS 15,344; MIXTUR 4,380; FMBELL 2,056; ARC 11,620; AETHER 3,036; DDDD 4,636).
 **Not tagged here:** WHEEL, SEM and HADES (other sessions' banks; SEM and HADES read `????????`): each needs only its roles, `PC_*` on its names and
 `cats` in its .cost file.
+
+## 15. Round 3 kept, and AETHER's SWEP (November 25)
+
+**The owner kept all seven round 3 reworks.** The three here (WAVE's four: wave_engine.md 8) hold the values he heard, in their roles' places, and each
+renders sample for sample the round 3 file from its preset index with no overrides:
+
+| Engine | Bank (0 ..) | Kept from round 3 | Categories |
+|---|---|---|---|
+| FMBELL | FM BASS, **FM LEAD**, E PIANO, FM PAD, FM BELL, GLASS, FM NOISE | FM LEAD: FDBK 46, INDX 80, LEVL 105 | `BLKPUUF` |
+| AETHER | THEREMIN, **AETHER**, REEDY, **SIREN** | AETHER: TIMB 120, LEVL 82; SIREN: LEVL 74, SWEP 30 | `LLPF` |
+
+**SIREN as a factory preset: AETHER's SWEP (commit 8bfa8bf6).** Round 3 moved SIREN's TILT with the track LFO through the matrix, which a factory preset
+(preset_t) cannot store. AETHER now sweeps TILT itself. **It needed a control:** all eight were taken, and anything hidden in a value outside a control's
+range would be invisible on the screen and lost on the first edit. The one taken is **DEAD** (P_E4, op1r's dead zone around home). It is now **SWEP**:
+- 0 is off, and TILT is as before;
+- 1..127 is a triangle on TILT at full depth, at the track LFO's RATE of the same number (melodee_tables.h `LFO_INC`). It restarts at phase 0 on a fresh
+  phrase.
+
+Why DEAD: it acts only while TILT moves. On the OP-1 it swallowed a hand's jitter; here TILT moves only by the knob or the matrix, where a dead zone does
+little. It is held at op1r's unset 2.5 degrees. The other candidates for the slot are all used by the kept presets: RATE (THEREMIN's vibrato rate 40),
+FULL (SIREN's 30), VIB, LEVL and the EDIT 1 four.
+
+**How it matches the matrix, step for step:**
+- The engine's `block` callback runs once a block, after the track LFO's tick, as the matrix's values are applied.
+- The offset comes a block late, from the LFO of the block before (mod.c `mod_begin`).
+- A note-on reads TILT unmodulated (it is the note's home), as the matrix's note-ons do.
+- A fresh phrase is the firmware's own: voice.c zeroes the track LFO's fade there, and the module reads that.
+
+So SIREN at SWEP 30 renders the round 3 file byte for byte. A new check in tests/module_host_cand_test.c pins it: SIREN renders the same as with SWEP 0
+and the track LFO (TRI, RATE 30, TRIG NOTE) on E8 at AMT 63.
+- **The others are bit for bit:** THEREMIN and REEDY keep their golden lines. REEDY held DEAD 20, which did nothing with TILT still; its row now holds 0.
+- **No firmware or interface change:** interface 1400ceef.
+- **AETHER 3,780 B** (was 3,036; 512 B of it the rate table), state 2,760 B, in its 4 sectors.
+
+**For the Release 4 list: factory presets carrying modulation routes.** A preset_t holds the eight values, the envelope, ENV -> FILTER and MONO; the
+LFO's settings and the matrix's four slots are a user preset's only. Carrying them in a factory preset changes preset_t, whose text is in FW_API_ID, so
+every module is refused until firmware and modules are rebuilt together: a release's change, not a round's. SWEP is AETHER's answer until then. (No
+Release 4 list exists in docs/ yet, on this branch or linux-hw: Session A, please carry this item into it.)
