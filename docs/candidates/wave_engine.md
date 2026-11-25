@@ -173,3 +173,24 @@ section 7. It would also fit 6 sectors (24,576 B, 2,008 B left), which would giv
 The mechanism is engines_b.md 14 (the byte after each name, FW_MOD_COST_CATS, no interface change). WAVE's 36: bass, lead, keys, pad, pluck in the bank's
 order, texture as FX, USER TABLE A and B PC_NONE (OTHER): `BBBBBLLLLKKKKKPPPPPPPUUUUFFFFFOOBLLU`, checked through the browser itself in
 tests/wave_patch_test.c (and every one OTHER for the same module with the bit clear). Its header's cost word: 0x00c00000 (stereo, cats).
+
+## 8. Round 3 kept (November 25)
+
+The owner kept all four WAVE reworks (and FMBELL's and AETHER's three, with SIREN on AETHER's own sweep: engines_b.md 15). Commit cbc8addf. Their rows hold
+the values he heard (the eight values, the patch, the level the render analysis set), and they move from the end of the bank into their roles' groups. The
+user tables stay last.
+
+| Group | Bank (0 ..) |
+|---|---|
+| bass | WAVE BASS, SUB WOBBLE, PULSE BASS, GROWL BASS, SYNC BASS, **ACID WAVE** |
+| lead | WAVE LEAD, SYNC LEAD, TALK LEAD, SCREAM SYNC, **MORPH LEAD**, **SQUARE LEAD** |
+| keys | WAVE KEYS, GLASS KEYS, WAVE TINE, VOWEL KEYS, CLAV WAVE |
+| pad | WAVE PAD, PWM STRINGS, MORPH PAD, CHOIR TABLE, GLASS PAD, PWM PAD, DARK DRONE |
+| pluck | WAVE PLUCK, PULSE PLUCK, WAVE MALLET, VOWEL PLUCK, **HARP TABLE** |
+| texture | VOX MORPH, S&H SWARM, WIND TABLE, METAL SCAN, FORMANT SWEEP |
+| user | USER TABLE A, USER TABLE B |
+
+- **Render check:** rendered from the code by index, each of the four is sample for sample its round 3 file (stereo).
+- **The other 32 are unchanged:** they keep their golden lines by name (their numbers moved). tests/wave_patch_test.c now finds its presets by name.
+- **Categories:** `BBBBBBLLLLLLKKKKKPPPPPPPUUUUUFFFFFOO`.
+- **Size:** WAVE stays 22,568 of 28,672 B (6,104 B left; section 6).
