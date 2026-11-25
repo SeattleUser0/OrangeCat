@@ -54,6 +54,8 @@ OP1G_ENGINE_FUNCS(ENGINE_fmbell)
 static const preset_t FMBELL_PRESETS[] = {
     /* bass */
     {"FM BASS" PC_BASS, {0, 90, 90, 40, 0, 0, 0, 105}, {0, 72, 64, 20}, 0, 1},   /* ratio 0.5, feedback, MONO */
+    /* lead */
+    {"FM LEAD" PC_LEAD, {12, 80, 0, 46, 0, 0, 0, 105}, {0, 70, 110, 30}, 0, 1},   /* (round 2) ratio 1, feedback, MONO; round 3 (kept November 25): feedback a little down, the index up */
     /* keys */
     {"E PIANO" PC_KEYS, {12, 40, 60, 0, 0, 0, 0, 83}, {0, 84, 36, 52}, 0, 0},   /* ratio 1, a faster index decay */
     /* pad */
@@ -63,8 +65,6 @@ static const preset_t FMBELL_PRESETS[] = {
     {"GLASS" PC_PLUCK, {60, 30, 20, 10, 0, 0, 0, 78}, {0, 108, 20, 92}, 0, 0},   /* ratio 4 */
     /* texture */
     {"FM NOISE" PC_FX, {100, 127, 0, 127, 0, 0, 0, 67}, {20, 80, 100, 70}, 0, 0},   /* (round 2, kept November 23) ratio 6.5, full index and feedback: noise */
-    /* (November 23) the owner's maybes, after the rest */
-    {"FM LEAD" PC_LEAD, {12, 70, 0, 50, 0, 0, 0, 90}, {0, 70, 110, 30}, 0, 1},   /* (round 2) ratio 1, feedback, MONO (November 23: a maybe; its round 3 rework in docs/candidates/engines_b.md 13) */
 };
 static const engine_t ENG_FMBELL = {
     .name = "FMBELL", .page_title = {"FM", "OUT"},
