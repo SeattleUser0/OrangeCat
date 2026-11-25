@@ -58,11 +58,14 @@ static const preset_t WAVE_PRESETS[] = {
     {"PULSE BASS" PC_BASS, {40, 0, 0, 0, 60, 30, 0, 50}, {0, 64, 100, 20}, 63, 1},
     {"GROWL BASS" PC_BASS, {20, 60, 0, 0, 64, 52, 10, 40}, {0, 70, 100, 24}, 63, 1},
     {"SYNC BASS" PC_BASS, {70, 40, 20, 0, 70, 30, 0, 40}, {0, 60, 90, 20}, 63, 1},
+    {"ACID WAVE" PC_BASS, {110, 0, 0, 0, 40, 108, 0, 0}, {0, 64, 100, 20}, 0, 1},  /* round 3 (kept November 25) */
     /* lead */
     {"WAVE LEAD" PC_LEAD, {70, 50, 20, 0, 96, 30, 30, 0}, {0, 64, 120, 40}, 0, 1},
     {"SYNC LEAD" PC_LEAD, {60, 40, 30, 0, 90, 20, 0, 0}, {0, 64, 120, 35}, 0, 1},
     {"TALK LEAD" PC_LEAD, {30, 0, 0, 0, 96, 30, 15, 0}, {0, 64, 120, 40}, 63, 1},
     {"SCREAM SYNC" PC_LEAD, {80, 0, 40, 0, 88, 60, 0, 0}, {0, 64, 120, 40}, 63, 1},
+    {"MORPH LEAD" PC_LEAD, {60, 80, 0, 0, 110, 30, 25, 0}, {0, 64, 120, 40}, 63, 1},  /* round 3 (kept November 25) */
+    {"SQUARE LEAD" PC_LEAD, {0, 20, 0, 0, 100, 30, 30, 20}, {0, 64, 120, 40}, 63, 1},  /* round 3 (kept November 25) */
     /* keys */
     {"WAVE KEYS" PC_KEYS, {30, 40, 0, 0, 72, 20, 15, 20}, {0, 72, 50, 50}, 0, 0},
     {"GLASS KEYS" PC_KEYS, {100, 20, 0, 0, 100, 10, 10, 0}, {0, 76, 30, 60}, 63, 0},
@@ -82,6 +85,7 @@ static const preset_t WAVE_PRESETS[] = {
     {"PULSE PLUCK" PC_PLUCK, {10, 0, 0, 0, 78, 30, 15, 0}, {0, 70, 0, 48}, 63, 0},
     {"WAVE MALLET" PC_PLUCK, {0, 0, 0, 0, 100, 10, 0, 0}, {0, 70, 0, 56}, 63, 0},
     {"VOWEL PLUCK" PC_PLUCK, {20, 0, 0, 0, 66, 50, 10, 0}, {0, 70, 0, 48}, 63, 0},
+    {"HARP TABLE" PC_PLUCK, {70, 0, 0, 0, 94, 14, 10, 0}, {0, 84, 0, 70}, 63, 0},  /* round 3 (kept November 25) */
     /* texture */
     {"VOX MORPH" PC_FX, {64, 64, 30, 60, 70, 70, 40, 0}, {40, 90, 110, 90}, 0, 0},
     {"S&H SWARM" PC_FX, {40, 40, 0, 0, 90, 30, 80, 0}, {20, 90, 110, 80}, 63, 0},
@@ -91,11 +95,6 @@ static const preset_t WAVE_PRESETS[] = {
     /* (wave-bank) the user tables of the installer page (the sample slot's room): POS A and POS B sweep them; without a bank they play BASIC */
     {"USER TABLE A" PC_NONE, {0, 0, 0, 0, 100, 10, 20, 0}, {0, 64, 110, 40}, 0, 0},
     {"USER TABLE B" PC_NONE, {0, 64, 0, 0, 100, 10, 30, 0}, {10, 70, 110, 60}, 0, 0},
-    /* (November 23) the owner's maybes, after the rest: reworked for round 3 (docs/candidates/wave_engine.md 5) */
-    {"ACID WAVE" PC_BASS, {100, 0, 0, 0, 44, 96, 0, 0}, {0, 64, 100, 20}, 63, 1},  /* maybe (round 3) */
-    {"MORPH LEAD" PC_LEAD, {40, 60, 0, 0, 92, 30, 25, 0}, {0, 64, 120, 40}, 63, 1},  /* maybe (round 3) */
-    {"SQUARE LEAD" PC_LEAD, {0, 20, 0, 0, 94, 20, 20, 0}, {0, 64, 120, 40}, 63, 1},  /* maybe (round 3) */
-    {"HARP TABLE" PC_PLUCK, {80, 0, 0, 0, 80, 20, 10, 0}, {0, 74, 0, 58}, 63, 0},  /* maybe (round 3) */
 };
 #define S(src, dst, amt) {WS_##src, WD_##dst, (uint8_t)((amt) + (int)WV_AMT0), 0}
 #define S0 {0, 0, WV_AMT0, 0}
@@ -114,6 +113,8 @@ static const wv_patch_t WV_PATCH[] = {
      {S(LFO1, POSA, 60), S(ENV2, CUT, 40), S0, S0}, 0, 127},   /* GROWL BASS */
     {{0, 3}, {WARP_SYNC, WARP_BEND}, {1, 1}, {OC(0), OC(0)}, {SE(0), SE(0)}, {120, 40}, 0, WF_LP, 64, {0, 60, 10, 30}, {60, 60}, {0, 0},
      {S(ENV2, WARPA, 90), S(ENV2, CUT, 30), S0, S0}, 0, 75},   /* SYNC BASS */
+    {{0, 0}, {WARP_BEND, WARP_BEND}, {1, 1}, {OC(0), OC(0)}, {SE(0), SE(0)}, {120, 0}, 0, WF_LADDER, 60, {0, 54, 0, 30}, {60, 60}, {0, 0},
+     {S(ENV2, CUT, 90), S(VEL, CUT, 40), S(ENV2, POSA, 20), S0}, 0, 124},   /* ACID WAVE */
     /* lead */
     {{0, 3}, {WARP_BEND, WARP_BEND}, {4, 2}, {OC(0), OC(0)}, {SE(0), SE(0)}, {110, 70}, 0, WF_LP, 64, {0, 60, 80, 40}, {70, 50}, {0, 0},
      {S(LFO1, POSA, 20), S(ENV2, CUT, 30), S0, S0}, 90, 65},   /* WAVE LEAD */
@@ -123,6 +124,10 @@ static const wv_patch_t WV_PATCH[] = {
      {S(LFO1, POSA, 90), S(ENV2, CUT, 20), S0, S0}, 0, 91},   /* TALK LEAD */
     {{0, 0}, {WARP_SYNC, WARP_BEND}, {1, 1}, {OC(0), OC(0)}, {SE(0), SE(0)}, {120, 0}, 0, WF_LADDER, 64, {0, 70, 40, 40}, {40, 60}, {0, 0},
      {S(LFO1, WARPA, 50), S(ENV2, WARPA, 40), S0, S0}, 0, 96},   /* SCREAM SYNC */
+    {{0, 3}, {WARP_BEND, WARP_BEND}, {3, 1}, {OC(0), OC(0)}, {SE(0), SE(0)}, {120, 80}, 0, WF_LP, 64, {0, 56, 30, 40}, {60, 66}, {0, 0},
+     {S(LFO1, POSA, 60), S(LFO2, PITCH, 2), S(ENV2, POSB, 50), S0}, 0, 72},   /* MORPH LEAD */
+    {{1, 1}, {WARP_BEND, WARP_BEND}, {2, 1}, {OC(0), OC(1)}, {SE(0), SE(0)}, {120, 60}, 0, WF_LP, 64, {0, 70, 40, 40}, {64, 66}, {0, 0},
+     {S(LFO1, POSA, 60), S(LFO2, PITCH, 2), S(ENV2, CUT, 30), S0}, 0, 61},   /* SQUARE LEAD */
     /* keys */
     {{2, 0}, {WARP_BEND, WARP_BEND}, {1, 2}, {OC(0), OC(0)}, {SE(0), SE(0)}, {120, 50}, 0, WF_LP, 100, {0, 72, 40, 50}, {60, 60}, {0, 0},
      {S(ENV2, CUT, 40), S(VEL, CUT, 20), S0, S0}, 40, 77},   /* WAVE KEYS */
@@ -158,6 +163,8 @@ static const wv_patch_t WV_PATCH[] = {
      {S(ENV2, WARPA, 60), S(ENV2, LVLB, 50), S0, S0}, 0, 92},   /* WAVE MALLET */
     {{2, 0}, {WARP_BEND, WARP_BEND}, {1, 1}, {OC(0), OC(0)}, {SE(0), SE(0)}, {127, 0}, 0, WF_LP, 100, {0, 62, 0, 40}, {60, 60}, {0, 0},
      {S(ENV2, POSA, 80), S(ENV2, CUT, 30), S0, S0}, 0, 127},   /* VOWEL PLUCK */
+    {{3, 0}, {WARP_BEND, WARP_BEND}, {2, 1}, {OC(0), OC(0)}, {SE(0), SE(0)}, {120, 0}, 0, WF_LP, 100, {0, 78, 0, 50}, {60, 60}, {0, 0},
+     {S(ENV2, CUT, 40), S(ENV2, POSA, 40), S0, S0}, 0, 127},   /* HARP TABLE */
     /* texture */
     {{2, 3}, {WARP_BEND, WARP_MIRROR}, {3, 1}, {OC(0), OC(0)}, {SE(0), SE(0)}, {110, 70}, 10, WF_BP, 40, {40, 90, 110, 90}, {40, 15}, {3, 0},
      {S(LFO1, POSA, 60), S(LFO2, WARPB, 40), S0, S0}, 100, 70},   /* VOX MORPH */
@@ -174,15 +181,6 @@ static const wv_patch_t WV_PATCH[] = {
      {S(VEL, CUT, 20), S0, S0, S0}, 60, 64},   /* USER TABLE A */
     {{WV_NTAB + 0, WV_NTAB + 1}, {WARP_BEND, WARP_BEND}, {2, 2}, {OC(0), OC(0)}, {SE(0), SE(0)}, {110, 90}, 0, WF_LP, 40, {0, 70, 100, 50}, {30, 20}, {0, 0},
      {S(LFO1, POSA, 30), S(LFO2, POSB, 30), S0, S0}, 90, 64},   /* USER TABLE B */
-    /* maybe */
-    {{0, 0}, {WARP_BEND, WARP_BEND}, {1, 1}, {OC(0), OC(0)}, {SE(0), SE(0)}, {120, 0}, 0, WF_LADDER, 40, {0, 58, 0, 30}, {60, 60}, {0, 0},
-     {S(ENV2, CUT, 70), S(VEL, CUT, 30), S0, S0}, 0, 127},   /* ACID WAVE */
-    {{0, 3}, {WARP_BEND, WARP_BEND}, {3, 1}, {OC(0), OC(0)}, {SE(0), SE(0)}, {120, 60}, 0, WF_LP, 64, {0, 70, 40, 40}, {30, 66}, {0, 0},
-     {S(LFO1, POSA, 60), S(LFO2, PITCH, 2), S0, S0}, 0, 68},   /* MORPH LEAD */
-    {{1, 1}, {WARP_BEND, WARP_BEND}, {1, 1}, {OC(0), OC(1)}, {SE(0), SE(0)}, {120, 80}, 0, WF_LP, 64, {0, 70, 40, 40}, {60, 66}, {0, 0},
-     {S(LFO1, POSA, 25), S(LFO2, PITCH, 2), S0, S0}, 0, 58},   /* SQUARE LEAD */
-    {{3, 0}, {WARP_BEND, WARP_BEND}, {1, 1}, {OC(0), OC(0)}, {SE(0), SE(0)}, {120, 0}, 0, WF_LP, 100, {0, 66, 0, 40}, {60, 60}, {0, 0},
-     {S(ENV2, CUT, 70), S(ENV2, POSA, 30), S0, S0}, 0, 127},   /* HARP TABLE */
 };
 #undef S
 #undef S0
