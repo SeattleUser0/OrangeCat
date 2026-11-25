@@ -28,13 +28,13 @@ module/HADES/categories ????????
 # (0.14.1, op1r-candidates) op1r's synths through tools/module/op1r/op1_glue.h (tests/module_host_cand_test.c, an OC_CANDIDATES build: the proposed numbers 24..). Our own
 # lines: against op1r's own harness the renders are compared by tests/op1r_parity (a development check), within the tolerance ENGINE_CANDIDATES.md gives
 module/FMBELL/00_FM_BASS 3d2f19d6638eec9c
-module/FMBELL/01_E_PIANO 0f46ea7141cd6224
-module/FMBELL/02_FM_PAD 4e0dd0bbea40f160
-module/FMBELL/03_FM_BELL 01814419fca3b2fc
-module/FMBELL/04_GLASS 861e5674ce3fa128
-module/FMBELL/05_FM_NOISE d5e8772010802994
-module/FMBELL/06_FM_LEAD 3c51a6083013f340
-module/FMBELL/categories BKPUUFL
+module/FMBELL/01_FM_LEAD 844a47f15702c814
+module/FMBELL/02_E_PIANO 0f46ea7141cd6224
+module/FMBELL/03_FM_PAD 4e0dd0bbea40f160
+module/FMBELL/04_FM_BELL 01814419fca3b2fc
+module/FMBELL/05_GLASS 861e5674ce3fa128
+module/FMBELL/06_FM_NOISE d5e8772010802994
+module/FMBELL/categories BLKPUUF
 module/DDDD/00_WALL 3211dc455dec7404
 module/DDDD/01_CRACKLE 8c8970a2369860e8
 module/DDDD/02_SCREAM e04230fa2993900c
@@ -48,10 +48,10 @@ module/ARC/04_BEATING c88466610805a1ec
 module/ARC/05_SCREAM 005ac7ef65bb2e1c
 module/ARC/categories BLKPPF
 module/AETHER/00_THEREMIN ea32e150d886c1e0
-module/AETHER/01_REEDY c5e3516675f6265c
-module/AETHER/02_AETHER 324dd03df8a49898
-module/AETHER/03_SIREN 8da1f25f19b39880
-module/AETHER/categories LPLF
+module/AETHER/01_AETHER 859d3855815e935c
+module/AETHER/02_REEDY c5e3516675f6265c
+module/AETHER/03_SIREN bf1717b75a1eca0c
+module/AETHER/categories LLPF
 module/SUPERSAW/00_DRIVE_BAS dfc93a56f06671b4
 module/SUPERSAW/01_SUB_BASS 9b33bb279b30e1c8
 module/SUPERSAW/02_SQR_LEAD 3a7fc6f4921ed9d4

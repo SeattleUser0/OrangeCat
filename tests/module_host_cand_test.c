@@ -11,7 +11,13 @@
  *   build/host/module_host_<name>_test [tests/golden_modules.txt]
  */
 #define REGRESS_MODULE_HOST 1
-#define JOB_PRESET_HOOK(t, j) do { if ((j)->arg) (t)->p[P_E6] = (int16_t)(j)->arg; } while (0)   /* (0.14.0) arg: EDIT 2's third control, SEM's STAT */
+/* (0.14.0) arg: EDIT 2's third control, SEM's STAT. (November 25) arg 255: AETHER's SWEP off and in its place the track LFO (its RATE the preset's SWEP,
+ * TRI, TRIG NOTE, PHS 0, no FADE) on E8 at AMT 63 through the matrix's first slot: what the round 3 audition rendered SIREN with */
+#define JOB_PRESET_HOOK(t, j) do { \
+        if ((j)->arg == 255u) { \
+            (t)->p[P_LRATE] = (t)->p[P_E4]; (t)->p[P_E4] = 0; (t)->p[P_LWAVE] = 1; (t)->p[P_LTRIG] = 0; (t)->p[P_LPHASE] = 0; (t)->p[P_LFADE] = 0; \
+            (t)->p[P_LSYNC] = 0; (t)->p[P_LPOL] = 0; (t)->p[P_M1SRC] = 1; (t)->p[P_M1DST] = 12 + 7; (t)->p[P_M1AMT] = 63; \
+        } else if ((j)->arg) (t)->p[P_E6] = (int16_t)(j)->arg; } while (0)
 #include "regress.c"
 
 extern const fw_api_t *oc_host_fw;
@@ -151,6 +157,17 @@ int main(int argc, char **argv)
         ok &= J[k0].r.hash != J[k0 + 1].r.hash && J[k0 + 1].r.hash != J[k0 + 2].r.hash && J[k0].r.hash != J[k0 + 2].r.hash;
         if (!ok) for (uint32_t k = 0; k < 3u; k++) printf("  sem STAT %u: hash %016llx peak %d over %u crashed %d\n", A[k], (unsigned long long)J[k0 + k].r.hash, (int)J[k0 + k].r.peak, (unsigned)J[k0 + k].r.over, (int)J[k0 + k].crashed);
         check("SEM's STAT control: 64 (the notch blend), 127 (exact HP: TYPE HP) and 128 (TYPE BP) are three different sounds, each healthy", ok);
+    }
+    if (CAND_ENGINE == ENGI_AETHER) {          /* (November 25) SWEP, the module's own sweep of TILT: SIREN with it, and with SWEP 0 and the track LFO routed to
+                                                * E8 instead (the hook's arg 255): the same render, sample for sample; SWEP 0 is TILT still (THEREMIN's line) */
+        uint32_t k0 = nj, si = np;
+        for (i = 0; i < np; i++) if (!strcmp(em->presets[i].name, "SIREN")) si = i;
+        job_t *j = add(J_PRESET, "aether-siren-route"); j->e = (uint8_t)CAND_ENGINE; j->pi = (uint8_t)si; j->arg = 255u;
+        run_jobs(J + k0, 1, 1);
+        printf("module host:   SIREN (SWEP %d) %016llx, by the track LFO's route %016llx\n", si < np ? (int)em->presets[si].e[4] : -1,
+               (unsigned long long)(si < np ? J[si].r.hash : 0u), (unsigned long long)J[k0].r.hash);
+        check("AETHER's SWEP: SIREN renders sample for sample as with SWEP 0 and the track LFO on E8 (TILT) through the matrix (the round 3 audition's render)",
+              si < np && em->presets[si].e[4] > 0 && !J[k0].crashed && J[k0].r.hash == J[si].r.hash && J[si].r.peak >= LIM_PEAK_MIN);
     }
     if (CAND_ENGINE == ENGI_DDDD) {            /* (0.14.1) the part's cost (fw_api.h FW_MOD_COST_PART): 4 units a track, its voices none */
         uint32_t snd[2][5], kill[2][5], busy[2][5];
