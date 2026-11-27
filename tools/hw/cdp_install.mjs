@@ -41,16 +41,27 @@
 //        [--retry-wait 10] [--return-wait 20] [--probe-wait 90]   (seconds before the fresh browser that reads the unit; the second after "did not come back")
 //        [--remove fxlayer] [--ticks +reverbmodes,-fxlayer]
 //   node tools/hw/cdp_install.mjs --url URL --stock FM-1.fwsc [--out DIR] [--minutes 25]
+//  - (Round 32, r32-ret) --midi-probe: every browser of the run records, once a second, the page's MIDIAccess ports, a fresh requestMIDIAccess's, their statechange
+//    events and the kernel's ALSA clients into OUT/midi-probe.jsonl (tools/hw/midi_probe.mjs); read only, the page's own work unchanged; the bytes the page's
+//    handlers get and its sends, the sequencer's subscriptions
+//  - (Round 32, q2bench) --probe-reload: when the page ends "update mode was not found" / "did not come back", the SAME page is reloaded in the SAME browser
+//    (a new document, the same Chrome and MidiManager) and read as probeUnit reads (read only), before any fresh browser: the attempt's `reloadProbe`
+//    says whether the unit answers then (a reload enough on this Chrome) or only a new browser process sees it.
+//  - (Round 32, q2bench) the module stage: after "did not come back" (the page's own text: the firmware written, only the modules left) and the fresh
+//    browser's read, when the FM-1 answers RUNNING the build just installed (INFO's version against --expect / the label), Install is pressed once in that
+//    fresh browser with the firmware box unticked (the page cannot write firmware then), so the planned rest (pack, modules) goes in: logged "attempt N:
+//    module stage finished in a fresh browser". Never for the unit in update mode, another version, an unknown version, --stock, or a second time.
 // The last line printed is one JSON object: {attempts: [...], final, ok}. Close every other program on the FM-1's port first.
 import { spawn } from "child_process";
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync, readdirSync, readFileSync } from "fs";
 import { tmpdir } from "os";
 import { resolve } from "path";
+import { PAGE_SCRIPT, startProbe } from "./midi_probe.mjs";
 
 const args = process.argv.slice(2), opt = {};
 for (let i = 0; i < args.length; i++) {
   const k = args[i].replace(/^--/, "");
-  if (["decline", "ask"].includes(k)) opt[k] = true; else opt[k] = args[++i];
+  if (["decline", "ask", "midi-probe", "probe-reload"].includes(k)) opt[k] = true; else opt[k] = args[++i];
 }
 if (opt.ask) { console.error("cdp_install: --ask is gone (Round 32: no prompt; every run is unattended): give --answers FILE (tools/hw/q4_answers_example.json)"); process.exit(2); }
 // (Round 32, the owner's hard limit: one install attempt per build, SPEC.md 13.1) --retries other than 1 is refused: there is no second attempt
@@ -100,7 +111,9 @@ const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 // loaded; closeBrowser ends the old one first (its exit awaited: it lets go of the port). A fresh browser starts only once nothing answers on the
 // debugging port, so a browser that lingers is never the one talked to.
 let chrome = null, ws = null, id = 0, pending = new Map(), dialogs = [];
+let stopProbe = null, browsers = 0;                                   // (r32-ret) --midi-probe: the probe of the browser now open
 const closeBrowser = async () => {
+  if (stopProbe) { const s = stopProbe; stopProbe = null; await s(); }
   try { ws && ws.close(); } catch (_) {}
   ws = null;
   const c = chrome; chrome = null;
@@ -126,8 +139,11 @@ const openBrowser = async () => {
   await send("Browser.grantPermissions", { origin: new URL(url).origin, permissions: ["midi", "midiSysex"] });
   await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
   await send("Page.enable"); await send("Runtime.enable"); await send("DOM.enable");
+  browsers++;
+  if (opt["midi-probe"]) await send("Page.addScriptToEvaluateOnNewDocument", { source: PAGE_SCRIPT });
   await send("Page.navigate", { url });
   await sleep(4000);
+  if (opt["midi-probe"]) { stopProbe = startProbe({ ev, file: resolve(out, "midi-probe.jsonl"), browser: browsers }); say(`--midi-probe: browser ${browsers} recorded into ${resolve(out, "midi-probe.jsonl")}`); }
 };
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const onMessage = async (m) => {
@@ -184,10 +200,13 @@ const probeUnit = () => ev(`(async () => {
 // a running FM-1 against the build: its INFO version's X.Y.Z(-hash) and the build's (--expect, else the label the page offered), the hashes the shorter a
 // prefix of the longer, 5 digits at least; no hash on either side (q4_install.py version_matches)
 const verOf = (x) => { const m = /(\d+\.\d+\.\d+)(?:-([0-9a-f]+))?/i.exec(x || ""); return m ? { xyz: m[1], hash: (m[2] || "").toLowerCase() } : null; };
-const judgeUnit = (unit) => {
+const sameBuild = (unit) => {
   const want = verOf(opt.expect) || verOf(result.chosen && result.chosen.label), got = verOf(unit.version);
   const h1 = got && got.hash, h2 = want && want.hash;
-  const same = !!(want && got && want.xyz === got.xyz && ((!h1 && !h2) || (h1 && h2 && Math.min(h1.length, h2.length) >= 5 && (h1.startsWith(h2) || h2.startsWith(h1)))));
+  return { want, got, same: !!(want && got && want.xyz === got.xyz && ((!h1 && !h2) || (h1 && h2 && Math.min(h1.length, h2.length) >= 5 && (h1.startsWith(h2) || h2.startsWith(h1))))) };
+};
+const judgeUnit = (unit) => {
+  const { want, got, same } = sameBuild(unit);
   return `the FM-1 answers running (${unit.identity}, INFO ${JSON.stringify(unit.version)}): ${!got ? "its version unknown" : !want ? "the build's version unknown" : same ? "the build's version (" + (opt.expect || result.chosen.label) + ")" : "NOT the build's version (" + (opt.expect || result.chosen.label) + ")"}; the rest of the set was not installed by this attempt; Install not pressed`;
 };
 // (Round 31) the page's own ends of an Install: TEXT.sumTitle and the summary ("Result: ...", ja "結果: "), or TEXT.done alone ("Done", ja "完了しました"; transitDone)
@@ -378,6 +397,66 @@ const derive = (a) => {
   a.summary = lines.filter((l) => /^(Firmware|Pack|Module|Effect|Models|Result)/i.test(l));
   a.plan = planOf(lines);
 };
+// (Round 32, q2bench) the page's own "the firmware is written, only the modules are left" (TEXT.noreturnMods, en and ja), or a plan line with something to
+// write and no Result after it: the modules the press did not get to
+const NORETURN = /did not come back|did not return|戻ってきません/;
+const modulesLeft = (lines, status) => {
+  if (/only the modules are left|残りはモジュールだけです/.test(status || "")) return true;
+  const plan = planOf(lines);
+  return !!(plan && plan.some((x) => !x.kept) && !finishedText(status));
+};
+// --probe-reload: the same browser, the same page reloaded, read only
+const reloadProbe = async (k, rec, why) => {
+  if (!opt["probe-reload"]) return;
+  const r = { why, at: new Date().toISOString() };
+  try {
+    await send("Page.reload", {});
+    await sleep(4000);
+    r.look = await probeUnit();
+    r.answered = (r.look && r.look.ports || []).filter((x) => x.identity);
+    r.verdict = r.answered.length ? "the reloaded page (same browser) reads " + r.answered.map((x) => x.identity).join(", ") : "the reloaded page (same browser) reads nothing";
+  } catch (e) { r.error = String(e && e.message || e); r.verdict = "the reload's read failed: " + r.error; }
+  rec.reloadProbe = rec.reloadProbe || [];
+  rec.reloadProbe.push(r);
+  say(`attempt ${k}: --probe-reload (${why}): ${r.verdict}`);
+};
+// fresh browsers read the unit (up to --probe-wait), the last one left open; the looks into rec.looks
+const readFresh = async (k, rec) => {
+  const until = Date.now() + probeWait * 1000;
+  for (;;) {
+    await openBrowser();
+    const look = await probeUnit();
+    rec.looks.push({ at: new Date().toISOString(), ...look });
+    say(`attempt ${k}: fresh browser reads the unit: ${JSON.stringify(look)}`);
+    const unit = (look.ports || []).find((x) => x.identity) || null;
+    if (unit || Date.now() >= until) return unit;
+    await closeBrowser();
+    await sleep(5000);
+  }
+};
+let moduleStageDone = false;
+// the module stage in the fresh browser now open: null when its conditions do not hold (the reason in a.moduleStage.verdict), else the press
+const moduleStage = async (k, a, unit, lines, status) => {
+  const ms = a.moduleStage = { unit, pressed: false };
+  const v = unit && sameBuild(unit);
+  ms.verdict = moduleStageDone ? "once only: not pressed again" : opt.stock ? "--stock: no module stage" : !unit ? "nothing answered" : /^ota-/i.test(unit.model || "") ? `${unit.identity} answers (update mode): not pressed`
+    : !v.got || !v.want ? "the version unknown: not pressed" : !v.same ? "NOT the build's version: not pressed" : !modulesLeft(lines, status) ? "no module left by the page's own words or plan: not pressed" : null;
+  if (ms.verdict) { say(`attempt ${k}: module stage: ${ms.verdict}`); return null; }
+  moduleStageDone = true;
+  const button = await preparePage(ms, true);
+  ms.firmwareBox = await ev(`(()=>{const c=document.getElementById('stage-fw'); if(!c) return "none"; if(c.checked && !c.disabled) c.click(); return c.checked ? "on" : "off";})()`);
+  await sleep(400);
+  if (ms.firmwareBox !== "off") { ms.verdict = `the firmware box stayed ${ms.firmwareBox}: not pressed`; say(`attempt ${k}: module stage: ${ms.verdict}`); return null; }
+  if (await ev(`document.getElementById('${button}').disabled`)) { ms.verdict = "Install disabled with the firmware unticked: not pressed"; say(`attempt ${k}: module stage: ${ms.verdict}`); return null; }
+  ms.what = await txt("install-what");
+  ms.pressed = true;
+  say(`attempt ${k}: module stage in a fresh browser: ${unit.identity}, INFO ${JSON.stringify(unit.version)} is the build's; Install pressed with the firmware unticked`);
+  const p = await press(k, button);
+  Object.assign(ms, { started: p.started, ended: p.ended, status: p.status, timedOut: p.timedOut, log: p.log });
+  ms.verdict = finishedText(p.status) ? "module stage finished in a fresh browser" : "module stage ended: " + p.status;
+  say(`attempt ${k}: ${ms.verdict}`);
+  return p;
+};
 let end = 0;
 try {
   await openBrowser();
@@ -404,24 +483,15 @@ try {
       const wait = wrote || /did not come back|did not return|戻ってきません/.test(p1.status) ? returnWait : retryWait;
       say(`attempt ${k}: the page says ${JSON.stringify(p1.status.slice(0, 90))}${wrote ? " after a finished write" : ""}: the browser closed, a fresh browser reads the unit in ${wait} s`);
       a.resume = { after: p1.status, wroteAll: wrote, freshBrowser: true, wait, looks: [] };
+      await reloadProbe(k, a, "after the first press");
       await closeBrowser();
       await sleep(wait * 1000);
       let unit = null;
-      try {
-        const until = Date.now() + probeWait * 1000;
-        for (;;) {
-          await openBrowser();
-          const look = await probeUnit();
-          a.resume.looks.push({ at: new Date().toISOString(), ...look });
-          say(`attempt ${k}: fresh browser reads the unit: ${JSON.stringify(look)}`);
-          unit = (look.ports || []).find((x) => x.identity) || null;
-          if (unit || Date.now() >= until) break;
-          await closeBrowser();
-          await sleep(5000);
-        }
-      } catch (e) { a.resume.error = String(e && e.message || e); throw e; }
+      try { unit = await readFresh(k, a.resume); }
+      catch (e) { a.resume.error = String(e && e.message || e); throw e; }
       a.resume.unit = unit;
       const isLoader = unit && /^ota-/i.test(unit.model || "");
+      let lastLog = p1.log, lastStatus = p1.status, lastWrote = wrote, logs = [...p1.log];
       if (!wrote && isLoader && unit.identity === ownLoader) {
         say(`attempt ${k}: fresh browser to resume (${unit.identity} answers: the page's resume path)`);
         a.resume.pressed = true;
@@ -431,15 +501,37 @@ try {
         Object.assign(a.resume, { started: p2.started, ended: p2.ended, status: p2.status, timedOut: p2.timedOut });
         a.ended = p2.ended; a.status = p2.status; a.timedOut = p2.timedOut;
         a.dialogs = [...p1.dialogs, ...p2.dialogs];
-        a.log = [...p1.log, `--- attempt ${k}: fresh browser to resume ---`, ...p2.log];
+        logs = [...logs, `--- attempt ${k}: fresh browser to resume ---`, ...p2.log];
+        lastLog = p2.log; lastStatus = p2.status; lastWrote = p2.log.some((l) => /^reboot\b/.test(l));
+        // (q2bench) the resume wrote everything and the page did not see the unit come back: the reload probe in this browser, then a fresh one reads it
+        if (!p2.timedOut && !unmatched.length && lastWrote && NORETURN.test(p2.status || "")) {
+          await reloadProbe(k, a, "after the resume");
+          await closeBrowser();
+          await sleep(returnWait * 1000);
+          a.resume.after2 = { looks: [] };
+          unit = await readFresh(k, a.resume.after2);
+          a.resume.after2.unit = unit;
+        } else lastWrote = false;
       } else {
         a.resume.pressed = false;
         a.resume.verdict = !unit ? `nothing answered in ${probeWait} s: Install not pressed`
           : isLoader ? `${unit.identity} answers (${wrote ? "after a finished write" : unit.identity === ownLoader ? "" : "not this package's loader " + ownLoader}): Install not pressed`
           : judgeUnit(unit);
-        say(`attempt ${k}: the attempt is over, no Install pressed: ${a.resume.verdict}`);
-        a.log = [...p1.log, `--- attempt ${k}: fresh browser read the unit, no Install pressed: ${a.resume.verdict} ---`];
+        say(`attempt ${k}: no resume pressed: ${a.resume.verdict}`);
+        logs = [...logs, `--- attempt ${k}: fresh browser read the unit, no Install pressed: ${a.resume.verdict} ---`];
+        if (!NORETURN.test(p1.status || "")) lastWrote = false;   // the module stage only after a finished write the page did not see come back
       }
+      // (q2bench) the module stage, once, in the fresh browser open now (after a finished write the page did not see come back, and the fresh read)
+      if (lastWrote && NORETURN.test(lastStatus || "") && !unmatched.length) {
+        const p3 = await moduleStage(k, a, unit, lastLog, lastStatus);
+        if (p3) {
+          a.ended = p3.ended; a.status = p3.status; a.timedOut = p3.timedOut;
+          a.dialogs = [...(a.dialogs || p1.dialogs), ...p3.dialogs];
+          logs = [...logs, `--- attempt ${k}: ${a.moduleStage.verdict} ---`, ...p3.log];
+          if (a.resume.verdict) a.resume.verdict = null;   // (the attempt went on: judged by the module stage's end)
+        } else logs = [...logs, `--- attempt ${k}: module stage: ${a.moduleStage.verdict} ---`];
+      }
+      a.log = logs;
       derive(a);
     }
     writeFileSync(resolve(out, `page-log-attempt${k}.txt`), a.log.join("\n"));
@@ -460,6 +552,8 @@ try {
   const rv = result.attempts.length && result.attempts[result.attempts.length - 1].resume;
   if (rv && rv.verdict) { result.unitAfter = rv.unit; result.error = (result.error || "not ok") + " | the fresh browser read the unit: " + rv.verdict; }
   else if (!result.ok && result.problems.length) result.error = "the page's result has parts that did not install: " + result.problems.join(" | ");
+  const ms = result.attempts.length && result.attempts[result.attempts.length - 1].moduleStage;
+  if (ms && !ms.pressed && !result.ok) result.error = (result.error || "not ok") + " | module stage: " + ms.verdict;
 } catch (e) {
   result.error = String(e && e.message || e);
   result.ok = false;

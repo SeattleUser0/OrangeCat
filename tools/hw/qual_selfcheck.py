@@ -116,7 +116,7 @@ MOCK_PAGE = r"""<!doctype html><meta charset="utf-8"><title>mock installer</titl
 <div id="status">Looking for the FM-1</div><span id="dual-version">0.15.0</span><span id="nightly-version">0.16.0-abcde12</span>
 <select id="release"><option value="nightly">nightly</option></select>
 <label><input type="radio" name="b" id="build-dual"> Standard 0.15.0</label>
-<label><input type="radio" name="b" id="build-nightly-dual"> Nightly 0.16.0-abcde12</label><div id="install-what"></div><div id="stages"></div>
+<label><input type="radio" name="b" id="build-nightly-dual"> Nightly 0.16.0-abcde12</label><div id="install-what"></div><div id="stages"><input type="checkbox" id="stage-fw" checked></div>
 <progress id="bar" max="100" value="0"></progress><button id="go" disabled>Install</button><pre id="log"></pre>
 <script>
 let bid = localStorage.getItem("bid");                   // one id per browser profile: a fresh browser has none
@@ -140,7 +140,7 @@ for (const b of ["build-dual", "build-nightly-dual"]) $(b).addEventListener("cha
 $("go").onclick = async () => {
   $("release").disabled = true; $("go").disabled = true; $("bar").value = 10;
   const b = [...document.querySelectorAll("input[name=b]")].find((x) => x.checked);
-  const r = await (await fetch("/install?bid=" + bid + "&build=" + (b ? b.id : ""))).json();
+  const r = await (await fetch("/install?bid=" + bid + "&build=" + (b ? b.id : "") + "&fw=" + ($("stage-fw").checked ? 1 : 0))).json();
   await new Promise((ok) => setTimeout(ok, 1500));
   $("log").textContent += r.log.map((l) => l + "\n").join("");
   $("status").textContent = r.status; $("release").disabled = false; $("go").disabled = false;
@@ -181,9 +181,10 @@ class MockUnit:
             "notfound": "FM-1 not found. Check the USB cable (a data cable), close other apps that use MIDI, and press Install again."}
     PORT = {"normal": "Orange Cat FM-1", "ota": "Orange Cat FM-1 Update"}
 
-    def __init__(self, mode, settle=0.0, version="ORANGE CAT v0.16.0-abcde"):
+    def __init__(self, mode, settle=0.0, version="ORANGE CAT v0.16.0-abcde", reload_blind=False):
         self.mode, self.settle, self.version, self.seen, self.installs, self.pressed = mode, settle, version, {}, [], 0
         self.timeline = [(0.0, "normal")]
+        self.reload_blind = reload_blind      # (q2bench, --probe-reload) a browser that loaded the page before the unit's last change never hears it again (reloaded or not)
 
     def state_at(self, t):
         return [st for t0, st in self.timeline if t0 <= t][-1]
@@ -199,18 +200,29 @@ class MockUnit:
         st = self.seen_state(bid)
         if self.PORT.get(st) != name or self.state_at(time.time()) != st:      # (that port is gone now: nothing answers)
             return []
+        if self.reload_blind and self.seen.get(bid, 0.0) < max(t0 for t0, _ in self.timeline if t0 <= time.time()):
+            return []
         if b == HS_QUERY:
             return [identity_reply("FM-1_900" if st == "normal" else "ota-FM-1_900")]
         if b == [240, 125, 70, 76, 1, 247] and st == "normal":
             return [[240, 125, 70, 76, 1, *self.version.encode(), 0, 0, 247]]
         return []
 
-    def install(self, bid, build):
+    NORETURN_MODS = "The FM-1 did not come back after the write. When it runs again, press Install again: the firmware is written, only the modules are left."
+
+    def install(self, bid, build, fw="1"):
         now, st = time.time(), self.seen_state(bid)
         self.pressed += 1
+        if fw == "0":                                     # (q2bench) the firmware box unticked: the pack and the modules only, on the running unit
+            if st == "normal" and self.state_at(now) == "normal":
+                out, log = "Result: Firmware: not chosen | Pack: installed | Module: installed", ["plan: SHAPES at start 1 | kept: ", "Result: done"]
+            else:
+                out, log = self.TEXT["notfound"], []
+            self.installs.append((bid, build, st + "/modules", out))
+            return {"status": out, "log": log}
         if self.pressed == 1:
             m = self.mode
-            if m in ("update", "update-back"):
+            if m in ("update", "update-back", "update-noreturn"):
                 self.timeline.append((now, "ota"))
                 if m == "update-back":
                     self.timeline.append((now + 0.5, "normal"))
@@ -220,6 +232,9 @@ class MockUnit:
                 out, log = self.TEXT[m], [f"write {i}" for i in range(1, 6)] + ["reboot "]
             else:
                 out, log = self.TEXT[m], []
+        elif st == "ota" and self.state_at(now) == "ota" and self.mode == "update-noreturn":   # (q2bench) the resume writes all, the page does not see it come back
+            self.timeline += [(now, "gone"), (now + self.settle, "normal")]
+            out, log = self.NORETURN_MODS, ["write 1", "write 2", "reboot ", "late 5"]
         elif st == "ota" and self.state_at(now) == "ota":
             self.timeline.append((now + 1.0, "normal"))
             out, log = "Result: Firmware: installed | Pack: already current, left as it is | Module: installed", ["write 1", "write 2", "write 3", "reboot ", "Result: done"]
@@ -247,7 +262,7 @@ def mock_site(unit):
                 b = [int(x) for x in (q.get("b") or [""])[0].split(",") if x]
                 body, ct = json.dumps(unit.midi(bid, (q.get("name") or [""])[0], b)).encode(), "application/json"
             elif u.path == "/install":
-                body, ct = json.dumps(unit.install(bid, (q.get("build") or [""])[0])).encode(), "application/json"
+                body, ct = json.dumps(unit.install(bid, (q.get("build") or [""])[0], (q.get("fw") or ["1"])[0])).encode(), "application/json"
             else:
                 body, ct = MOCK_PAGE.encode(), "text/html"
             self.send_response(200); self.send_header("Content-Type", ct); self.send_header("Content-Length", str(len(body))); self.end_headers()
@@ -593,13 +608,33 @@ def cdp_retry_checks(driver=os.path.join(HERE, "cdp_install.mjs")):
     check(r.get("ok") is False and len(a) == 1 and len(u.installs) == 1 and rv.get("pressed") is False and rv.get("wroteAll") is True
           and len(rv.get("looks", [])) >= 2 and "the build's version" in (r.get("error") or "") and "NOT the build" not in (r.get("error") or "") and "Install not pressed" in (r.get("error") or ""),
           f"cdp_install.mjs: 'did not return after resuming' after a finished write, the unit back 8 s later: read and judged, no Install pressed: {short(u)} {r.get('error')}")
+    # (q2bench) 'did not come back' after a finished write, the FM-1 back running the build: the module stage once in the fresh browser, the firmware unticked
     r, u = run_driver(driver, "noreturn", settle=2.0)
-    a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}
-    check(r.get("ok") is False and len(u.installs) == 1 and rv.get("pressed") is False and "the FM-1 answers running" in (r.get("error") or ""),
-          f"cdp_install.mjs: 'did not come back' after a finished write: read and judged, no Install pressed: {short(u)} {r.get('error')}")
+    a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}; ms = (a[0].get("moduleStage") or {}) if a else {}
+    check(r.get("ok") is True and len(u.installs) == 2 and u.installs[1][2] == "normal/modules" and rv.get("pressed") is False and ms.get("pressed") is True
+          and ms.get("firmwareBox") == "off" and "attempt 1: module stage finished in a fresh browser" in r["_stdout"] and r.get("final", "").startswith("Result: Firmware: not chosen"),
+          f"cdp_install.mjs: 'did not come back' after a finished write, the build running: the module stage once, firmware unticked: {short(u)} {r.get('error')}")
     r, u = run_driver(driver, "noreturn", settle=2.0, version="ORANGE CAT v0.15.0")
-    check(r.get("ok") is False and len(u.installs) == 1 and "NOT the build's version" in (r.get("error") or ""),
-          f"cdp_install.mjs: the FM-1 back running another version: judged NOT the build's, no Install pressed: {short(u)} {r.get('error')}")
+    check(r.get("ok") is False and len(u.installs) == 1 and "NOT the build's version" in (r.get("error") or "") and "module stage: NOT the build's version: not pressed" in (r.get("error") or ""),
+          f"cdp_install.mjs: the FM-1 back running another version: judged NOT the build's, no Install pressed (no module stage): {short(u)} {r.get('error')}")
+    r, u = run_driver(driver, "noreturn", settle=2.0, version="ORANGE CAT")
+    check(r.get("ok") is False and len(u.installs) == 1 and "module stage: the version unknown" in (r.get("error") or ""),
+          f"cdp_install.mjs: the FM-1 back with no version in INFO: no module stage: {short(u)} {r.get('error')}")
+    # the resume writes all and ends 'did not come back': a fresh browser reads the build running, the module stage once (three presses: install, resume, modules)
+    r, u = run_driver(driver, "update-noreturn", settle=2.0)
+    a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}; ms = (a[0].get("moduleStage") or {}) if a else {}
+    check(r.get("ok") is True and [x[2] for x in u.installs] == ["normal", "ota", "normal/modules"] and rv.get("pressed") is True and ms.get("pressed") is True
+          and (rv.get("after2") or {}).get("unit", {}).get("identity") == "FM-1_900" and r["_stdout"].count("module stage in a fresh browser") == 1,
+          f"cdp_install.mjs: noloader, the resume, 'did not come back', the module stage once: {short(u)} {r.get('error')}")
+    # --probe-reload: the same browser's reloaded page reads the unit before any fresh browser; a Chrome where only a new process hears it, and one where a reload does
+    for blind, want in ((True, "reads nothing"), (False, "reads FM-1_900")):
+        r, u = run_driver(driver, "noreturn", settle=2.0, extra=("--probe-reload",), reload_blind=blind)
+        a = r.get("attempts", []); rp = (a[0].get("reloadProbe") or []) if a else []
+        out = r["_stdout"]
+        check(len(rp) == 1 and want in (rp[0].get("verdict") or "") and 0 <= out.find("attempt 1: --probe-reload") < out.find("attempt 1: fresh browser reads the unit: ") and len(u.installs) == 2,
+              f"cdp_install.mjs --probe-reload ({'blind' if blind else 'a reload hears it'}): {rp and rp[0].get('verdict')} before the fresh browser: {short(u)} {r.get('error')}")
+    r, u = run_driver(driver, "noreturn", settle=2.0)
+    check(not (r["attempts"][0].get("reloadProbe")) and "--probe-reload" not in r["_stdout"], "cdp_install.mjs: no reload without --probe-reload")
     r, u = run_driver(driver, "update-back")
     a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}
     check(r.get("ok") is False and len(u.installs) == 1 and rv.get("pressed") is False and (rv.get("unit") or {}).get("identity") == "FM-1_900",
