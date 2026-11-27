@@ -13,11 +13,14 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { PAGE_SCRIPT, SNAPSHOT_EXPR, parseSeqClients, parseAconnect, kernelView, startProbe } from "./midi_probe.mjs";
 
+// Web MIDI's port classes: onmidimessage an accessor of MIDIInput.prototype (as Blink has it), send() a method of MIDIOutput.prototype
+class MIDIInput { get onmidimessage() { return this._h || null; } set onmidimessage(f) { this._h = f; } deliver(d) { if (this._h) this._h({ data: Uint8Array.from(d) }); } }
+class MIDIOutput { send(d) { this.sent.push(Array.from(d)); } }
 // a browser: the ports present; every access lists them when granted; fire() sends a statechange to every access (and the page's onstatechange)
 const browser = () => {
   const b = { present: [{ id: "app", name: "Orange Cat FM-1 MIDI 1" }], accesses: [], touched: [], deny: false };
-  const port = (p, type) => ({ id: p.id + "-" + type, name: p.name, type, state: "connected", connection: "closed",
-    open() { b.touched.push("open " + p.id); }, close() { b.touched.push("close " + p.id); }, send() { b.touched.push("send " + p.id); } });
+  const port = (p, type) => Object.assign(type === "input" ? new MIDIInput() : new MIDIOutput(), { id: p.id + "-" + type, name: p.name, type, state: "connected", connection: "closed", sent: [],
+    open() { b.touched.push("open " + p.id); }, close() { b.touched.push("close " + p.id); } });
   b.request = async () => {
     if (b.deny) throw new Error("SecurityError");
     const a = { inputs: new Map(), outputs: new Map(), fns: [], onstatechange: null, addEventListener(k, fn) { if (k === "statechange") this.fns.push(fn); } };
@@ -31,7 +34,7 @@ const browser = () => {
 // 1, 2
 {
   const b = browser();
-  const ctx = vm.createContext({ navigator: { requestMIDIAccess: b.request }, Date, Promise, String, JSON });
+  const ctx = vm.createContext({ navigator: { requestMIDIAccess: b.request }, Date, Promise, String, JSON, MIDIInput, MIDIOutput, Object, Array });
   ctx.window = ctx;
   vm.runInContext(PAGE_SCRIPT, ctx);
   vm.runInContext(PAGE_SCRIPT, ctx);                                       // twice (a reload in the same document): wrapped once
@@ -54,6 +57,25 @@ const browser = () => {
   s = await snap();
   assert.ok(s.fresh.inputs.some((p) => p.name === "Orange Cat FM-1 Update MIDI 1") && !s.page[0].inputs.some((p) => /Update/.test(p.name)), "the fresh list beside the page's: " + JSON.stringify(s));
   assert.deepEqual(b.touched, [], "no port opened, closed or sent to by the probe");
+  // the bytes: the page's handler gets the very event, its getter gives the page's function back; the page's sends go out as they were
+  const inp = mine.inputs.get("app-in"), outp = mine.outputs.get("app-out"), got = [];
+  const handler = (e) => got.push(e);
+  inp.onmidimessage = handler;
+  assert.equal(inp.onmidimessage, handler, "the getter gives the page's own handler");
+  inp.deliver([0xF0, 0x00, 0x59, 0x11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0xF7]);
+  outp.send([0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7]);
+  assert.equal(got.length, 1, "the page's handler called once"); assert.equal(got[0].data[2], 0x59);
+  assert.deepEqual(outp.sent, [[0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7]], "the send went out unchanged");
+  s = await snap();
+  assert.deepEqual(s.messages.map((m) => [m.dir, m.id, m.name, m.len, m.head.length]), [["in", "app-input", "Orange Cat FM-1 MIDI 1", 15, 12], ["out", "app-output", "Orange Cat FM-1 MIDI 1", 10, 10]], "both logged: " + JSON.stringify(s.messages));
+  inp.onmidimessage = null;
+  assert.equal(inp.onmidimessage, null, "a handler set to null is null");
+  inp.deliver([0xF0, 0xF7]);
+  assert.equal((await snap()).messages.length, 0, "no handler: nothing delivered, nothing logged");
+  inp.onmidimessage = handler;
+  for (let i = 0; i < 450; i++) inp.deliver([0xF0, i & 0x7F, 0xF7]);
+  s = await snap();
+  assert.ok(s.messages.length === 400 && s.dropped === 50 && got.length === 451, "at most 400 a look, the rest counted, every one still delivered: " + s.messages.length + " " + s.dropped);
   b.deny = true;
   await assert.rejects(vm.runInContext("navigator.requestMIDIAccess({ sysex: true })", ctx), /SecurityError/, "a refusal reaches the page as it was");
   assert.ok((await snap()).error, "the probe's own refusal is logged, not thrown");
@@ -61,8 +83,12 @@ const browser = () => {
 
 // 3
 {
-  const clients = "Client info\n  cur  clients : 4\n\nClient   0 : \"System\" [Kernel]\n  Port   0 : \"Timer\" (Rwe-)\nClient  24 : \"Orange Cat FM-1\" [Kernel]\n  Port   0 : \"Orange Cat FM-1 MIDI 1\" (RWeX)\n    Connected From: 128:0\n";
-  assert.deepEqual(parseSeqClients(clients)[1], { client: 24, name: "Orange Cat FM-1", kind: "Kernel", ports: [{ port: 0, name: "Orange Cat FM-1 MIDI 1", caps: "RWeX" }] });
+  // (as the NUC's kernel prints it: "[In/Out]" after the caps, the subscriptions under their port)
+  const clients = "Client info\n  cur  clients : 4\n\nClient   0 : \"System\" [Kernel Legacy]\n  Port   0 : \"Timer\" (Rwe-) [In/Out]\n    Connecting To: 142:0\n" +
+    "Client  20 : \"Orange Cat FM-1\" [Kernel Legacy]\n  Port   0 : \"Orange Cat FM-1 MIDI 1\" (RWeX) [In/Out]\n    Connecting To: 128:0[real:0], 142:0\n    Connected From: 129:11\n" +
+    "  Input pool :\n    Pool size          : 200\n";
+  assert.deepEqual(parseSeqClients(clients)[1], { client: 20, name: "Orange Cat FM-1", kind: "Kernel Legacy", ports: [{ port: 0, name: "Orange Cat FM-1 MIDI 1", caps: "RWeX", to: ["128:0", "142:0"], from: ["129:11"] }] });
+  assert.deepEqual(parseSeqClients(clients)[0].ports[0].to, ["142:0"]);
   const acon = "client 0: 'System' [type=kernel]\n    0 'Timer           '\nclient 24: 'Orange Cat FM-1 Update' [type=kernel,card=1]\n    0 'Orange Cat FM-1 Update MIDI 1'\n";
   assert.deepEqual(parseAconnect(acon)[1], { client: 24, name: "Orange Cat FM-1 Update", kind: "type=kernel,card=1", ports: [{ port: 0, name: "Orange Cat FM-1 Update MIDI 1" }] });
   const cards = " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n                      HDA Intel PCH at 0x1\n 1 [FM1            ]: USB-Audio - Orange Cat FM-1\n";
@@ -90,7 +116,7 @@ const browser = () => {
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(readFileSync(file, "utf8").trim().split("\n").length, count, "nothing after stop");
   const cdp = readFileSync(new URL("cdp_install.mjs", import.meta.url), "utf8");
-  assert.match(cdp, /\["decline", "ask", "midi-probe"\]\.includes\(k\)/, "--midi-probe is a flag (takes no value)");
+  assert.match(cdp, /\["decline", "ask", "midi-probe", "probe-reload"\]\.includes\(k\)/, "--midi-probe is a flag (takes no value)");
   const inject = cdp.indexOf("Page.addScriptToEvaluateOnNewDocument"), nav = cdp.indexOf('send("Page.navigate"');
   assert.ok(inject > 0 && inject < nav, "the probe's script is in before the page loads");
   assert.ok(/const closeBrowser = async \(\) => \{\n  if \(stopProbe\)/.test(cdp), "the probe stops before its browser closes");
