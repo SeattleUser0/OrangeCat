@@ -39,6 +39,17 @@ glides and beats against the dry note).
   The cleanup: the sheet's Clear pattern (and its question, OCT+) empties track 1's bank 8 with the take; the drone steps written again; a
   last run (the NEGATIVE CONTROL after the clear) must hear no control at the reversed places. Then the guard's restore.
 
+(Round 32, r32-rect: Q2's bench run of November 27 on the candidate b00462b6, gate2/q2bench) THE SHEET BY ITS ROWS' NAMES: the pattern's sheet
+moves one row per UI frame whatever the knob's count (ui_popup.c sheet_input: pop.sel +/- 1, clamped), so the r11 form "KNOB 2 -10, then +row"
+moved one row each way and Clear pattern ran Shift right (the notice SHIFTED RIGHT, the take left). Now the rows are read from the firmware's
+own SHEET_PATTERN (ui_popup.c), the knob is turned one detent at a time (KNOB_GAP_S apart: no two in one frame) from the nearer end (the clamp
+makes the end exact), and the screen's notice is read after each OCT+: a row that acts at once must say its own word (SHIFTED RIGHT, ...); a row
+with a question (Clear pattern, Clear motion) must leave the notice as it was at the first OCT+ (else another row ran, or it refused: nothing
+more is pressed) and say its word at the second; Clear pattern is judged by the bank read back empty too. THE PAGES by their titles, read
+from the candidate once and kept (a page is checked by its title at each use); the surface's state-setting requests are asked again when a
+reply is lost (hw_test.py: the ctl run ended on one lost reply of a page select). EVERY FAILED ROW SAYS WHY. THE EXTRA ONSETS (rec) are
+classified: inside a recorded note's sounding span (the detector's re-triggers on a held low note: Nov 27's 233 were all there) or outside.
+
 SAFETY: unit_guard.py (a complete backup first, autosave held off, the step-exact restore read back). The take's control notes are not
 visible over any surface (recording.c recording_active leaves control notes out of NOTES' list, hence out of command 108 op 6), so the cells
 refuse to run unless track 1's bank 8 is empty before (no step, no visible recorded note, no motion): Clear pattern then takes only the
@@ -79,12 +90,66 @@ def log(o):
 def armed(u): return u.tracks()[1][0]["armed"]
 
 
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+KNOB_GAP_S = 0.08                                        # (Round 32) one detent at a time, this far apart: the sheet moves one row a frame
+CONFIRM_ROWS = ("Clear pattern", "Clear motion")         # (ui_popup.c: rows with a question, cf_refused / confirm_open)
+ROW_WORD = {"Quantize": "NOTES QUANTIZED", "Shift right": "SHIFTED RIGHT", "Shift left": "SHIFTED LEFT", "Reverse": "REVERSED",
+            "Clear pattern": "PATTERN CLEARED", "Clear motion": "MOTION CLEARED"}   # note_tools.c, seq_tools.c seq_tool_ui, ui_input.c seq_clear_now / dq_do
+
+
+def sheet_rows(src=None):
+    """(Round 32) the pattern's sheet's rows, in order, from the firmware's own source (ui_popup.c SHEET_PATTERN)"""
+    import re
+    txt = open(src or os.path.join(REPO, "firmware", "src", "ui_popup.c"), encoding="latin-1").read()
+    m = re.search(r"static const sheet_row_t SHEET_PATTERN\[\]\s*=\s*\{(.*?)\};", txt, re.S)
+    if not m:
+        raise SystemExit("rectest: SHEET_PATTERN not found in ui_popup.c: the sheet's rows are unknown")
+    rows = re.findall(r'\{\s*"([^"]+)"', m.group(1))
+    if "Clear pattern" not in rows:
+        raise SystemExit(f"rectest: the pattern's sheet has no Clear pattern row: {rows}")
+    return rows
+
+
 def find_page(s, title):
-    for n in range(0, 80):
+    """(Round 32) the candidate's page with this title: scanned once (op 4 over the indices the firmware takes; a refused index is not a
+    page), then kept; at each use the reply's title is checked and the scan made again if it moved"""
+    cache = s.__dict__.setdefault("pages", {})
+    if title in cache:
+        return cache[title]
+    for n in range(0, 127):
         try: r = s.page(n)
         except SystemExit: continue
-        if r["title"].strip().upper() == title: return n
+        cache.setdefault(r["title"].strip().upper(), n)
+        if r["title"].strip().upper() == title:
+            return n
     return None
+
+
+def open_page(s, title):
+    """the page by its title (find_page), its title read back; SystemExit when the candidate has none"""
+    pg = find_page(s, title)
+    if pg is not None:
+        r = s.page(pg)
+        if r["title"].strip().upper() == title:
+            return pg, r
+        s.pages.clear(); pg = find_page(s, title)
+        if pg is not None:
+            r = s.page(pg)
+            if r["title"].strip().upper() == title:
+                return pg, r
+    raise SystemExit(f"rectest: no {title} page on this image (pages seen: {sorted(getattr(s, 'pages', {}))})")
+
+
+def goto_row(s, rows, name, gap=KNOB_GAP_S):
+    """KNOB 2 one detent at a time: past the nearer end (the clamp makes it exact), then back to the row"""
+    i, n = rows.index(name), len(rows)
+    top = i <= (n - 1) // 2
+    for _ in range(n + 2):
+        s.turn("K2", -1 if top else 1); time.sleep(gap)
+    k = i if top else n - 1 - i
+    for _ in range(k):
+        s.turn("K2", 1 if top else -1); time.sleep(gap)
+    return {"row": name, "index": i, "from": "top" if top else "bottom", "detents_back": k}
 
 
 def surface_on(u):
@@ -105,20 +170,48 @@ def read_back(s, track=0):
     return ev
 
 
-def pattern_sheet(s, u, row, confirm=False):
-    """the pattern's sheet on TRACKER (ui_popup.c SHEET_PATTERN: 0 Quantize, 1 Shift right, 2 Shift left, 3 Reverse, 4 Clear pattern, 5 Clear motion):
-    OCT+ held 1.1 s opens it, KNOB 2 picks the row, OCT+ does it (Clear pattern asks: OCT+ again). Returns the screen's notice after it"""
-    pg = find_page(s, "TRACKER")
-    if pg is None: raise SystemExit("rectest: no TRACKER page")
-    u.select(0); s.page(pg); time.sleep(0.2)
+def pattern_sheet(s, u, name):
+    """(Round 32) the pattern's sheet on TRACKER, its row by name (sheet_rows): OCT+ held 1.1 s opens it (the hold is 700 ms), goto_row,
+    OCT+ does it; a row with a question asks (OCT+ again only when the first OCT+ left the notice as it was). -> {row, notice, ok, why, ...}"""
+    rows = sheet_rows()
+    word = ROW_WORD[name]
+    pg, _ = open_page(s, "TRACKER")
+    u.select(0); time.sleep(0.2)
+    before = s.state()["notice"].strip()
     s.press("OCT+"); time.sleep(1.1); s.release("OCT+"); time.sleep(0.25)
-    s.turn("K2", -10); time.sleep(0.1)
-    if row: s.turn("K2", row); time.sleep(0.15)
+    nav = goto_row(s, rows, name)
     s.tap("OCT+"); time.sleep(0.3)
-    if confirm: s.tap("OCT+"); time.sleep(0.4)
-    st = s.state()
+    first = s.state()["notice"].strip()
+    out = {"row": name, "rows": rows, "nav": nav, "notice_before": before, "notice_first": first, "page": pg}
+    if name in CONFIRM_ROWS:
+        if first != before:                              # (a row that acts at once ran, or the question was refused: nothing more is pressed)
+            other = next((r for r, w in ROW_WORD.items() if w == first and r != name), None)
+            out.update(notice=first, ok=False, why=(f"the screen said {first!r} at the first OCT+: {other} ran, not {name} (nothing more pressed)" if other
+                                                    else f"the screen said {first!r} at the first OCT+: {name} refused or another row acted (nothing more pressed)"))
+        else:
+            s.tap("OCT+"); time.sleep(0.4)
+            st = s.state()["notice"].strip()
+            out.update(notice=st, ok=st == word, changed=st != before,
+                       why=None if st == word else f"the screen said {st!r} after the question, not {word!r}")
+    else:
+        ok = first == word and first != before
+        out.update(notice=first, ok=ok, why=None if ok else (f"the notice was already {word!r}: this run of {name} cannot be read from the screen"
+                                                            if first == before == word else f"the screen said {first!r}, not {word!r}: {name} did not run"))
     s.page("HOME"); time.sleep(0.2)
-    return st["notice"].strip()
+    return out
+
+
+def clear_take(s, u, g):
+    """(Round 32) Clear pattern on track 1's bank: the sheet's word and the bank read back empty (no step, no recorded note)"""
+    r = pattern_sheet(s, u, "Clear pattern")
+    left = len(read_back(s))
+    steps = [i for i in range(NSTEP) if (lambda b: b and (b[0] or any(b[8:11])))(u.get_step(0, i))]
+    r["left_recorded"], r["left_steps"] = left, steps
+    if r["ok"] and (left or steps):
+        r["ok"], r["why"] = False, f"the screen said {r['notice']!r} but the bank holds {left} recorded note(s) and steps {steps[:8]}"
+    elif not r["ok"] and not left and not steps:
+        r["why"] += " (the bank reads back empty)"
+    return r
 
 
 def bank_empty(s, u, g):
@@ -133,9 +226,10 @@ def bank_empty(s, u, g):
 # ------------------------------------------------------------------------------------------------------------ rec
 def set_slide_tracker(s, u, step):
     """the tracker's FX column on the recorded step: SLIDE on; returns what the surface shows and the step's flags"""
-    pg = find_page(s, "TRACKER")
-    if pg is None: return {"ok": False, "why": "no TRACKER page"}
-    st = s.page(pg)
+    try:
+        pg, st = open_page(s, "TRACKER")
+    except SystemExit as e:
+        return {"ok": False, "why": str(e)}
     for _ in range(3):
         st = s.state()
         if st["cursor"] != step: st = s.turn("K1", step - st["cursor"])
@@ -146,7 +240,9 @@ def set_slide_tracker(s, u, step):
     time.sleep(0.1); st = s.state()
     flags = u.req(30, [0, step])[2 + 6]
     s.page("HOME")
-    return {"ok": st["tk_col"] == 5 and st["tk_fx"] == 4 and st.get("fx_value") == "ON" and (flags & 2) != 0, "cursor": st["cursor"], "col": st["tk_col"], "fx": st["tk_fx"],
+    ok = st["tk_col"] == 5 and st["tk_fx"] == 4 and st.get("fx_value") == "ON" and (flags & 2) != 0
+    return {"ok": ok, "why": None if ok else f"the tracker shows column {st['tk_col']}, effect {st['tk_fx']}, value {st.get('fx_value')!r}, step flags {flags} (SLIDE: column 5, effect 4, ON, flag 2)",
+            "cursor": st["cursor"], "col": st["tk_col"], "fx": st["tk_fx"],
             "value": st.get("fx_value"), "flags": flags, "page": pg}
 
 
@@ -231,13 +327,59 @@ def cell_rec(s, u, reps, passes):
         row = {"name": name, "cell": "rec", "take": {"sent": sent, "events": n_ev, "ok": ok_rec, "rows": cmp, "armed_after": still_armed, "playing_after_stop": playing},
                "slide_set": slide, "play": {**res, "late": st["late"], "worst_us": st["worst_us"], "slide": summary, "still_running": running},
                "voices_after_release": v_rel, "hung": S.hung(v_rel)}
-        row["ok"] = ok_rec and slide["ok"] and res.get("missed") == [] and all(v.get("cell_fail", v["fail"]) == 0 for v in summary.values()) and not row["hung"]
+        row["extras"] = extra_where(ons, t0, sent, passes) if t0 is not None else None
         # (Round 31) the take out of bank 8 (the r11 form only logged what TRACK_STEP left: the recorded notes stayed in the live project)
-        row["cleared"] = pattern_sheet(s, u, 4, confirm=True)
-        row["left_after_clear"] = len(read_back(s))
+        row["cleared"] = clear_take(s, u, None)
+        row["left_after_clear"] = row["cleared"]["left_recorded"]
+        row["why"] = rec_why(row, cmp, summary, detail)
+        row["ok"] = not row["why"]
         log(row); rows.append(row)
         json.dump(rows, open(f"{OUT}/rows-{LABEL}.json", "w"), indent=1)
     return rows
+
+
+def rec_why(row, cmp, summary, detail):
+    """(Round 32) every reason a rec replicate fails, by name (an empty list: it passes)"""
+    why = []
+    tk, sl, pl = row["take"], row["slide_set"], row["play"]
+    if not tk["ok"]:
+        miss = [f"{r['note']}@{r['step']}" for r in cmp if not r["found"]]
+        why.append(f"the take: {len(miss)} of {len(cmp)} notes not recorded where played ({', '.join(miss[:6])})")
+    if tk.get("armed_after"): why.append("REC still armed after the take")
+    if not sl.get("ok"): why.append("SLIDE not set on step 9: " + str(sl.get("why")))
+    if "error" in pl: why.append(f"the playback: {pl['error']}")
+    if pl.get("missed"): why.append(f"the playback: {len(pl['missed'])} of {pl.get('expected')} onsets missing (first {pl['missed'][:3]})")
+    for k, v in (pl.get("slide") or {}).items():
+        if v.get("cell_fail", v.get("fail")):
+            d = (detail or {}).get(k) or []
+            bad = [x for x in d if not x.get("ok", True)]
+            ex = {kk: vv for kk, vv in bad[0].items() if kk not in ("ok", "cell_ok")} if bad else {}
+            rule = " (the new note 6 dB over the old one 35 ms after step 11, the old one 6 dB over the new 40 ms before)" if k == "glide" else ""
+            why.append(f"{k}: {v.get('fail')} of {v.get('n')} passes failed{rule}; first {ex}")
+    if row.get("voices_after_release") is None: why.append("the voices after the release not answered (the hung-note check not judgeable)")
+    elif row.get("hung"): why.append(f"a hung note: {row['voices_after_release']}")
+    c = row.get("cleared") or {}
+    if not c.get("ok"): why.append("the take not cleared: " + str(c.get("why")))
+    return why
+
+
+def extra_where(ons, t0, sent, passes, tol=None):
+    """(Round 32) the onsets not at a played note's time (seqtest's extras), each placed in the pass: inside a played note's sounding span
+    (its onset to its end + 0.25 step: the detector re-triggering on a held or beating note) or outside (a sound no played note explains)"""
+    tol = (tol or S.TOL) / STEP_S
+    span = [(x["at"], x["at"] + next((d for t, nn, d in PLAN if t == x["step"] and x["note"] in nn), 0.5) + 0.25, x["note"]) for x in sent]
+    inside, outside, by_note = 0, [], {}
+    for o in ons:
+        r = (o - t0) / STEP_S
+        if r < -tol or r >= passes * NSTEP: continue
+        p = r % NSTEP
+        if any(min(abs(p - x["at"]), NSTEP - abs(p - x["at"])) <= tol for x in sent): continue
+        hit = [n for a, b, n in span if a <= p <= b]
+        if hit:
+            inside += 1; by_note[hit[0]] = by_note.get(hit[0], 0) + 1
+        else:
+            outside.append(round(p, 2))
+    return {"n": inside + len(outside), "inside_played_notes": inside, "inside_by_note": by_note, "outside": len(outside), "outside_at_steps": outside[:12]}
 
 
 # ------------------------------------------------------------------------------------------------------------ ctl
@@ -377,31 +519,41 @@ def cell_ctl(s, u, passes):
                  "late": take["late"], "worst_us": take["worst_us"]})
     log(rows[-1])
     steps = {"P0 as recorded": (None, places0),
-             "P1 after SHIFT RIGHT": ((1, "SHIFTED RIGHT"), {n: (a + 1) % NSTEP for n, a in places0.items()}),
-             "P2 after SHIFT LEFT": ((2, "SHIFTED LEFT"), places0),
-             "P3 after REVERSE": ((3, "REVERSED"), {n: (2 * NSTEP - a - 1) % NSTEP for n, a in places0.items()})}
+             "P1 after SHIFT RIGHT": ("Shift right", {n: (a + 1) % NSTEP for n, a in places0.items()}),
+             "P2 after SHIFT LEFT": ("Shift left", places0),
+             "P3 after REVERSE": ("Reverse", {n: (2 * NSTEP - a - 1) % NSTEP for n, a in places0.items()})}
     for k, (tool, places) in steps.items():
         notice = None
         if tool:
-            notice = pattern_sheet(s, u, tool[0])
-            if notice != tool[1]:
-                rows.append({"run": k, "tool_notice": notice, "ok": False, "why": f"the screen said {notice!r}, not {tool[1]!r}: the tool did not run"})
+            t = pattern_sheet(s, u, tool)
+            notice = t["notice"]
+            if not t["ok"]:
+                rows.append({"run": k, "tool_notice": notice, "tool": t, "ok": False, "why": [t["why"]]})
                 log(rows[-1]); break
         time.sleep(1.0)
         r = capture_run(u, "ctl-" + k.split()[0], passes)
         res = detect(passes_of(r["E"], r["dt"], r["t0"], passes), ref, thr, r["dt"], places) if r["t0"] is not None else {}
         judged = {n: v for n, v in res.items() if proven[n]}
+        why = ([] if res else ["no onset in the run (the reference kick on track 2 not heard): nothing to judge"])
+        why += [f"{n}: {v['bad']} of {v['n']} judged passes not heard at step {v['step'] + 1} or early" for n, v in judged.items() if not v["ok"]]
+        why += [f"a hung note: {r['voices_after_release']}"] if r["hung"] else []
         rows.append({"run": k, "tool_notice": notice, "expected_steps_0based": places, "controls": res, "not_judged": [n for n in places if not proven[n]],
-                     "ok": bool(res) and all(v["ok"] for v in judged.values()) and not r["hung"], "hung": r["hung"], "late": r["late"], "worst_us": r["worst_us"]})
+                     "ok": not why, "why": why, "hung": r["hung"], "late": r["late"], "worst_us": r["worst_us"]})
         log({key: v for key, v in rows[-1].items() if key != "controls"} | {"controls": {n: {x: v[x] for x in ("step", "n", "bad", "ok")} for n, v in res.items()}})
-    cleared = pattern_sheet(s, u, 4, confirm=True)
+    cl = clear_take(s, u, None)
+    cleared = cl["notice"]
+    if not cl["ok"]:
+        rows.append({"run": "Clear pattern", "tool": cl, "ok": False, "why": [cl["why"]]}); log(rows[-1])
     drone_steps(u); S.put_step(u, 1, 0, (36,)); time.sleep(2.0)
     neg = capture_run(u, "ctl-cleared", passes)
     last = {n: (2 * NSTEP - a - 1) % NSTEP for n, a in places0.items()}
     nres = detect(passes_of(neg["E"], neg["dt"], neg["t0"], passes), ref, thr, neg["dt"], last) if neg["t0"] is not None else {}
     heard_after = {n: sum(1 for p in v["passes"] if p["heard"]) for n, v in nres.items()}
+    why = ([] if nres else ["no onset in the run: nothing to judge"]) + [f"{n} heard in {h} of {len(nres[n]['passes'])} passes after the clear"
+                                                                      for n, h in heard_after.items() if h > len(nres[n]["passes"]) // 8]
+    why += [f"a hung note: {neg['voices_after_release']}"] if neg["hung"] else []
     rows.append({"run": "after Clear pattern (negative control)", "notice": cleared, "heard_at_reversed_places": heard_after,
-                 "ok": bool(nres) and all(h <= len(nres[n]["passes"]) // 8 for n, h in heard_after.items()) and not neg["hung"], "hung": neg["hung"]})
+                 "ok": not why, "why": why, "hung": neg["hung"]})
     log(rows[-1])
     json.dump(rows, open(f"{OUT}/ctl-{LABEL}.json", "w"), indent=1)
     global CTL_VERDICT
