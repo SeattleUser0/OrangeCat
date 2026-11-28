@@ -245,7 +245,21 @@ def node(*args, timeout=900):
 def state(tag):
     """read only: oc_install.mjs list (the page's probeUnit with the Effects table), the version over the editor, BACKUP_LIST, the presets in use"""
     o = {"tag": tag, "at": datetime.datetime.now().isoformat(timespec="seconds")}
-    rc, out, err = node("tools/hw/oc_install.mjs", "list", timeout=120)
+    try:
+        rc, out, err = node("tools/hw/oc_install.mjs", "list", timeout=120)
+    except subprocess.TimeoutExpired as e:          # (Round 32, gate2/q4c) the listing printed its whole answer, then did not exit
+        out = e.stdout or ""; err = e.stderr or ""
+        if isinstance(out, bytes): out = out.decode("utf-8", "replace")
+        if isinstance(err, bytes): err = err.decode("utf-8", "replace")
+        j = out.find("{")
+        try:
+            json.loads(out[j:]) if j >= 0 else None
+            complete = j >= 0
+        except ValueError:
+            complete = False
+        if not complete:                            # (an incomplete answer is still a failure)
+            raise
+        rc = 0; o["probe_late_exit"] = "oc_install.mjs list printed a complete answer but did not exit within 120 s (the group killed)"
     i = out.find("{")
     try:
         o["probe"] = json.loads(out[i:]) if i >= 0 else None
