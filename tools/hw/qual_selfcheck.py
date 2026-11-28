@@ -145,7 +145,9 @@ $("go").onclick = async () => {
   const r = await (await fetch("/install?bid=" + bid + "&build=" + (b ? b.id : "") + "&fw=" + ($("stage-fw").checked ? 1 : 0))).json();
   await new Promise((ok) => setTimeout(ok, 1500));
   $("log").textContent += r.log.map((l) => l + "\n").join("");
-  $("status").textContent = r.status; $("release").disabled = false; $("go").disabled = false;
+  $("status").textContent = r.status;
+  if (r.hold) return;                                    // (q4c) the page still waiting for the unit when its browser goes
+  $("release").disabled = false; $("go").disabled = false;
 };
 </script>"""
 
@@ -186,7 +188,8 @@ class MockUnit:
     def __init__(self, mode, settle=0.0, version="ORANGE CAT v0.16.0-abcde", reload_blind=False):
         self.mode, self.settle, self.version, self.seen, self.installs, self.pressed = mode, settle, version, {}, [], 0
         self.timeline = [(0.0, "normal")]
-        self.reload_blind = reload_blind      # (q2bench, --probe-reload) a browser that loaded the page before the unit's last change never hears it again (reloaded or not)
+        self.reload_blind = reload_blind
+        self.browser = None                   # (q4c) (debugging port, TMPDIR) of the driver's Chrome: kill_browser ends that Chrome as a crash would      # (q2bench, --probe-reload) a browser that loaded the page before the unit's last change never hears it again (reloaded or not)
 
     def state_at(self, t):
         return [st for t0, st in self.timeline if t0 <= t][-1]
@@ -210,6 +213,24 @@ class MockUnit:
             return [[240, 125, 70, 76, 1, *self.version.encode(), 0, 0, 247]]
         return []
 
+    def kill_browser(self):
+        if not self.browser:
+            return
+        port, tmp = self.browser
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    cmd = f.read().replace(b"\0", b" ") + b" "    # (Chrome rewrites its title: the arguments may be one space-separated string)
+            except OSError:
+                continue
+            if f" --remote-debugging-port={port} ".encode() in cmd and f" --user-data-dir={tmp}/".encode() in cmd:
+                try:
+                    os.kill(int(pid), 9)
+                except OSError:
+                    pass
+
     NORETURN_MODS = "The FM-1 did not come back after the write. When it runs again, press Install again: the firmware is written, only the modules are left."
 
     def install(self, bid, build, fw="1"):
@@ -224,7 +245,7 @@ class MockUnit:
             return {"status": out, "log": log}
         if self.pressed == 1:
             m = self.mode
-            if m in ("update", "update-back", "update-noreturn"):
+            if m in ("update", "update-back", "update-noreturn", "update-lost"):
                 self.timeline.append((now, "ota"))
                 if m == "update-back":
                     self.timeline.append((now + 0.5, "normal"))
@@ -234,6 +255,12 @@ class MockUnit:
                 out, log = self.TEXT[m], [f"write {i}" for i in range(1, 6)] + ["reboot "]
             else:
                 out, log = self.TEXT[m], []
+        elif st == "ota" and self.state_at(now) == "ota" and self.mode == "update-lost":   # (q4c) the resume writes all; its browser is gone while the page waits
+            self.timeline += [(now, "gone"), (now + self.settle, "normal")]
+            threading.Timer(5.0, self.kill_browser).start()   # (after the driver read the page once: on the unit it was minutes)
+            self.installs.append((bid, build, st, "lost"))
+            return {"status": "The write finished; the FM-1 is starting the new firmware (its first start after 0.15.0 can take a few minutes): keep it connected.",
+                    "log": ["write 1", "write 2", "reboot "], "hold": True}
         elif st == "ota" and self.state_at(now) == "ota" and self.mode == "update-noreturn":   # (q2bench) the resume writes all, the page does not see it come back
             self.timeline += [(now, "gone"), (now + self.settle, "normal")]
             out, log = self.NORETURN_MODS, ["write 1", "write 2", "reboot ", "late 5"]
@@ -581,8 +608,9 @@ def run_driver(driver, mode, settle=0.0, extra=(), query="", **kw):
     srv = mock_site(unit)
     try:
         with tempfile.TemporaryDirectory() as d:
+            dport = free_port(); unit.browser = (dport, d)
             cmd = ["node", driver, "--url", f"http://127.0.0.1:{srv.server_address[1]}/{query}", "--build", "build-nightly-dual", "--out", d,
-                   "--minutes", "2", "--port", str(free_port()), "--retry-wait", "1", "--return-wait", "1", "--probe-wait", "30", *extra]
+                   "--minutes", "2", "--port", str(dport), "--retry-wait", "1", "--return-wait", "1", "--probe-wait", "30", *extra]
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=dict(os.environ, TMPDIR=d))
             try:
                 res = json.loads(p.stdout.strip().splitlines()[-1])
@@ -633,6 +661,13 @@ def cdp_retry_checks(driver=os.path.join(HERE, "cdp_install.mjs")):
     r, u = run_driver(driver, "noreturn", settle=2.0, query="?meddle=1")
     check(r.get("ok") is False and len(u.installs) == 1 and "unticking the firmware changed the page's boxes" in (r.get("error") or ""),
           f"cdp_install.mjs: the untick changes the module box: no module stage: {short(u)} {r.get('error')}")
+    # (q4c, on the unit) noloader, the fresh browser reads the loader, the resume writes all, and its Chrome is gone while the page waits: the driver
+    # printed no result (an unsettled await). Now: the press ends lost, judged "the firmware finished by the resume", a fresh read, the module stage
+    r, u = run_driver(driver, "update-lost", settle=2.0)
+    a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}; ms = (a[0].get("moduleStage") or {}) if a else {}
+    check("no result line" not in (r.get("error") or "") and len(a) == 1 and rv.get("lost") and "the firmware finished by the resume" in (rv.get("judged") or "")
+          and [x[2] for x in u.installs] == ["normal", "ota", "normal/modules"] and ms.get("pressed") is True and r.get("ok") is True,
+          f"cdp_install.mjs: the resume's browser lost after the write: a result, judged, the module stage once: {short(u)} {(r.get('error') or '')[:300]}")
     # the resume writes all and ends 'did not come back': a fresh browser reads the build running, the module stage once (three presses: install, resume, modules)
     r, u = run_driver(driver, "update-noreturn", settle=2.0)
     a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}; ms = (a[0].get("moduleStage") or {}) if a else {}
