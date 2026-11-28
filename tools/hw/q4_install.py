@@ -533,8 +533,11 @@ def judge_a(v1, v2, rep, bk, names=None, sv=None):
     explained = set().union(*(d["explained_phrases"] for d in stored))
     rep = rep or {}
     rep_why = list(rep.get("chain_why") or []) + [f"{k}: {w}" for k, x in (rep.get("objects") or {}).items() for w in x["why"]]
+    ob, ov = QV.b64objects(bk["pre"]), QV.b64objects(bk["views"])
+    same = {k: ob.get(QV.bank_obj(int(k) - 1)) == ov.get(QV.bank_obj(int(k) - 1)) and QV.bank_obj(int(k) - 1) in ob for k in v1["presets"]}
     cmpv = QV.compare_views(v1, v2, tol=rep, explained_phrases=explained, pool_before=QV.pool_phrases(bk["pre"]), pool_after=QV.pool_phrases(bk["views"]),
-                            engine_names=names or {v: k for k, v in fm1hw.ENGINES.items()}, hidden=hidden)
+                            engine_names=names or {v: k for k, v in fm1hw.ENGINES.items()}, hidden=hidden, presets_stored_same=same,
+                            host_renders=getattr(A, "host_renders", None) or QV.HOST_RENDERS)
     ok = cmpv["ok"] and all(d["ok"] for d in stored) and not rep_why
     res = {"views": cmpv, "stored": stored, "repeatability": {k: {m: x[m] for m in ("spread", "tol", "fit", "why")} for k, x in (rep.get("objects") or {}).items()},
            "repeatability_why": rep_why, "hidden": hidden and {k: hidden[k] for k in ("phrases", "slots", "refused")}}
@@ -790,6 +793,8 @@ def main():
     ap.add_argument("--yes", action="store_true", help="no typed INSTALL confirmation (WIPE and STOCK are always typed)")
     ap.add_argument("--answers", default=ANSWERS, help="the page's questions answered by rule (default tools/hw/q4_answers_example.json); an unmatched one stops the run")
     ap.add_argument("--confirm", action="append", choices=("WIPE", "STOCK", "INSTALL", "SEED"), help="the word that stands for a typed confirmation, for this invocation (logged)")
+    ap.add_argument("--host-renders", default=None, help="case a: the host's MACRO VA renders ({key}-0.15.0.wav and {key}-<fix>.wav, r32_render.c; "
+                    "default ~/oc-audition/macro-upgrade-2026-11-28): the owner's decision of November 28")
     ap.add_argument("--from", dest="from_dir", help="a-judge: the OUT of a finished case a (its views, backups, renders); nothing is sent to a unit")
     ap.add_argument("--backup", help="b's wipes: a backup file already taken (it must read back); else one is taken first")
     A = ap.parse_args()

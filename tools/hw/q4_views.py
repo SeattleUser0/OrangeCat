@@ -534,11 +534,16 @@ class Cmp:
     def diff(self, where, b, a):
         self.differences.append(f"{where}: {b!r} -> {a!r}")
 
-    def params(self, where, pb, pa, e0b, e0a, skip=(), dub=True):
+    def params(self, where, pb, pa, e0b, e0a, skip=(), dub=True, clamp46=False):
         B, A = keyed(pb, e0b, dub), keyed(pa, e0a, dub)
         converted = False
         db = {int(k[4:]): x["value"] for k, x in B.items() if k.startswith("dub:")}
         da = {int(k[4:]): x["value"] for k, x in A.items() if k.startswith("dub:")}
+        if clamp46 and db != da and set(db) == set(da) == set(DUB_IDS) and db.get(46) == 0 and da.get(46) == 64 \
+                and all(db[i] == da[i] for i in DUB_IDS if i != 46):
+            self.normalised.append({"where": where, "field": "id 46 (MODE) 0 -> 64: the read view clamps a formerly reserved id", "before": 0, "after": 64,
+                                    "source": CLAMP_SRC})
+            db = da
         if db != da or len(db) != len(da):
             if len(db) == len(da) == len(DUB_IDS) and dub_explained(db, da):
                 self.normalised.append({"where": where, "field": "DUB's ten ids (the conversion of an all-zero DUB: ECHO 0, DUB stays off)", "before": db, "after": da,
@@ -652,12 +657,48 @@ class Cmp:
                     self.diff(f"{where} pool phrase {pid} CRC (its bytes; no OCP_VER explanation in the stored diff)", x["crc"], y["crc"])
 
 
+CLAMP_SRC = ("the owner's decision of November 28: the read view clamps a formerly reserved id (upreset.c:418-420 up_values clamps every id into its "
+             "range; params.c:223 MODE 64..127; v0.15.0 core.h:269 ids 45..48 reserved, stored 0); the stored library record byte for byte the same")
+VA_SRC = ("the owner's decision of November 28: MACRO VA starts the same way every time (9fc31036; CHANGES.md Release 3): the unit's change across the "
+          "upgrade matches the host's (the render with the fix minus the 0.15.0 render, r32_render.c) within the object's tolerance plus the capture chain's")
+HOST_RENDERS = os.path.expanduser("~/oc-audition/macro-upgrade-2026-11-28")
+CHAIN = {"level_db": 0.2, "spectral_db": 1.2}             # (q4_views TOL_FLOOR level; capture.py TOL_DB: the AUDIO4c against a digital render)
+
+
+def bank_obj(k):
+    """a shared library slot's backup object (web/EDITOR_PROTOCOL.md "Shared user library", the banks' table)"""
+    b = k // 18
+    return [6, 7, 17, 18][b] if b < 4 else [21, 22, 19, 20][b - 4] if b < 8 else 9 + b - 8 if b < 16 else 23 + b - 16 if b < 21 else 28
+
+
+def _modl0_macro(v):
+    """every playing track MACRO (engine 8) on model 0 (MODL 0)"""
+    trs = [t for t in v["tracks"] if not t["mute"]] if "tracks" in v else [v["track1"]]
+    return bool(trs) and all(t["engine"] == 8 and any(x["label"] == "MODL" and x["value"] == 0 for x in t["params"]) for t in trs)
+
+
+def host_change(key, host_dir):
+    """the host's render change for a patch: {key}-0.15.0.wav and the other {key}-*.wav (with the fix) in host_dir -> {level_db (signed), spectral_db,
+    envelope_db, files} or None"""
+    import glob
+    import capture
+    old = os.path.join(host_dir, f"{key}-0.15.0.wav")
+    new = [f for f in sorted(glob.glob(os.path.join(host_dir, f"{key}-*.wav"))) if f != old]
+    if not os.path.exists(old) or len(new) != 1:
+        return None
+    (x0, r0), (x1, r1) = capture.read_wav(old), capture.read_wav(new[0])
+    a, b = mono(x0), mono(x1)
+    d = render_distance(a, b, r0, -120.0)
+    return {"level_db": round(rms_db(b) - rms_db(a), 3), "spectral_db": d["spectral_db"], "envelope_db": d["envelope_db"], "files": [old, new[0]]}
+
+
 def engines_of(v, names=None):
     names = names or {}
     return [names.get(t["engine"], t["engine"]) for t in v["tracks"] if not t["mute"]] if "tracks" in v else [names.get(v["track1"]["engine"], v["track1"]["engine"])]
 
 
-def compare_views(before, after, tol=None, explained_phrases=(), pool_before=None, pool_after=None, engine_names=None, hidden=None):
+def compare_views(before, after, tol=None, explained_phrases=(), pool_before=None, pool_after=None, engine_names=None, hidden=None,
+                  presets_stored_same=None, host_renders=None):
     """the views of before and after -> {differences, normalised, new_fields, renders, not_rendered, ok}; tol: repeatability()'s result (None:
     renders not judged); pool_before / pool_after: pool_phrases() of the backups before and after (the phrases' motion and recorded notes);
     hidden: hidden_by_015()'s result (what 0.15.0 could not read and the Nightly shows as the unit held it before case a)"""
@@ -682,7 +723,8 @@ def compare_views(before, after, tol=None, explained_phrases=(), pool_before=Non
         for f in ("used", "engine", "name", "kind", "native"):
             if b["get"][f] != a["get"][f]:
                 c.diff(f"user preset U{k} {f}", b["get"][f], a["get"][f])
-        c.params(f"user preset U{k} (Get)", b["get"]["by_label"], a["get"]["by_label"], b["p_e0"], a["p_e0"])
+        c.params(f"user preset U{k} (Get)", b["get"]["by_label"], a["get"]["by_label"], b["p_e0"], a["p_e0"],
+                 clamp46=bool((presets_stored_same or {}).get(k)))
         for f in ("engine", "preset", "level", "mute"):
             if b["track1"][f] != a["track1"][f]:
                 c.diff(f"user preset U{k} loaded: track 1 {f}", b["track1"][f], a["track1"][f])
@@ -737,7 +779,21 @@ def compare_views(before, after, tol=None, explained_phrases=(), pool_before=Non
             d = render_distance(xb, xa, rate, floor)
             bad = [m for m in TOL_FLOOR if d[m] > t["tol"][m]]
             r = {"what": what, "kind": kind, **eng, **d, "tol": t["tol"], "ok": not bad, "over": bad}
-            if bad:
+            if bad and host_renders and _modl0_macro(vb) and _modl0_macro(va):
+                hk = (f"U{key}" if kind == "preset" else f"project{key}")
+                h = host_change(hk, host_renders)
+                unit = {"level_db": round(ra["rms_dbfs"] - rb["rms_dbfs"], 3), "spectral_db": d["spectral_db"]}
+                if h is None:
+                    r["host"] = f"no host render {hk}-0.15.0.wav and {hk}-<fix>.wav in {host_renders}: render it with r32_render.c from both trees"
+                else:
+                    lim = {m: round(t["tol"][m] + CHAIN[m], 3) for m in CHAIN}
+                    gap = {m: round(abs(unit[m] - h[m]), 3) for m in CHAIN}
+                    r["host"] = {"unit_change": unit, "host_change": h, "gap": gap, "limit": lim}
+                    if all(gap[m] <= lim[m] for m in CHAIN):
+                        r["ok"], r["explained"] = True, VA_SRC
+                        c.normalised.append({"where": what, "field": "the render's change across the upgrade (MACRO VA's start, 9fc31036)",
+                                             "before": unit, "after": {k2: h[k2] for k2 in CHAIN}, "source": VA_SRC + f"; gaps {gap}, limits {lim}"})
+            if not r["ok"]:
                 r["report"] = (f"{what} ({', '.join(map(str, eng['engines_before']))}) renders outside the session's tolerance: "
                                + ", ".join(f"{m} {d[m]} dB (tolerance {t['tol'][m]})" for m in bad)
                                + ". It may be a legitimate change of an engine between 0.15.0 and the Nightly: for the owner to rule on; not passed here")

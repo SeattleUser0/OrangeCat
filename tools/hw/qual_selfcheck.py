@@ -1957,13 +1957,70 @@ def q4a_hidden_checks(Q4, UO, EM):
         attempt("q4a hidden: the q4c files (read only): objects 3 and 5 and the version 2 phrases are hidden by 0.15.0, equal to the pre-a1 backup; "
                 "the upgrade's stored diff has no unexplained range",
                 lambda: sorted(h["slots"]) == ["2", "4"] and {"2", "9", "21", "22"} <= set(h["phrases"]) and r["ok"] and not h["refused"])
+        host = os.path.expanduser("~/oc-audition/macro-upgrade-2026-11-28")
+        if os.path.isdir(host):
+            attempt("q4a nov28: the q4c case a judged again (a-judge, no unit) with the owner's decisions of November 28 (the clamp of id 46, MACRO VA's start "
+                    "against the host renders): KEPT", lambda: _a_judge(Q4, Q4C, "Q4-1-a", host) == 0)
+    q4a_nov28_checks()
 
 
-def _a_judge(Q4, d):
+def q4a_nov28_checks():
+    """(the owner's decisions of November 28) the read view's clamp of id 46 and MACRO VA's start, each explained only as he said; else a fail"""
+    import q4_views as QV
+    import capture
+    z = {i: 0 for i in QV.DUB_IDS}
+    P = lambda vals: [{"id": i, "label": "", "value": v} for i, v in vals.items()]
+
+    def clamp(before, after, same):
+        c = QV.Cmp()
+        c.params("user preset U71 (Get)", P(before), P(after), 116, 116, clamp46=same)
+        return c
+    ok = clamp(z, {**z, 46: 64}, True)
+    attempt("q4a nov28: a preset's Get differing only in id 46, 0 -> 64, its stored record the same: explained (the read view clamps a formerly reserved id, upreset.c:418-420)",
+            lambda: not ok.differences and any("upreset.c:418-420" in x["source"] for x in ok.normalised))
+    attempt("q4a nov28: the clamp is not explained when the stored record differs, when 46 goes 0 -> 65, or when id 45 differs too",
+            lambda: clamp(z, {**z, 46: 64}, False).differences and clamp(z, {**z, 46: 65}, True).differences
+            and clamp(z, {**z, 46: 64, 45: 1}, True).differences)
+    d = tempfile.mkdtemp(prefix="q4va-")
+    rate = 8000
+    t = np.arange(int(2.5 * rate)) / rate
+    env = np.minimum(1, t / 0.01) * np.exp(-t / 1.0)
+
+    def tone(g, h2):
+        return g * 0.1 * env * (np.sin(2 * np.pi * 261.6 * t) + h2 * np.sin(4 * np.pi * 261.6 * t))
+
+    def wav(name, x):
+        f = os.path.join(d, name)
+        capture.write_wav(f, np.stack([x, x], axis=1), rate)
+        return {"file": f, "rate": rate, "rms_dbfs": QV.rms_db(QV.mono(capture.read_wav(f)[0]))}
+    lists = {k: [] for k in ("chains", "song", "scenes", "tchain", "cur", "row", "mode", "launch", "groove", "gamt")}
+    mus = {"globals": [], "tracks": [], "p_e0": 116, "lists": lists, "pool": {}}
+
+    def view(render, modl=0):
+        return {"tag": "t", "music": mus, "projects": {}, "phrases": {}, "scenes": {}, "idle": {"rms_dbfs": -80.0},
+                "presets": {"5": {"get": {"used": 1, "engine": 8, "name": "X", "kind": 0, "native": [], "by_label": []}, "p_e0": 116, "render": render,
+                                  "track1": {"engine": 8, "preset": 0, "level": 100, "mute": 0, "params": [{"id": 0, "label": "MODL", "value": modl, "def": 0}]}}}}
+    tol = {"objects": {"preset:5": {"fit": True, "tol": {"level_db": 0.2, "spectral_db": 0.34, "envelope_db": 0.5}, "why": []}}, "chain_why": []}
+    rb, ra = wav("unit-b.wav", tone(1.0, 0.0)), wav("unit-a.wav", tone(0.7, 0.4))
+
+    def judged(host_after, modl=0, host=True):
+        hd = tempfile.mkdtemp(prefix="host-", dir=d)
+        if host:
+            capture.write_wav(os.path.join(hd, "U5-0.15.0.wav"), np.stack([tone(1.0, 0.0)] * 2, axis=1), rate)
+            capture.write_wav(os.path.join(hd, "U5-fix.wav"), np.stack([host_after] * 2, axis=1), rate)
+        return QV.compare_views(view(rb, modl), view(ra, modl), tol=tol, host_renders=hd)["renders"][0]
+    attempt("q4a nov28: a MACRO VA (MODL 0) preset whose render changed across the upgrade as the host's did (3 dB quieter, the same tone change): explained",
+            lambda: (lambda r: r["ok"] and "9fc31036" in r.get("explained", ""))(judged(tone(0.7, 0.4))))
+    attempt("q4a nov28: MACRO VA's cause fails when the host's change differs (no change on the host), on model 1, or with no host render (named)",
+            lambda: not judged(tone(1.0, 0.0))["ok"] and not judged(tone(0.7, 0.4), modl=1)["ok"]
+            and (lambda r: not r["ok"] and "r32_render.c" in str(r.get("host")))(judged(None, host=False)))
+
+
+def _a_judge(Q4, d, label="A", host=None):
     import argparse as AP
     keep = Q4.A
     try:
-        Q4.A = AP.Namespace(out=tempfile.mkdtemp(prefix="q4j-"), label="A", case="a-judge", from_dir=d)
+        Q4.A = AP.Namespace(out=tempfile.mkdtemp(prefix="q4j-"), label=label, case="a-judge", from_dir=d, host_renders=host)
         return hushed(Q4.a_judge, d)
     finally:
         Q4.A = keep
