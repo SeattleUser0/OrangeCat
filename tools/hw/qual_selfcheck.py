@@ -1959,9 +1959,18 @@ def q4a_hidden_checks(Q4, UO, EM):
                 lambda: sorted(h["slots"]) == ["2", "4"] and {"2", "9", "21", "22"} <= set(h["phrases"]) and r["ok"] and not h["refused"])
         host = os.path.expanduser("~/oc-audition/macro-upgrade-2026-11-28")
         if os.path.isdir(host):
-            attempt("q4a nov28: the q4c case a judged again (a-judge, no unit) with the owner's decisions of November 28 (the clamp of id 46, MACRO VA's start "
-                    "against the host renders): KEPT", lambda: _a_judge(Q4, Q4C, "Q4-1-a", host) == 0)
+            attempt("q4a nov28 (review): the q4c case a judged again (a-judge, no unit) with the owner's decisions of November 28: NOT kept, on U71's "
+                    "envelope alone (0.6 dB against 0.5: the VA cause covers level and spectral only)",
+                    lambda: _a_judge(Q4, Q4C, "Q4-1-a", host) == 1)
     q4a_nov28_checks()
+
+
+def _host(d, before, after, rate):
+    import capture
+    hd = tempfile.mkdtemp(prefix="host-", dir=d)
+    capture.write_wav(os.path.join(hd, "U5-0.15.0.wav"), np.stack([before] * 2, axis=1), rate)
+    capture.write_wav(os.path.join(hd, "U5-fix.wav"), np.stack([after] * 2, axis=1), rate)
+    return hd
 
 
 def q4a_nov28_checks():
@@ -2000,7 +2009,7 @@ def q4a_nov28_checks():
         return {"tag": "t", "music": mus, "projects": {}, "phrases": {}, "scenes": {}, "idle": {"rms_dbfs": -80.0},
                 "presets": {"5": {"get": {"used": 1, "engine": 8, "name": "X", "kind": 0, "native": [], "by_label": []}, "p_e0": 116, "render": render,
                                   "track1": {"engine": 8, "preset": 0, "level": 100, "mute": 0, "params": [{"id": 0, "label": "MODL", "value": modl, "def": 0}]}}}}
-    tol = {"objects": {"preset:5": {"fit": True, "tol": {"level_db": 0.2, "spectral_db": 0.34, "envelope_db": 0.5}, "why": []}}, "chain_why": []}
+    tol = {"objects": {"preset:5": {"fit": True, "tol": {"level_db": 0.2, "spectral_db": 0.34, "envelope_db": 5.0}, "why": []}}, "chain_why": []}
     rb, ra = wav("unit-b.wav", tone(1.0, 0.0)), wav("unit-a.wav", tone(0.7, 0.4))
 
     def judged(host_after, modl=0, host=True):
@@ -2011,6 +2020,10 @@ def q4a_nov28_checks():
         return QV.compare_views(view(rb, modl), view(ra, modl), tol=tol, host_renders=hd)["renders"][0]
     attempt("q4a nov28: a MACRO VA (MODL 0) preset whose render changed across the upgrade as the host's did (3 dB quieter, the same tone change): explained",
             lambda: (lambda r: r["ok"] and "9fc31036" in r.get("explained", ""))(judged(tone(0.7, 0.4))))
+    tol_env = {"objects": {"preset:5": {"fit": True, "tol": {"level_db": 0.2, "spectral_db": 0.34, "envelope_db": 0.0}, "why": []}}, "chain_why": []}
+    attempt("q4a nov28 (review): MACRO VA's cause covers level and spectral only: an envelope over its tolerance stays a render failure, reported with the host's envelope change",
+            lambda: (lambda r: not r["ok"] and r["over"] == ["envelope_db"] and "the host's own change" in r["report"])(
+                QV.compare_views(view(rb), view(ra), tol=tol_env, host_renders=_host(d, tone(1.0, 0.0), tone(0.7, 0.4), rate))["renders"][0]))
     attempt("q4a nov28: MACRO VA's cause fails when the host's change differs (no change on the host), on model 1, or with no host render (named)",
             lambda: not judged(tone(1.0, 0.0))["ok"] and not judged(tone(0.7, 0.4), modl=1)["ok"]
             and (lambda r: not r["ok"] and "r32_render.c" in str(r.get("host")))(judged(None, host=False)))

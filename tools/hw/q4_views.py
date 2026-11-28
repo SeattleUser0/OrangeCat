@@ -789,13 +789,18 @@ def compare_views(before, after, tol=None, explained_phrases=(), pool_before=Non
                     lim = {m: round(t["tol"][m] + CHAIN[m], 3) for m in CHAIN}
                     gap = {m: round(abs(unit[m] - h[m]), 3) for m in CHAIN}
                     r["host"] = {"unit_change": unit, "host_change": h, "gap": gap, "limit": lim}
+                    rest = [m for m in bad if m not in CHAIN]   # (review: a metric the cause does not judge, the envelope, stays a failure)
+                    r["host"]["not_covered"] = {m: {"unit": d[m], "tol": t["tol"][m], "host": h.get(m)} for m in rest}
                     if all(gap[m] <= lim[m] for m in CHAIN):
-                        r["ok"], r["explained"] = True, VA_SRC
+                        r["explained"] = VA_SRC + " (level and spectral only)"
+                        r["ok"], r["over"] = not rest, rest
                         c.normalised.append({"where": what, "field": "the render's change across the upgrade (MACRO VA's start, 9fc31036)",
                                              "before": unit, "after": {k2: h[k2] for k2 in CHAIN}, "source": VA_SRC + f"; gaps {gap}, limits {lim}"})
             if not r["ok"]:
                 r["report"] = (f"{what} ({', '.join(map(str, eng['engines_before']))}) renders outside the session's tolerance: "
-                               + ", ".join(f"{m} {d[m]} dB (tolerance {t['tol'][m]})" for m in bad)
+                               + ", ".join(f"{m} {d[m]} dB (tolerance {t['tol'][m]})" for m in r["over"])
+                               + (f" (level and spectral explained by MACRO VA's start; the host's own change: "
+                                  + ", ".join(f"{m} {x['host']} dB" for m, x in r["host"]["not_covered"].items()) + ")" if r.get("explained") else "")
                                + ". It may be a legitimate change of an engine between 0.15.0 and the Nightly: for the owner to rule on; not passed here")
             renders.append(r)
     not_rendered = [f"scene {k} (slot:scene): no editor command launches a scene; its decoded view is judged" for k in sorted(before["scenes"])]
