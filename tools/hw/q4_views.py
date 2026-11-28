@@ -56,6 +56,17 @@ _SYNC = np.array([0.125, 0.1875, 0.083333, 0.25, 0.375, 0.166667, 0.5, 0.75, 0.3
                  dtype=np.float32)
 
 
+
+def rq(u, cmd, args, timeout=2.0, tries=3):
+    """(Round 32, gate2/q4c) a READ-ONLY editor request asked again when its reply is lost on the USB path (a TimeoutError; seen once in a
+    long run): DESC 5, TRACK_PARAM 31, MOTION 64, STEP 30 and PATTERN's query 73 [t, 0] only; never a request that selects, loads or writes"""
+    for k in range(tries):
+        try:
+            return u.req(cmd, args, timeout=timeout)
+        except TimeoutError:
+            if k == tries - 1:
+                raise
+
 def _clamp(v, lo, hi):
     return lo if v < lo else hi if v > hi else v
 
@@ -113,7 +124,7 @@ def motion_reply(r):
 
 # ------------------------------------------------------------------------------------------------ reads
 def desc_full(u, scope, pid):
-    r = u.req(5, [scope, pid], timeout=2.0)
+    r = rq(u, 5, [scope, pid])
     return bytes(r[9:]).split(b"\0")[0].decode("latin-1"), r14(r[3:5]), r14(r[5:7]), r14(r[7:9])
 
 
@@ -136,7 +147,7 @@ def track_params(u, t, engine):
         if (engine, p) not in cache:
             cache[(engine, p)] = desc_full(u, 0, p)
         lab, lo, hi, d = cache[(engine, p)]
-        out.append({"id": p, "label": lab, "value": r14(u.req(31, [t, p], timeout=2.0)[2:4]), "def": d})
+        out.append({"id": p, "label": lab, "value": r14(rq(u, 31, [t, p])[2:4]), "def": d})
     return out
 
 
@@ -180,16 +191,16 @@ def music_view(u):
     for t, tr in enumerate(trs[:ntrk]):
         params = track_params(u, t, tr["engine"])
         ids = {x["label"]: x["id"] for x in params if x["label"] in BANK_PARAMS}
-        q = u.req(73, [t, 0], timeout=2.0)
+        q = rq(u, 73, [t, 0])
         active = q[3]
         banks = []
         for b in range(NBANK):
             r = u.req(73, [t, 1, b], timeout=2.0)
             if r[2] or r[3] != b:
                 raise UO.Refused(f"q4_views: track {t + 1}: bank {b + 1} not selected ({r[:4]})")
-            bp = {lab: r14(u.req(31, [t, p], timeout=2.0)[2:4]) for lab, p in ids.items()}
-            on, ev = motion_reply(u.req(64, [t], timeout=2.0))      # (the bank's motion as the load placed it, in RAM)
-            banks.append({"bank": b + 1, "params": bp, "steps": [u.req(30, [t, s], timeout=2.0)[2:] for s in range(nstep)], "motion": ev, "motion_on": on})
+            bp = {lab: r14(rq(u, 31, [t, p])[2:4]) for lab, p in ids.items()}
+            on, ev = motion_reply(rq(u, 64, [t]))      # (the bank's motion as the load placed it, in RAM)
+            banks.append({"bank": b + 1, "params": bp, "steps": [rq(u, 30, [t, s])[2:] for s in range(nstep)], "motion": ev, "motion_on": on})
         r = u.req(73, [t, 1, active], timeout=2.0)
         if r[3] != active:
             raise UO.Refused(f"q4_views: track {t + 1}: bank {active + 1} not selected back ({r[:4]})")
