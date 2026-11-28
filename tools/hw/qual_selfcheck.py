@@ -565,7 +565,8 @@ def ticks_checks():
                 rv = go("rev-set")
                 cmd = next(c for k, c in order if k == "driver")
                 return (rv == 0 and order[0] == ("state", "rev-set: before (the check)") and order[1] == ("backup", "before-rev-set") and kinds().index("backup") < kinds().index("driver")
-                        and cmd[cmd.index("--ticks") + 1] == "+reverbmodes,-fxlayer" and cmd[cmd.index("--remove") + 1] == "fxlayer" and cmd[cmd.index("--expect") + 1] == "0.16.0-e2696a")
+                        and cmd[cmd.index("--ticks") + 1] == "+reverbmodes,-fxlayer" and cmd[cmd.index("--remove") + 1] == "fxlayer" and cmd[cmd.index("--expect") + 1] == "0.16.0-e2696a"
+                        and cmd[cmd.index("--expect-info") + 1] == "0.16.0-e2696a")   # (q4c) the Nightly's own --expect for the module stage's INFO match
             attempt("ticks: q4_install rev-set: the unit checked, a backup, then the driver with --remove fxlayer --ticks +reverbmodes,-fxlayer --expect; REVERB MODES 7, FX LAYER absent: ok", rev)
 
             def fx():
@@ -602,14 +603,14 @@ def free_port():
         s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
 
 
-def run_driver(driver, mode, settle=0.0, extra=(), query="", **kw):
+def run_driver(driver, mode, settle=0.0, extra=(), query="", build="build-nightly-dual", **kw):
     """cdp_install.mjs (`driver`) against a mock site of `mode`, one attempt (its default); (the result line, the unit)"""
     unit = MockUnit(mode, settle, **kw)
     srv = mock_site(unit)
     try:
         with tempfile.TemporaryDirectory() as d:
             dport = free_port(); unit.browser = (dport, d)
-            cmd = ["node", driver, "--url", f"http://127.0.0.1:{srv.server_address[1]}/{query}", "--build", "build-nightly-dual", "--out", d,
+            cmd = ["node", driver, "--url", f"http://127.0.0.1:{srv.server_address[1]}/{query}", "--build", build, "--out", d,
                    "--minutes", "2", "--port", str(dport), "--retry-wait", "1", "--return-wait", "1", "--probe-wait", "30", *extra]
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=dict(os.environ, TMPDIR=d))
             try:
@@ -645,7 +646,7 @@ def cdp_retry_checks(driver=os.path.join(HERE, "cdp_install.mjs")):
           and ms.get("firmwareBox") == "off" and "attempt 1: module stage finished in a fresh browser" in r["_stdout"] and r.get("final", "").startswith("Result: Firmware: not chosen"),
           f"cdp_install.mjs: 'did not come back' after a finished write, the build running: the module stage once, firmware unticked: {short(u)} {r.get('error')}")
     r, u = run_driver(driver, "noreturn", settle=2.0, version="ORANGE CAT v0.15.0")
-    check(r.get("ok") is False and len(u.installs) == 1 and "NOT the build's version" in (r.get("error") or "") and "module stage: NOT the build's version: not pressed" in (r.get("error") or ""),
+    check(r.get("ok") is False and len(u.installs) == 1 and "NOT the build's version" in (r.get("error") or "") and "module stage: NOT the build's version" in (r.get("error") or ""),
           f"cdp_install.mjs: the FM-1 back running another version: judged NOT the build's, no Install pressed (no module stage): {short(u)} {r.get('error')}")
     r, u = run_driver(driver, "noreturn", settle=2.0, version="ORANGE CAT")
     check(r.get("ok") is False and len(u.installs) == 1 and "module stage: the version unknown" in (r.get("error") or ""),
@@ -657,6 +658,13 @@ def cdp_retry_checks(driver=os.path.join(HERE, "cdp_install.mjs")):
         r, u = run_driver(driver, "noreturn", settle=2.0, version=ver, extra=ex)
         check(r.get("ok") is False and len(u.installs) == 1 and why in (r.get("error") or ""),
               f"cdp_install.mjs: INFO {ver!r} {' '.join(ex)}: no hash on one side, no module stage: {short(u)} {r.get('error')}")
+    # (q4c, on the unit) case a: the page's Standard label "0.15.0" has no hash, the unit back as "ORANGE CAT v0.15.0-d6134": --expect-info (with its hash)
+    # is the module stage's INFO match (9b15d68a: "NOT the build's version", not pressed); without a hash, or another hash: refused
+    for info, pressed, why in (("v0.15.0-d6134", True, ""), ("0.15.0", False, "--expect-info \"0.15.0\" has no build hash"), ("v0.15.0-e1234", False, "module stage: NOT the build's version")):
+        r, u = run_driver(driver, "noreturn", settle=2.0, version="ORANGE CAT v0.15.0-d6134", build="build-dual", extra=("--expect", "0.15.0", "--expect-info", info))
+        ms = (r.get("attempts") or [{}])[0].get("moduleStage") or {}
+        check((ms.get("pressed") is True and r.get("ok") is True and len(u.installs) == 2) if pressed else (ms.get("pressed") is False and len(u.installs) == 1 and why in (r.get("error") or "")),
+              f"cdp_install.mjs --expect 0.15.0 --expect-info {info}: module stage {'pressed' if pressed else 'refused'}: {short(u)} {(r.get('error') or '')[:240]}")
     # (review of a0dae465) the firmware untick changes another box: the module stage refuses
     r, u = run_driver(driver, "noreturn", settle=2.0, query="?meddle=1")
     check(r.get("ok") is False and len(u.installs) == 1 and "unticking the firmware changed the page's boxes" in (r.get("error") or ""),

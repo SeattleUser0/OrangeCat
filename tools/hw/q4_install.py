@@ -280,7 +280,12 @@ def objects_of(path):
     return {o["id"]: (o["size"], o["crc"]) for o in json.load(open(path))["objects"]}
 
 
-def page(step, build=None, stock=None, expect=None, take_backup=True, ticks=None, remove=None):
+# (Round 32, q4c) the live page's Standard build (build-dual, label "Standard v0.15.0", no hash) as its firmware answers INFO: confirmed on the unit
+# (captures/r32/gate2/q4c: the fresh read after case a's install, "ORANGE CAT v0.15.0-d6134"). cdp_install.mjs --expect-info: the module stage's match
+STANDARD_INFO = "v0.15.0-d6134"
+
+
+def page(step, build=None, stock=None, expect=None, take_backup=True, ticks=None, remove=None, expect_info=None):
     """(review, Round 31) a complete backup, read back, before every install from the page (take_backup False only where no editor answers:
     a unit on stock V15 holds no Orange Cat data); (Round 32) every confirm dialog of the page answered by the --answers rules (an unmatched
     one cancelled: the run stops), never put to an operator"""
@@ -291,6 +296,8 @@ def page(step, build=None, stock=None, expect=None, take_backup=True, ticks=None
     cmd += ["--stock", os.path.abspath(stock)] if stock else ["--build", build]
     if expect:
         cmd += ["--expect", expect]
+    if expect_info or expect:                             # (q4c) the module stage's INFO match, with a hash (the Nightly's own --expect has one)
+        cmd += ["--expect-info", expect_info or expect]
     if remove:
         cmd += ["--remove", remove]
     if ticks:
@@ -474,7 +481,8 @@ def case_a_run(cap):
     """case a from the Standard install to the judgement (no restore: the caller's) -> (r2, ok, result). BUILD.md 7.37, the owner's decision:
     the derived views and renders of every project, user preset, pool phrase and scene before and after, and the stored records' differences
     each explained from q4_views.CAUSES"""
-    r1 = page("a1-standard", build="build-dual", expect=A.standard, take_backup=False)
+    r1 = page("a1-standard", build="build-dual", expect=A.standard, take_backup=False,
+              expect_info=STANDARD_INFO if A.standard == "0.15.0" else None)   # (q4c) another --standard: its INFO unknown here, the module stage refuses
     if not r1.get("ok"):
         raise SystemExit("q4_install: the Standard install did not end clean: stop and look (nothing more is done)")
     s1 = state("a: after Standard")
