@@ -8,8 +8,9 @@ the pattern's sheet and edits the tracker; a published build has no command 108 
 
 rec (Round 11, BUILD.md 7.22): one replicate: track 1 MACRO VA BASS in POLY on bank 8 (index 7), REC armed by the surface, eight notes played in
 over USB MIDI on channel 1 at planned times (the first note starts the transport: it is step 0's onset), the take stopped by PLAY, REC
-disarmed; the recorded events read back through the surface (onset in 1/65536 of a step) against what was sent; SLIDE set on the recorded
-step 8 through the tracker's FX column (KNOB 2 the column, KNOB 3 the effect, KNOB 4 on); the bank heard back through the chain for PASSES
+disarmed; the recorded events read back through the surface (onset in 1/65536 of a step) against what was sent; SLIDE set on step 9
+(0-based, SLIDE_STEP: the cell right before the 60's at 10 while the 48 still sounds; Round 32, the lead's call: r11 set it on step 8, the
+48's own cell, and the recorded 60 never took the 48's voice) through the tracker's FX column (KNOB 2 the column, KNOB 3 the effect, KNOB 4 on); the bank heard back through the chain for PASSES
 passes: every recorded onset sounds at its recorded time, the overlapping pair (36 held across step 10, 48 played at 10.0) glides and does
 not retrigger.
 
@@ -76,6 +77,7 @@ PASS_S = NSTEP * STEP_S
 # rec: (time in steps, notes, length in steps)
 PLAN = [(0.0, (36,), 0.5), (2.25, (60,), 0.5), (4.5, (62,), 0.5), (6.75, (64,), 0.5), (8.0, (48,), 2.4), (10.0, (60,), 0.5), (12.0, (48, 52, 55), 0.5), (14.0, (67,), 0.5)]
 STOP_AT = 15.6
+SLIDE_STEP = 9                                           # (Round 32, the lead's call, BUILD.md 7.37) the cell before the 60 at step 10 (recording.c recording_slide_in: the cell before has SLIDE)
 # ctl: (name, CC, 0-based step, onset in the step, length in steps)
 CTL = [("KICK", 18, 2, 0.3, 0.25), ("HOLD", 19, 6, 0.3, 0.6), ("DIVE", 20, 10, 0.3, 0.6), ("RISE", 21, 14, 0.3, 0.6)]
 CTL_DISARM = 15.6
@@ -230,18 +232,18 @@ def set_slide_tracker(s, u, step):
         pg, st = open_page(s, "TRACKER")
     except SystemExit as e:
         return {"ok": False, "why": str(e)}
-    for _ in range(3):
+    for _ in range(3):                                   # (Round 32: each turn read back after a UI frame, never from the turn's own reply)
         st = s.state()
-        if st["cursor"] != step: st = s.turn("K1", step - st["cursor"])
         if st["cursor"] == step: break
-    st = s.turn("K2", 5 - st["tk_col"])
-    st = s.turn("K3", 4 - st["tk_fx"])
-    st = s.turn("K4", 1)
-    time.sleep(0.1); st = s.state()
+        s.turn("K1", step - st["cursor"]); time.sleep(0.1)
+    st = s.state()
+    if st["tk_col"] != 5: s.turn("K2", 5 - st["tk_col"]); time.sleep(0.1); st = s.state()
+    if st["tk_fx"] != 4: s.turn("K3", 4 - st["tk_fx"]); time.sleep(0.1); st = s.state()
+    s.turn("K4", 1); time.sleep(0.1); st = s.state()
     flags = u.req(30, [0, step])[2 + 6]
     s.page("HOME")
-    ok = st["tk_col"] == 5 and st["tk_fx"] == 4 and st.get("fx_value") == "ON" and (flags & 2) != 0
-    return {"ok": ok, "why": None if ok else f"the tracker shows column {st['tk_col']}, effect {st['tk_fx']}, value {st.get('fx_value')!r}, step flags {flags} (SLIDE: column 5, effect 4, ON, flag 2)",
+    ok = st["cursor"] == step and st["tk_col"] == 5 and st["tk_fx"] == 4 and st.get("fx_value") == "ON" and (flags & 2) != 0
+    return {"ok": ok, "why": None if ok else f"the tracker shows step {st['cursor']} (want {step}), column {st['tk_col']}, effect {st['tk_fx']}, value {st.get('fx_value')!r}, step flags {flags} (SLIDE: column 5, effect 4, ON, flag 2)",
             "cursor": st["cursor"], "col": st["tk_col"], "fx": st["tk_fx"],
             "value": st.get("fx_value"), "flags": flags, "page": pg}
 
@@ -291,7 +293,7 @@ def cell_rec(s, u, reps, passes):
         ra.stop(); ru.stop()
         ev = read_back(s)
         ok_rec, cmp, n_ev = compare(sent, ev)
-        slide = set_slide_tracker(s, u, 8)
+        slide = set_slide_tracker(s, u, SLIDE_STEP)
         exp, rules = [], {"noonset": [], "glide": []}
         for ps in range(passes):
             seen = []
@@ -346,7 +348,7 @@ def rec_why(row, cmp, summary, detail):
         miss = [f"{r['note']}@{r['step']}" for r in cmp if not r["found"]]
         why.append(f"the take: {len(miss)} of {len(cmp)} notes not recorded where played ({', '.join(miss[:6])})")
     if tk.get("armed_after"): why.append("REC still armed after the take")
-    if not sl.get("ok"): why.append("SLIDE not set on step 9: " + str(sl.get("why")))
+    if not sl.get("ok"): why.append(f"SLIDE not set on step {SLIDE_STEP + 1} (1-based): " + str(sl.get("why")))
     if "error" in pl: why.append(f"the playback: {pl['error']}")
     if pl.get("missed"): why.append(f"the playback: {len(pl['missed'])} of {pl.get('expected')} onsets missing (first {pl['missed'][:3]})")
     for k, v in (pl.get("slide") or {}).items():

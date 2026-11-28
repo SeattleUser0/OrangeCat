@@ -1754,6 +1754,7 @@ class MockPanel:
         self.recorded = {}                                # step -> [(note, vel, on, dur, ex)]
         self.steps = {}                                   # step -> notes (the bank's written steps)
         self.motion, self.log, self.page_reqs, self.detents = motion, [], 0, 0
+        self.cursor, self.tk_col, self.tk_fx, self.flags = 0, 0, 0, {}  # (TRACKER: KNOB 1 the step, 2 the column, 3 the effect, 4 SLIDE on the cursor's step)
 
     def say(self, w): self.msg = w
 
@@ -1763,7 +1764,12 @@ class MockPanel:
             self.frame()
 
     def frame(self):
-        k2 = self.enc[3]; self.enc = [0] * 7
+        k1, k2, k3, k4 = self.enc[2], self.enc[3], self.enc[4], self.enc[5]; self.enc = [0] * 7
+        if not self.sheet and not self.home and self.titles[self.page] == "TRACKER":
+            self.cursor = (self.cursor + k1) % 64
+            self.tk_col = max(0, min(5, self.tk_col + k2)); self.tk_fx = max(0, min(5, self.tk_fx + k3))
+            if k4 and self.tk_col == 5 and self.tk_fx == 4:
+                self.flags[self.cursor] = (self.flags.get(self.cursor, 0) | 2) if k4 > 0 else (self.flags.get(self.cursor, 0) & ~2)
         if self.sheet and k2:
             self.sel = max(0, min(len(self.rows) - 1, self.sel + (1 if k2 > 0 else -1)))
         if 1 in self.forced and self.oct_t0 is not None and not self.oct_held_fired and self.clock["t"] - self.oct_t0 > 0.7:
@@ -1800,7 +1806,8 @@ class MockPanel:
         out += [3, 5] + list(self.msg.encode()) + [0]
         out += [self.BUTTONS[l] for l in ("FX", "SCL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+")]
         for e, d in self.KNOBS: out += [e, d]
-        out += list(("HOME" if self.home else self.titles[self.page]).encode()) + [0] + [8, 0, 0] + list(b"OFF") + [0, 8]
+        fxv = (b"ON" if self.flags.get(self.cursor, 0) & 2 else b"OFF") if self.tk_fx == 4 else b"OFF"
+        out += list(("HOME" if self.home else self.titles[self.page]).encode()) + [0] + [self.cursor, self.tk_col, self.tk_fx] + list(fxv) + [0, self.cursor]
         return out
 
     def req(self, cmd, args=(), timeout=3.0):
@@ -1808,7 +1815,7 @@ class MockPanel:
         a = list(args)
         if cmd == 30:
             st = self.steps.get(a[1], ())
-            return [a[0], a[1], len(st)] + list(st) + [0] * (4 - len(st)) + [0, 0, 100, 0, 0, 0]
+            return [a[0], a[1], len(st)] + list(st) + [0] * (4 - len(st)) + [0, self.flags.get(a[1], 0), 100, 0, 0, 0]
         if cmd == 27:
             return [a[0] if a else 0]
         assert cmd == 108, cmd
@@ -1915,6 +1922,11 @@ def rect_checks():
         except SystemExit as e:
             said = str(e)
         check("no TRACKER page" in said, "rect: no TRACKER page: refused, said")
+        # (the lead's call, BUILD.md 7.37) SLIDE on the cell right before the 60's (step 9), read back from the tracker and the step's flags
+        m, srf = bench()
+        sl = R.set_slide_tracker(srf, m, R.SLIDE_STEP)
+        check(R.SLIDE_STEP == 9 and sl["ok"] and sl["cursor"] == 9 and m.flags == {9: 2} and "set_slide_tracker(s, u, SLIDE_STEP)" in open(os.path.join(HERE, "rectest.py")).read(),
+              f"rect: SLIDE set on step 9 (the cell before the 60 at 10), read back ON with the step's SLIDE flag: {sl} {m.flags}")
         check(HT.SAFE_OPS == (0, 1, 2, 4, 6, 7) and 3 not in HT.SAFE_OPS and 5 not in HT.SAFE_OPS, "rect: a knob's turn and say state are never asked twice")
     finally:
         R.time.sleep = HT.time.sleep = real_sleep
