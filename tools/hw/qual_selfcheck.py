@@ -1927,6 +1927,9 @@ def rect_checks():
         sl = R.set_slide_tracker(srf, m, R.SLIDE_STEP)
         check(R.SLIDE_STEP == 9 and sl["ok"] and sl["cursor"] == 9 and m.flags == {9: 2} and "set_slide_tracker(s, u, SLIDE_STEP)" in open(os.path.join(HERE, "rectest.py")).read(),
               f"rect: SLIDE set on step 9 (the cell before the 60 at 10), read back ON with the step's SLIDE flag: {sl} {m.flags}")
+        held = [(t, n, d) for t, nn, d in R.PLAN for n in nn if int(t) == R.SLIDE_STEP and t + d > 10.0]
+        check(held == [(9.0, 48, 1.4)] and not [1 for t, nn, d in R.PLAN if int(t) == 8],
+              f"rect: the 48 recorded in the SLIDE cell (step 9) and held into step 10 where the 60 is, nothing left in step 8 (recording.c :1151, :1163): {held}")
         check(HT.SAFE_OPS == (0, 1, 2, 4, 6, 7) and 3 not in HT.SAFE_OPS and 5 not in HT.SAFE_OPS, "rect: a knob's turn and say state are never asked twice")
     finally:
         R.time.sleep = HT.time.sleep = real_sleep
@@ -1943,9 +1946,9 @@ def rect_checks():
     appends = re.findall(r'rows\.append\(\{"run": [^\n]*(?:\n[^\n]*?){0,2}\}\)', src)
     check(len(appends) >= 4 and all('"why"' in a for a in appends if '"ok"' in a), f"rect: every ctl row with an ok carries its why ({len(appends)} rows read)")
     # the extras: inside a played note's span (a held low note re-triggering the detector) or outside
-    sent = [{"step": 0.0, "note": 36, "at": 0.0}, {"step": 8.0, "note": 48, "at": 8.0}]
+    sent = [{"step": 0.0, "note": 36, "at": 0.0}, {"step": 9.0, "note": 48, "at": 9.0}]
     st = R.STEP_S
-    ons = [0.0, 0.1 * st, 0.3 * st, 8.0 * st, 8.5 * st, 9.9 * st, 5.0 * st, 16 * st, 16.2 * st]
+    ons = [0.0, 0.1 * st, 0.3 * st, 9.0 * st, 9.5 * st, 10.3 * st, 5.0 * st, 16 * st, 16.2 * st]
     e = R.extra_where(ons, 0.0, sent, 2)
     check(e["inside_played_notes"] == 5 and e["outside"] == 1 and e["outside_at_steps"] == [5.0] and e["inside_by_note"] == {36: 3, 48: 2},
           f"rect: the extras placed: inside a played note's sounding span or outside ({e})")

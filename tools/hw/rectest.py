@@ -75,7 +75,9 @@ import unit_guard as UG                                 # noqa: E402
 STEP_S, NSTEP, BANK = S.STEP_S, S.NSTEP, S.BANK
 PASS_S = NSTEP * STEP_S
 # rec: (time in steps, notes, length in steps)
-PLAN = [(0.0, (36,), 0.5), (2.25, (60,), 0.5), (4.5, (62,), 0.5), (6.75, (64,), 0.5), (8.0, (48,), 2.4), (10.0, (60,), 0.5), (12.0, (48, 52, 55), 0.5), (14.0, (67,), 0.5)]
+PLAN = [(0.0, (36,), 0.5), (2.25, (60,), 0.5), (4.5, (62,), 0.5), (6.75, (64,), 0.5), (9.0, (48,), 1.4), (10.0, (60,), 0.5), (12.0, (48, 52, 55), 0.5), (14.0, (67,), 0.5)]
+# (Round 32, the lead's call, BUILD.md 7.37) the 48 played in step 9 (the SLIDE cell: recording.c recording_slide_in takes only a note recorded in
+# the cell before), held 1.4 steps into step 10 where the 60 is, ending at 10.4 as r11's 48 at 8.0 for 2.4 did
 STOP_AT = 15.6
 SLIDE_STEP = 9                                           # (Round 32, the lead's call, BUILD.md 7.37) the cell before the 60 at step 10 (recording.c recording_slide_in: the cell before has SLIDE)
 # ctl: (name, CC, 0-based step, onset in the step, length in steps)
