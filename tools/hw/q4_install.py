@@ -70,6 +70,7 @@ import json
 import os
 import random
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -220,8 +221,25 @@ def confirm(word, what):
 
 
 def node(*args, timeout=900):
-    r = subprocess.run(["node", *args], cwd=REPO, env=dict(os.environ, PYTHON=sys.executable), capture_output=True, text=True, timeout=timeout)
-    return r.returncode, r.stdout, r.stderr
+    """(Round 32, gate2/q4c) the Node tool in its own process group: on a timeout the WHOLE group is killed, so the Python MIDI bridge it
+    started (tools/hw/midi_bridge.py) never outlives it; two such orphans stayed connected to the FM-1's port and made the next tool's
+    replies go missing"""
+    p = subprocess.Popen(["node", *args], cwd=REPO, env=dict(os.environ, PYTHON=sys.executable), stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGTERM)
+            out, err = p.communicate(timeout=10)
+        except (subprocess.TimeoutExpired, ProcessLookupError):
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            out, err = p.communicate()
+        raise subprocess.TimeoutExpired(p.args, timeout, out, err)
+    return p.returncode, out, err
 
 
 def state(tag):
