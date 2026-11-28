@@ -51,6 +51,7 @@
 //    browser's read, when the FM-1 answers RUNNING the build just installed (INFO's version against --expect / the label), Install is pressed once in that
 //    fresh browser with the firmware box unticked (the page cannot write firmware then), so the planned rest (pack, modules) goes in: logged "attempt N:
 //    module stage finished in a fresh browser". Never for the unit in update mode, another version, an unknown version, --stock, or a second time.
+//    --expect-info VERSION (q4c): the INFO version, with its hash, that stage needs (default --expect; refused without a hash); --expect still matches the label.
 // The last line printed is one JSON object: {attempts: [...], final, ok}. Close every other program on the FM-1's port first.
 import { spawn } from "child_process";
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync, readdirSync, readFileSync } from "fs";
@@ -217,8 +218,11 @@ const probeUnit = () => ev(`(async () => {
 // a running FM-1 against the build: its INFO version's X.Y.Z(-hash) and the build's (--expect, else the label the page offered), the hashes the shorter a
 // prefix of the longer, 5 digits at least; no hash on either side (q4_install.py version_matches)
 const verOf = (x) => { const m = /(\d+\.\d+\.\d+)(?:-([0-9a-f]+))?/i.exec(x || ""); return m ? { xyz: m[1], hash: (m[2] || "").toLowerCase() } : null; };
-const sameBuild = (unit) => {
-  const want = verOf(opt.expect) || verOf(result.chosen && result.chosen.label), got = verOf(unit.version);
+// (q4c) --expect-info VERSION: the running unit's INFO version the module stage needs (with its hash: the live page's Standard label carries none);
+// default --expect. The page's label is still matched by --expect
+const infoWant = () => opt["expect-info"] || opt.expect;
+const sameBuild = (unit, forInfo = false) => {
+  const want = (forInfo ? verOf(opt["expect-info"]) : null) || verOf(opt.expect) || verOf(result.chosen && result.chosen.label), got = verOf(unit.version);
   const h1 = got && got.hash, h2 = want && want.hash;
   return { want, got, same: !!(want && got && want.xyz === got.xyz && ((!h1 && !h2) || (h1 && h2 && Math.min(h1.length, h2.length) >= 5 && (h1.startsWith(h2) || h2.startsWith(h1))))) };
 };
@@ -477,10 +481,11 @@ let moduleStageDone = false;
 // the module stage in the fresh browser now open: null when its conditions do not hold (the reason in a.moduleStage.verdict), else the press
 const moduleStage = async (k, a, unit, lines, status, lost = false) => {
   const ms = a.moduleStage = { unit, pressed: false };
-  const v = unit && sameBuild(unit);
+  const v = unit && sameBuild(unit, true);
   ms.verdict = moduleStageDone ? "once only: not pressed again" : opt.stock ? "--stock: no module stage" : !unit ? "nothing answered" : /^ota-/i.test(unit.model || "") ? `${unit.identity} answers (update mode): not pressed`
-    : !v.got || !v.want ? "the version unknown: not pressed" : !v.same ? "NOT the build's version: not pressed"
-    : !v.got.hash || !v.want.hash ? `no build hash on both sides (--expect / the label ${JSON.stringify(opt.expect || result.chosen.label)}, INFO ${JSON.stringify(unit.version)}): an X.Y.Z match is not enough: not pressed` : !modulesLeft(lines, status, lost) ? "no module left by the page's own words or plan: not pressed" : null;
+    : opt["expect-info"] && !(verOf(opt["expect-info"]) || {}).hash ? `--expect-info ${JSON.stringify(opt["expect-info"])} has no build hash: not pressed`
+    : !v.got || !v.want ? "the version unknown: not pressed" : !v.same ? `NOT the build's version (INFO ${JSON.stringify(unit.version)}, want ${JSON.stringify(infoWant() || result.chosen.label)}): not pressed`
+    : !v.got.hash || !v.want.hash ? `no build hash on both sides (--expect-info / --expect / the label ${JSON.stringify(infoWant() || result.chosen.label)}, INFO ${JSON.stringify(unit.version)}): an X.Y.Z match is not enough: not pressed` : !modulesLeft(lines, status, lost) ? "no module left by the page's own words or plan: not pressed" : null;
   if (ms.verdict) { say(`attempt ${k}: module stage: ${ms.verdict}`); return null; }
   moduleStageDone = true;
   const button = await preparePage(ms, true);
