@@ -1856,6 +1856,15 @@ class MockPanel:
     def get_step(self, t, i): return self.req(30, [t, i])[2:]
 
 
+def S_harm_fallback(R):
+    S_ = R.S
+    return S_.harm_set(60, 48) == [3 * S_.hz(60)] and any(abs(3 * S_.hz(60) - 6 * S_.hz(48)) < 0.01 for _ in [0])
+
+
+def S_hz(note):
+    return 440.0 * 2 ** ((note - 69) / 12)
+
+
 def rect_checks():
     """(Round 32, r32-rect: Q2's bench cells of November 27 on the candidate b00462b6) rectest.py's sheet by its rows' names, the pages by
     their titles, the lost reply asked again, every failed row's why, the extras classified; on MockPanel (oc_hw_test.c's replies)"""
@@ -1925,7 +1934,7 @@ def rect_checks():
         # (the lead's call, BUILD.md 7.37) SLIDE on the cell right before the 60's (step 9), read back from the tracker and the step's flags
         m, srf = bench()
         sl = R.set_slide_tracker(srf, m, R.SLIDE_STEP)
-        check(R.SLIDE_STEP == 9 and sl["ok"] and sl["cursor"] == 9 and m.flags == {9: 2} and "set_slide_tracker(s, u, SLIDE_STEP)" in open(os.path.join(HERE, "rectest.py")).read(),
+        check(R.SLIDE_STEP == 9 and sl["ok"] and sl["cursor"] == 9 and m.flags == {9: 2} and "set_slide_tracker(s, u, cell)" in open(os.path.join(HERE, "rectest.py")).read(),
               f"rect: SLIDE set on step 9 (the cell before the 60 at 10), read back ON with the step's SLIDE flag: {sl} {m.flags}")
         held = [(t, n, d) for t, nn, d in R.PLAN for n in nn if int(t) == R.SLIDE_STEP and t + d > 10.0]
         check(held == [(9.0, 48, 1.4)] and not [1 for t, nn, d in R.PLAN if int(t) == 8],
@@ -1945,6 +1954,53 @@ def rect_checks():
     import re
     appends = re.findall(r'rows\.append\(\{"run": [^\n]*(?:\n[^\n]*?){0,2}\}\)', src)
     check(len(appends) >= 4 and all('"why"' in a for a in appends if '"ok"' in a), f"rect: every ctl row with an ok carries its why ({len(appends)} rows read)")
+    # (the owner, November 28, BUILD.md 7.37) the glide by its pitch path; the SLIDE cell from the take; ctl on KICK alone
+    check(S_harm_fallback(R), "rect: the octave pair defeats the harmonic check: harm_set(60, 48) finds no partial of the 60 the 48 lacks (its fallback is the 48's 6th)")
+    rate = 44100
+
+    def saw(path_fn, dur=0.4, t_note=0.2, extra=None):
+        t = np.arange(int(dur * rate)) / rate
+        f = np.array([S_hz(path_fn((x - t_note) * 1000)) for x in t])
+        ph = 2 * np.pi * np.cumsum(f) / rate
+        y = sum(np.sin(k * ph) / k for k in range(1, 11)) * 0.1
+        if extra is not None: y = y + extra(t)
+        return y
+    def lin(ms_oct):
+        return lambda ms: 48.0 if ms < 0 else min(60.0, 48.0 + 12.0 * ms / ms_oct)
+    g46 = R.glide_path(saw(lin(46.0)), rate, 0.2)
+    g80 = R.glide_path(saw(lin(80.0)), rate, 0.2)
+    jump2 = R.glide_path(saw(lambda ms: 48.0 if ms < 50 else 60.0), rate, 0.2)
+    check(g46["ok"] and abs(g46["ms_per_octave"] - 46) < 4 and g46["target_reached_ms"] <= 52, f"rect glide: a 46 ms octave passes: {g46['ms_per_octave']} ms an octave, the 60 at +{g46['target_reached_ms']} ms")
+    check(not g80["ok"] and g80["ms_per_octave"] > 55.2, f"rect glide: an 80 ms octave fails its slope: {g80['ms_per_octave']} ms an octave (allowed {g80['allowed']})")
+    check(not jump2["ok"], f"rect glide: the 48 held to +50 ms then the 60 (Nov 27 / rec0: no takeover) fails: slope {jump2['ms_per_octave']}, target {jump2['target_reached_ms']}")
+    g37 = R.glide_path(saw(lin(37.5)), rate, 0.2); g56 = R.glide_path(saw(lin(57.0)), rate, 0.2)
+    check(g37["ok"] and not g56["ok"], f"rect glide: +/-20 %: 37.5 ms passes ({g37['ms_per_octave']}), 57 ms fails ({g56['ms_per_octave']})")
+    nov28 = {"rec1": [{"step": 9, "note": 48, "vel": 100, "onset_steps": 0.004, "length_steps": 1.405}, {"step": 10, "note": 60, "vel": 100, "onset_steps": 0.015, "length_steps": 0.493}],
+             "rec0": [{"step": 8, "note": 48, "vel": 100, "onset_steps": 0.999, "length_steps": 1.405}, {"step": 10, "note": 60, "vel": 100, "onset_steps": 0.003, "length_steps": 0.499}]}
+    c1, i1, w1 = R.slide_cell(nov28["rec1"]); c0, i0, w0 = R.slide_cell(nov28["rec0"])
+    check(c1 == 9 and w1 is None and c0 is None and "cell 8" in w0, f"rect: the SLIDE cell from the take: rec1's 48 in cell 9 -> 9; rec0's 48 at 8.999 -> not judgeable ({w0})")
+    src = open(os.path.join(HERE, "rectest.py")).read()
+    check("set_slide_tracker(s, u, SLIDE_STEP)" not in src and src.index("cell, sinfo, swhy = slide_cell(ev)") < src.index("slide = set_slide_tracker(s, u, cell)"),
+          "rect: SLIDE set on the cell the take recorded the 48 in, never the fixed index")
+    check(R.rec_verdict([{"judgeable": False, "ok": None}, {"judgeable": True, "ok": True, "play": {"matched": 56, "expected": 56}}]) == "NOT JUDGEABLE"
+          and R.rec_verdict([{"judgeable": True, "ok": True, "play": {"matched": 56, "expected": 56}}] * 2) == "PASS"
+          and R.rec_verdict([{"judgeable": True, "ok": False, "play": {"matched": 56, "expected": 56}}]) == "FAIL",
+          "rect: rec's verdict: a refused take is NOT JUDGEABLE (never PASS or FAIL)")
+    kick = lambda bad: {"KICK": {"step": 2, "n": 7, "bad": bad, "ok": bad <= 0}, "HOLD": {"step": 6, "n": 7, "bad": 7, "ok": False}}
+    def ctl_rows(bad=0, neg_ok=True):
+        rr = [{"run": "take"}]
+        for k in ("P0 as recorded", "P1 after SHIFT RIGHT", "P2 after SHIFT LEFT", "P3 after REVERSE"):
+            res = kick(bad if k.startswith("P2") else 0)
+            judged = {n: v for n, v in res.items() if n in R.CTL_JUDGED}
+            why = [n for n, v in judged.items() if v["bad"]]
+            rr.append({"run": k, "ok": not why, "why": why})
+        rr.append({"run": "after Clear pattern (negative control)", "ok": neg_ok, "why": [] if neg_ok else ["KICK heard"]})
+        return rr
+    pr = {"KICK": True, "HOLD": False, "DIVE": False, "RISE": False}
+    check(R.CTL_JUDGED == ("KICK",) and R.ctl_verdict(ctl_rows(), pr) == "PASS" and R.ctl_verdict(ctl_rows(bad=1), pr) == "FAIL"
+          and R.ctl_verdict(ctl_rows(neg_ok=False), pr) == "FAIL" and R.ctl_verdict(ctl_rows(), dict(pr, KICK=False)).startswith("NOT JUDGEABLE")
+          and "hands-on list" in R.CTL_LIMIT and "backlog" in R.CTL_LIMIT and "if n in CTL_JUDGED and h >" in src and "if v[\"bad\"]]" in src,
+          "rect ctl: PASS on KICK in every pass and the negative control (HOLD's 7 of 7 not judged); one KICK pass missed or the control heard fails; KICK unproven is not judgeable; the limit printed")
     # the extras: inside a played note's span (a held low note re-triggering the detector) or outside
     sent = [{"step": 0.0, "note": 36, "at": 0.0}, {"step": 9.0, "note": 48, "at": 9.0}]
     st = R.STEP_S

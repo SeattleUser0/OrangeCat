@@ -79,10 +79,18 @@ PLAN = [(0.0, (36,), 0.5), (2.25, (60,), 0.5), (4.5, (62,), 0.5), (6.75, (64,), 
 # (Round 32, the lead's call, BUILD.md 7.37) the 48 played in step 9 (the SLIDE cell: recording.c recording_slide_in takes only a note recorded in
 # the cell before), held 1.4 steps into step 10 where the 60 is, ending at 10.4 as r11's 48 at 8.0 for 2.4 did
 STOP_AT = 15.6
-SLIDE_STEP = 9                                           # (Round 32, the lead's call, BUILD.md 7.37) the cell before the 60 at step 10 (recording.c recording_slide_in: the cell before has SLIDE)
+SLIDE_STEP = 9                                           # (Round 32, the lead's call, BUILD.md 7.37) the plan's cell before the 60 at step 10 (recording.c recording_slide_in:
+                                                         # the cell before has SLIDE); (the owner, November 28) the cell set is the one the take recorded the 48 in (slide_cell)
+SLIDE_OLD, SLIDE_NEW, SLIDE_AT = 48, 60, 10.0            # the pair: the 48 held into the 60's cell, the 60 played at step 10
+# (the owner, November 28, BUILD.md 7.37) the glide judged by its pitch path: the fundamental's slope from +10 to +40 ms after the 60's own time
+# within +/-20 % of the spec's 46 ms an octave (core.h:174), the target within 0.25 semitone by +70 ms; no retrigger (the no-onset check)
+SLIDE_MS_OCT, SLIDE_TOL, SLOPE_MS, TARGET_ST, TARGET_BY_MS, PITCH_WIN_S = 46.0, 0.20, (10, 40), 0.25, 70, 0.020
 # ctl: (name, CC, 0-based step, onset in the step, length in steps)
 CTL = [("KICK", 18, 2, 0.3, 0.25), ("HOLD", 19, 6, 0.3, 0.6), ("DIVE", 20, 10, 0.3, 0.6), ("RISE", 21, 14, 0.3, 0.6)]
 CTL_DISARM = 15.6
+CTL_JUDGED = ("KICK",)                                   # (the owner, November 28, BUILD.md 7.37) ctl is accepted on KICK alone: a stated limit
+CTL_LIMIT = ("HOLD, DIVE and RISE are not judged by this gate (no detector proven for them): they are on the owner's hands-on list for his first "
+             "session with Release 3, their detectors on the tools backlog (BUILD.md 7.37, the owner's decision of November 28)")
 OUT = LABEL = None
 
 
@@ -295,7 +303,18 @@ def cell_rec(s, u, reps, passes):
         ra.stop(); ru.stop()
         ev = read_back(s)
         ok_rec, cmp, n_ev = compare(sent, ev)
-        slide = set_slide_tracker(s, u, SLIDE_STEP)
+        cell, sinfo, swhy = slide_cell(ev)
+        if swhy:                                         # (the owner, November 28) the take does not place the notes as the design needs: not judged
+            row = {"name": name, "cell": "rec", "take": {"sent": sent, "events": n_ev, "ok": ok_rec, "rows": cmp, "armed_after": still_armed, "playing_after_stop": playing},
+                   "slide_cell": sinfo, "judgeable": False, "ok": None, "why": [f"NOT JUDGEABLE: {swhy}"]}
+            row["cleared"] = clear_take(s, u, None)
+            row["left_after_clear"] = row["cleared"]["left_recorded"]
+            if not row["cleared"]["ok"]: row["why"].append("the take not cleared: " + str(row["cleared"]["why"]))
+            log(row); rows.append(row)
+            json.dump(rows, open(f"{OUT}/rows-{LABEL}.json", "w"), indent=1)
+            continue
+        slide = set_slide_tracker(s, u, cell)
+        slide["cell"] = cell
         exp, rules = [], {"noonset": [], "glide": []}
         for ps in range(passes):
             seen = []
@@ -320,16 +339,14 @@ def cell_rec(s, u, reps, passes):
         summary, detail = S.slide_checks(mu, rate_u, ons, t0, rules, passes) if t0 is not None else ({}, {})
         gs = []
         if slide["ok"] and t0 is not None:
-            for ps in range(passes):
-                tb = t0 + (ps * NSTEP + 10) * STEP_S
-                before = S.sig_db(mu, rate_u, tb - 0.040, 48, 60, win_ms=40.0) - S.sig_db(mu, rate_u, tb - 0.040, 60, 48, win_ms=40.0)
-                after = S.sig_db(mu, rate_u, tb + 0.035, 60, 48, win_ms=40.0) - S.sig_db(mu, rate_u, tb + 0.035, 48, 60, win_ms=40.0)
-                gs.append(dict(ps=ps, old_leads_before_db=round(before, 1), new_leads_after_db=round(after, 1), ok=bool(before >= 6 and after >= 6)))
+            tgt = sinfo["target"]
+            for ps in range(passes):                     # (the owner, November 28) the pitch path from the 60's own recorded time
+                gs.append(dict(ps=ps, **glide_path(mu, rate_u, t0 + (ps * NSTEP + tgt["step"] + tgt["onset_steps"]) * STEP_S)))
             summary["glide"] = dict(n=len(gs), fail=sum(1 for g in gs if not g["ok"]), cell_fail=int(sum(1 for g in gs if not g["ok"]) > len(gs) // 8))
             detail["glide"] = gs
         json.dump(detail, open(f"{OUT}/slide-{LABEL}-{name}.json", "w"), indent=1)
         row = {"name": name, "cell": "rec", "take": {"sent": sent, "events": n_ev, "ok": ok_rec, "rows": cmp, "armed_after": still_armed, "playing_after_stop": playing},
-               "slide_set": slide, "play": {**res, "late": st["late"], "worst_us": st["worst_us"], "slide": summary, "still_running": running},
+               "judgeable": True, "slide_cell": sinfo, "slide_set": slide, "play": {**res, "late": st["late"], "worst_us": st["worst_us"], "slide": summary, "still_running": running},
                "voices_after_release": v_rel, "hung": S.hung(v_rel)}
         row["extras"] = extra_where(ons, t0, sent, passes) if t0 is not None else None
         # (Round 31) the take out of bank 8 (the r11 form only logged what TRACK_STEP left: the recorded notes stayed in the live project)
@@ -342,6 +359,54 @@ def cell_rec(s, u, reps, passes):
     return rows
 
 
+def pitch_st(m, rate, t, lo=110.0, hi=300.0, win=PITCH_WIN_S):
+    """the fundamental at t (a Hann window of win centred on it) as a MIDI note number: the harmonic sum (the first five partials, 1/sqrt(k)
+    weighted) peaked over lo .. hi Hz in 0.25 Hz steps; an octave's second partial does not win over the true fundamental"""
+    n = int(win * rate); i0 = int(t * rate) - n // 2
+    if i0 < 0 or i0 + n > len(m): return float("nan")
+    X = np.abs(np.fft.rfft(m[i0:i0 + n] * np.hanning(n), 1 << 16)); fr = np.arange(len(X)) * rate / (1 << 16)
+    fs = np.arange(lo, hi, 0.25)
+    score = sum(np.interp(fs * k, fr, X) / math.sqrt(k) for k in range(1, 6))
+    return 69 + 12 * math.log2(float(fs[int(np.argmax(score))]) / 440.0)
+
+
+def glide_path(m, rate, t_note, old=SLIDE_OLD, new=SLIDE_NEW):
+    """(the owner, November 28) one pass's glide from old to new: the pitch every 2 ms from -10 to +80 ms of the new note's time, the slope
+    from SLOPE_MS as ms an octave (toward new), when the pitch first lies within TARGET_ST of new; ok: the slope within SLIDE_TOL of
+    SLIDE_MS_OCT and the target by TARGET_BY_MS"""
+    lo, hi = min(S.hz(old), S.hz(new)) / 1.25, max(S.hz(old), S.hz(new)) * 1.15
+    path = [(ms, pitch_st(m, rate, t_note + ms / 1000, lo, hi)) for ms in range(-10, 81, 2)]
+    xs = [(ms, p) for ms, p in path if SLOPE_MS[0] <= ms <= SLOPE_MS[1] and not math.isnan(p)]
+    slope = float(np.polyfit([a for a, _ in xs], [b for _, b in xs], 1)[0]) if len(xs) >= 3 else float("nan")   # semitones a ms
+    toward = slope * (1 if new > old else -1)
+    ms_oct = 12.0 / toward if toward > 0 else float("inf")
+    reached = next((ms for ms, p in path if 0 <= ms <= TARGET_BY_MS and abs(p - new) <= TARGET_ST), None)
+    lo_ms, hi_ms = SLIDE_MS_OCT * (1 - SLIDE_TOL), SLIDE_MS_OCT * (1 + SLIDE_TOL)
+    ok = lo_ms <= ms_oct <= hi_ms and reached is not None
+    return {"ms_per_octave": round(ms_oct, 1) if math.isfinite(ms_oct) else None, "slope_window_ms": list(SLOPE_MS), "spec_ms_per_octave": SLIDE_MS_OCT,
+            "allowed": [round(lo_ms, 1), round(hi_ms, 1)], "target_reached_ms": reached, "target_by_ms": TARGET_BY_MS, "ok": ok,
+            "pitch_st": {ms: round(p, 2) for ms, p in path if ms % 10 == 0}}
+
+
+def slide_cell(ev, old=SLIDE_OLD, new=SLIDE_NEW, at=SLIDE_AT):
+    """(the owner, November 28) from the take read back: the target (new, recorded near `at`) and the note sounding before it (old, recorded
+    before the target and still sounding at it); the design (recording.c recording_slide_in) needs old's cell directly before the target's.
+    -> (the SLIDE cell, {target, old}, None) or (None, {...}, why: the replicate is not judgeable)"""
+    tg = [e for e in ev if e["note"] == new and abs(e["step"] + e["onset_steps"] - at) <= 0.25]
+    if len(tg) != 1:
+        return None, {"target": tg}, f"the take holds {len(tg)} recorded {new}(s) near step {at:g}, not one"
+    t = tg[0]; tt = t["step"] + t["onset_steps"]
+    od = [e for e in ev if e["note"] == old and e["step"] + e["onset_steps"] < tt < e["step"] + e["onset_steps"] + e["length_steps"]]
+    info = {"target": t, "old": od}
+    if len(od) != 1:
+        return None, info, f"the take holds {len(od)} recorded {old}(s) sounding when the {new} comes (step {tt:.3f}), not one"
+    o = od[0]
+    if o["step"] != (t["step"] - 1) % NSTEP:
+        return None, info, (f"the take placed the {old} in cell {o['step']} (onset {o['step'] + o['onset_steps']:.3f}) and the {new} in cell {t['step']}: "
+                            f"the {old}'s cell is not directly before the {new}'s, as the design's slide needs")
+    return o["step"], info, None
+
+
 def rec_why(row, cmp, summary, detail):
     """(Round 32) every reason a rec replicate fails, by name (an empty list: it passes)"""
     why = []
@@ -350,7 +415,7 @@ def rec_why(row, cmp, summary, detail):
         miss = [f"{r['note']}@{r['step']}" for r in cmp if not r["found"]]
         why.append(f"the take: {len(miss)} of {len(cmp)} notes not recorded where played ({', '.join(miss[:6])})")
     if tk.get("armed_after"): why.append("REC still armed after the take")
-    if not sl.get("ok"): why.append(f"SLIDE not set on step {SLIDE_STEP + 1} (1-based): " + str(sl.get("why")))
+    if not sl.get("ok"): why.append(f"SLIDE not set on step {sl.get('cell', SLIDE_STEP) + 1} (1-based): " + str(sl.get("why")))
     if "error" in pl: why.append(f"the playback: {pl['error']}")
     if pl.get("missed"): why.append(f"the playback: {len(pl['missed'])} of {pl.get('expected')} onsets missing (first {pl['missed'][:3]})")
     for k, v in (pl.get("slide") or {}).items():
@@ -358,7 +423,8 @@ def rec_why(row, cmp, summary, detail):
             d = (detail or {}).get(k) or []
             bad = [x for x in d if not x.get("ok", True)]
             ex = {kk: vv for kk, vv in bad[0].items() if kk not in ("ok", "cell_ok")} if bad else {}
-            rule = " (the new note 6 dB over the old one 35 ms after step 11, the old one 6 dB over the new 40 ms before)" if k == "glide" else ""
+            rule = (f" (the fundamental's slope from +{SLOPE_MS[0]} to +{SLOPE_MS[1]} ms as ms an octave within {SLIDE_MS_OCT:g} +/-{SLIDE_TOL:.0%},"
+                    f" the {SLIDE_NEW} within {TARGET_ST} semitone by +{TARGET_BY_MS} ms)") if k == "glide" else ""
             why.append(f"{k}: {v.get('fail')} of {v.get('n')} passes failed{rule}; first {ex}")
     if row.get("voices_after_release") is None: why.append("the voices after the release not answered (the hung-note check not judgeable)")
     elif row.get("hung"): why.append(f"a hung note: {row['voices_after_release']}")
@@ -537,11 +603,11 @@ def cell_ctl(s, u, passes):
         time.sleep(1.0)
         r = capture_run(u, "ctl-" + k.split()[0], passes)
         res = detect(passes_of(r["E"], r["dt"], r["t0"], passes), ref, thr, r["dt"], places) if r["t0"] is not None else {}
-        judged = {n: v for n, v in res.items() if proven[n]}
+        judged = {n: v for n, v in res.items() if n in CTL_JUDGED}
         why = ([] if res else ["no onset in the run (the reference kick on track 2 not heard): nothing to judge"])
-        why += [f"{n}: {v['bad']} of {v['n']} judged passes not heard at step {v['step'] + 1} or early" for n, v in judged.items() if not v["ok"]]
+        why += [f"{n}: {v['bad']} of {v['n']} judged passes not heard at step {v['step'] + 1} or early (it must hold in every pass)" for n, v in judged.items() if v["bad"]]
         why += [f"a hung note: {r['voices_after_release']}"] if r["hung"] else []
-        rows.append({"run": k, "tool_notice": notice, "expected_steps_0based": places, "controls": res, "not_judged": [n for n in places if not proven[n]],
+        rows.append({"run": k, "tool_notice": notice, "expected_steps_0based": places, "controls": res, "not_judged": [n for n in places if n not in CTL_JUDGED],
                      "ok": not why, "why": why, "hung": r["hung"], "late": r["late"], "worst_us": r["worst_us"]})
         log({key: v for key, v in rows[-1].items() if key != "controls"} | {"controls": {n: {x: v[x] for x in ("step", "n", "bad", "ok")} for n, v in res.items()}})
     cl = clear_take(s, u, None)
@@ -554,16 +620,16 @@ def cell_ctl(s, u, passes):
     nres = detect(passes_of(neg["E"], neg["dt"], neg["t0"], passes), ref, thr, neg["dt"], last) if neg["t0"] is not None else {}
     heard_after = {n: sum(1 for p in v["passes"] if p["heard"]) for n, v in nres.items()}
     why = ([] if nres else ["no onset in the run: nothing to judge"]) + [f"{n} heard in {h} of {len(nres[n]['passes'])} passes after the clear"
-                                                                      for n, h in heard_after.items() if h > len(nres[n]["passes"]) // 8]
+                                                                      for n, h in heard_after.items() if n in CTL_JUDGED and h > len(nres[n]["passes"]) // 8]
     why += [f"a hung note: {neg['voices_after_release']}"] if neg["hung"] else []
     rows.append({"run": "after Clear pattern (negative control)", "notice": cleared, "heard_at_reversed_places": heard_after,
                  "ok": not why, "why": why, "hung": neg["hung"]})
     log(rows[-1])
     json.dump(rows, open(f"{OUT}/ctl-{LABEL}.json", "w"), indent=1)
     global CTL_VERDICT
-    verdict = CTL_VERDICT = ("PASS" if all(r.get("ok", True) for r in rows if r["run"] != "take") and all(proven.values()) else
-               "INCOMPLETE (the detector not proven for " + ", ".join(n for n, p in proven.items() if not p) + ")" if not all(proven.values()) and all(r.get("ok", True) for r in rows if r["run"] != "take") else "FAIL")
-    log({"ctl_verdict": verdict})
+    verdict = CTL_VERDICT = ctl_verdict(rows, proven)
+    log({"ctl_verdict": verdict, "limit": CTL_LIMIT})
+    print(f"rectest: ctl: {verdict}. Limit: {CTL_LIMIT}", flush=True)
     return rows
 
 
@@ -598,12 +664,33 @@ def main():
     rows = UG.run_guarded(g, body)
     ok = rec_ctl_pass(a.cell, rows, CTL_VERDICT)
     if a.cell == "rec":
-        print(f"rectest: rec: {rec_totals(rows or [])} onsets, {'PASS' if ok else 'FAIL'}", flush=True)
+        v = rec_verdict(rows or [])
+        ok = v == "PASS"
+        print(f"rectest: rec: {rec_totals(rows or [])} onsets, {v}" + ("".join(f"; {r['name']}: " + "; ".join(r.get("why") or []) for r in rows or [] if not r.get("ok"))), flush=True)
     log({"restore": getattr(g, "verified", None), "left": g.left, "pass": ok})
     return 0 if ok and getattr(g, "verified", {}).get("verify") == "ok" and not g.left else 1
 
 
 CTL_VERDICT = None
+
+
+def ctl_verdict(rows, proven):
+    """(the owner, November 28) PASS: KICK proven by the take, every playback and the negative control ok (KICK in every pass); NOT JUDGEABLE
+    when the take did not prove KICK's detector; else FAIL. HOLD, DIVE and RISE are not judged (CTL_LIMIT)"""
+    if not all(proven.get(n) for n in CTL_JUDGED):
+        return "NOT JUDGEABLE (the take's live " + ", ".join(n for n in CTL_JUDGED if not proven.get(n)) + " not heard: the detector not proven)"
+    runs = [r for r in rows if r["run"] != "take"]
+    return "PASS" if runs and all(r.get("ok") for r in runs) else "FAIL"
+
+
+def rec_verdict(rows):
+    """(the owner, November 28) PASS: every replicate judgeable and ok, every onset matched; NOT JUDGEABLE when a replicate's take did not
+    place the notes as the design needs; else FAIL"""
+    if not rows:
+        return "FAIL"
+    if any(r.get("judgeable") is False for r in rows):
+        return "NOT JUDGEABLE"
+    return "PASS" if rec_ctl_pass("rec", rows, None) else "FAIL"
 
 
 def rec_totals(rows):
