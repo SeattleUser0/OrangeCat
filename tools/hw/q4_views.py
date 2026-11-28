@@ -662,7 +662,8 @@ CLAMP_SRC = ("the owner's decision of November 28: the read view clamps a former
 VA_SRC = ("the owner's decision of November 28: MACRO VA starts the same way every time (9fc31036; CHANGES.md Release 3): the unit's change across the "
           "upgrade matches the host's (the render with the fix minus the 0.15.0 render, r32_render.c) within the object's tolerance plus the capture chain's")
 HOST_RENDERS = os.path.expanduser("~/oc-audition/macro-upgrade-2026-11-28")
-CHAIN = {"level_db": 0.2, "spectral_db": 1.2}             # (q4_views TOL_FLOOR level; capture.py TOL_DB: the AUDIO4c against a digital render)
+CHAIN = {"level_db": 0.2, "spectral_db": 1.2, "envelope_db": 0.0}   # (TOL_FLOOR level; capture.py TOL_DB: the AUDIO4c against a digital render;
+                                                          #  the envelope within the repeats' tolerance alone: the owner, November 28)
 
 
 def bank_obj(k):
@@ -782,7 +783,7 @@ def compare_views(before, after, tol=None, explained_phrases=(), pool_before=Non
             if bad and host_renders and _modl0_macro(vb) and _modl0_macro(va):
                 hk = (f"U{key}" if kind == "preset" else f"project{key}")
                 h = host_change(hk, host_renders)
-                unit = {"level_db": round(ra["rms_dbfs"] - rb["rms_dbfs"], 3), "spectral_db": d["spectral_db"]}
+                unit = {"level_db": round(ra["rms_dbfs"] - rb["rms_dbfs"], 3), "spectral_db": d["spectral_db"], "envelope_db": d["envelope_db"]}
                 if h is None:
                     r["host"] = f"no host render {hk}-0.15.0.wav and {hk}-<fix>.wav in {host_renders}: render it with r32_render.c from both trees"
                 else:
@@ -791,15 +792,15 @@ def compare_views(before, after, tol=None, explained_phrases=(), pool_before=Non
                     r["host"] = {"unit_change": unit, "host_change": h, "gap": gap, "limit": lim}
                     rest = [m for m in bad if m not in CHAIN]   # (review: a metric the cause does not judge, the envelope, stays a failure)
                     r["host"]["not_covered"] = {m: {"unit": d[m], "tol": t["tol"][m], "host": h.get(m)} for m in rest}
-                    if all(gap[m] <= lim[m] for m in CHAIN):
-                        r["explained"] = VA_SRC + " (level and spectral only)"
+                    if all(gap[m] <= lim[m] for m in bad if m in CHAIN):   # (each metric over its tolerance matched; one within it needs no cause)
+                        r["explained"] = VA_SRC + " (level, spectral and envelope)"
                         r["ok"], r["over"] = not rest, rest
                         c.normalised.append({"where": what, "field": "the render's change across the upgrade (MACRO VA's start, 9fc31036)",
                                              "before": unit, "after": {k2: h[k2] for k2 in CHAIN}, "source": VA_SRC + f"; gaps {gap}, limits {lim}"})
             if not r["ok"]:
                 r["report"] = (f"{what} ({', '.join(map(str, eng['engines_before']))}) renders outside the session's tolerance: "
                                + ", ".join(f"{m} {d[m]} dB (tolerance {t['tol'][m]})" for m in r["over"])
-                               + (f" (level and spectral explained by MACRO VA's start; the host's own change: "
+                               + (f" (explained in part by MACRO VA's start; the host's own change: "
                                   + ", ".join(f"{m} {x['host']} dB" for m, x in r["host"]["not_covered"].items()) + ")" if r.get("explained") else "")
                                + ". It may be a legitimate change of an engine between 0.15.0 and the Nightly: for the owner to rule on; not passed here")
             renders.append(r)

@@ -1959,9 +1959,8 @@ def q4a_hidden_checks(Q4, UO, EM):
                 lambda: sorted(h["slots"]) == ["2", "4"] and {"2", "9", "21", "22"} <= set(h["phrases"]) and r["ok"] and not h["refused"])
         host = os.path.expanduser("~/oc-audition/macro-upgrade-2026-11-28")
         if os.path.isdir(host):
-            attempt("q4a nov28 (review): the q4c case a judged again (a-judge, no unit) with the owner's decisions of November 28: NOT kept, on U71's "
-                    "envelope alone (0.6 dB against 0.5: the VA cause covers level and spectral only)",
-                    lambda: _a_judge(Q4, Q4C, "Q4-1-a", host) == 1)
+            attempt("q4a nov28: the q4c case a judged again (a-judge, no unit) with the owner's decisions of November 28 (U71's envelope 0.6 dB against "
+                    "the host's 0.557, within its repeats' 0.5): KEPT", lambda: _a_judge(Q4, Q4C, "Q4-1-a", host) == 0)
     q4a_nov28_checks()
 
 
@@ -2021,9 +2020,13 @@ def q4a_nov28_checks():
     attempt("q4a nov28: a MACRO VA (MODL 0) preset whose render changed across the upgrade as the host's did (3 dB quieter, the same tone change): explained",
             lambda: (lambda r: r["ok"] and "9fc31036" in r.get("explained", ""))(judged(tone(0.7, 0.4))))
     tol_env = {"objects": {"preset:5": {"fit": True, "tol": {"level_db": 0.2, "spectral_db": 0.34, "envelope_db": 0.0}, "why": []}}, "chain_why": []}
-    attempt("q4a nov28 (review): MACRO VA's cause covers level and spectral only: an envelope over its tolerance stays a render failure, reported with the host's envelope change",
-            lambda: (lambda r: not r["ok"] and r["over"] == ["envelope_db"] and "the host's own change" in r["report"])(
-                QV.compare_views(view(rb), view(ra), tol=tol_env, host_renders=_host(d, tone(1.0, 0.0), tone(0.7, 0.4), rate))["renders"][0]))
+    tol_e = lambda e: {"objects": {"preset:5": {"fit": True, "tol": {"level_db": 0.2, "spectral_db": 0.34, "envelope_db": e}, "why": []}}, "chain_why": []}
+    rd = lambda tl, host_after: QV.compare_views(view(rb), view(ra), tol=tl, host_renders=_host(d, tone(1.0, 0.0), host_after, rate))["renders"][0]
+    attempt("q4a nov28 (the owner, envelope): MACRO VA's cause covers the envelope when the unit's envelope change matches the host's within the repeats' "
+            "tolerance (the same change: explained, even with a tolerance under the change itself)",
+            lambda: (lambda r: r["ok"] and "envelope" in r["explained"] and r["host"]["gap"]["envelope_db"] <= 0.1)(rd(tol_e(0.1), tone(0.7, 0.4))))
+    attempt("q4a nov28 (the owner, envelope): an envelope change the host does not show (the host's attack changed instead of its level) stays a failure",
+            lambda: (lambda r: not r["ok"])(rd(tol_e(0.1), tone(0.7, 0.4) * np.minimum(1, t / 0.3))))
     attempt("q4a nov28: MACRO VA's cause fails when the host's change differs (no change on the host), on model 1, or with no host render (named)",
             lambda: not judged(tone(1.0, 0.0))["ok"] and not judged(tone(0.7, 0.4), modl=1)["ok"]
             and (lambda r: not r["ok"] and "r32_render.c" in str(r.get("host")))(judged(None, host=False)))
