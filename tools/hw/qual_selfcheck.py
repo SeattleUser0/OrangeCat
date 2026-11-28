@@ -1884,6 +1884,91 @@ def q4a_noseed_checks(Q4, UO, EM):
         F.Unit = unit0
 
 
+Q4C = os.path.expanduser("~/fm1-hw/captures/r32/gate2/q4c")
+
+
+def q4a_hidden_checks(Q4, UO, EM):
+    """(q4c) hidden by 0.15.0: a Nightly-era slot naming a version 2 phrase, empty on 0.15.0 (v0.15.0 oc_pool.c:266/415, oc_project.c:391), shown
+    after the upgrade: explained only when it equals the backup taken before case a's Standard install; the q4c files judged again (a-judge)"""
+    import argparse as AP
+    import copy
+    import fm1hw as F
+    keep = {k: getattr(Q4, k) for k in ("backup", "page", "nightly", "CAPTURE", "A")}
+    unit0 = F.Unit
+
+    def run(on_install=None, fault=None):
+        d = tempfile.mkdtemp(prefix="q4h-")
+        u = EM.EditorMock("nightly")                         # (the Nightly-era unit: slot B saved on it, its phrase at version 2)
+        m = copy.deepcopy(u.music)
+        m["tracks"][0]["banks"][0][0] = (1, 62, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100)
+        m["tracks"][0]["lens"][0] = 16
+        u.music = m
+        u._req(9, [1, 1])
+        if fault:
+            fault(u)
+        n = {"k": 0}
+        Q4.A = AP.Namespace(out=d, label="A", case="a", expect="0.16.0", layout=None, yes=True, confirm=["SEED"], url="x", nightly_build="b",
+                            backup=None, answers=None, minutes=1.0, standard="0.15.0", no_seed=False, no_pause=False)
+        Q4.backup = lambda tag, u=u, d=d, n=n: (n.__setitem__("k", n["k"] + 1), mock_backup(u, os.path.join(d, f"backup-A-{tag}-2026{n['k']:04d}.json")))[1]
+        Q4.page = lambda step, u=u, **k: (u.set_fw("0.15.0") if step == "a1-standard" else None, {"ok": True})[1]
+        Q4.nightly = lambda step, take_backup=True, u=u: (u.set_fw("nightly"), on_install and on_install(u), {"ok": True})[2]
+        Q4.CAPTURE = lambda out, u=u: EM.MockCapture(u, out)
+        F.Unit = lambda u=u: u
+        try:
+            hushed(Q4.case_a); ex = None
+        except SystemExit as e:
+            ex = str(e)
+        return _last_a_line(d), ex, d, u
+    try:
+        ln, ex, d, u = run()
+        attempt("q4a hidden: a Nightly-era slot (B) naming a version 2 phrase, empty on 0.15.0 and shown after the upgrade equal to the pre-a1 backup, "
+                "is explained (hidden by 0.15.0: the slot, its object 3, the phrase), case a kept",
+                lambda: ln["ok"] and ex is None and ln["hidden_by_015"]["slots"] and list(ln["hidden_by_015"]["slots"]) == ["2"]
+                and any(r["cause"] == "hidden by 0.15.0" for x in ln["stored"] for rs in x["objects"].values() for r in rs)
+                and any("v0.15.0 oc_pool.c:38" in x["source"] for x in ln["normalised"]))
+        saved = sorted(f for f in os.listdir(d) if f.startswith("backup-A-"))
+        attempt("q4a hidden: a-judge on the run's own files (no unit) gives the same verdict, exit 0",
+                lambda: _a_judge(Q4, d) == 0)
+
+        def step(u):
+            u.projects[1]["tracks"][0]["banks"][0][0] = (1, 63, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100)
+        ln, ex, d, u = run(on_install=step)
+        attempt("q4a hidden: a slot that appears after the upgrade but differs from the pre-a1 backup (a note changed) is not explained: case a fails",
+                lambda: not ln["ok"] and any("slot 2" in x for x in ln["hidden_by_015"]["refused"])
+                and any(y.startswith("object 3 ") for x in ln["stored"] for y in x["unexplained"]))
+
+        def v1(u):
+            u.hide_v1 = {0}                                  # (phrase 1: the Nightly-era slot's, made version 1, listed empty on 0.15.0 anyway)
+            u.pool_ver[0] = 1
+        ln, ex, d, u = run(fault=v1, on_install=lambda u: setattr(u, "hide_v1", set()))
+        attempt("q4a hidden: a version 1 phrase that appears after the upgrade (0.15.0 reads version 1: not a kind it refuses) is not explained: case a fails",
+                lambda: not ln["ok"] and "1" not in ln["hidden_by_015"]["phrases"] and any("pool phrase 1" in x for x in ln["views_differing"]))
+    finally:
+        for k, v in keep.items():
+            setattr(Q4, k, v)
+        F.Unit = unit0
+    if os.path.isdir(Q4C) and os.path.exists(os.path.join(Q4C, "q4-views-Q4-1-a-after.json")):
+        import q4_views as QV
+        import glob
+        lat = lambda t: sorted(glob.glob(os.path.join(Q4C, f"backup-Q4-1-a-{t}-*.json")))[-1]
+        va = json.load(open(os.path.join(Q4C, "q4-views-Q4-1-a-after.json")))["views"]
+        h = QV.hidden_by_015(lat("before-a1-standard"), lat("a-before-nightly"), lat("a-after-views"), va)
+        r = QV.diff_backups(lat("a-before-nightly"), lat("a-after"), hidden=h)
+        attempt("q4a hidden: the q4c files (read only): objects 3 and 5 and the version 2 phrases are hidden by 0.15.0, equal to the pre-a1 backup; "
+                "the upgrade's stored diff has no unexplained range",
+                lambda: sorted(h["slots"]) == ["2", "4"] and {"2", "9", "21", "22"} <= set(h["phrases"]) and r["ok"] and not h["refused"])
+
+
+def _a_judge(Q4, d):
+    import argparse as AP
+    keep = Q4.A
+    try:
+        Q4.A = AP.Namespace(out=tempfile.mkdtemp(prefix="q4j-"), label="A", case="a-judge", from_dir=d)
+        return hushed(Q4.a_judge, d)
+    finally:
+        Q4.A = keep
+
+
 def QV_FLOOR():
     import q4_views
     return q4_views.TOL_FLOOR
@@ -2078,6 +2163,7 @@ def _remote_q4_checks():
                 "the unit equals it (LIST 0 and 1)", case_a)
         q4a_case_checks(Q4, UO, EM, u, d, res)
         q4a_noseed_checks(Q4, UO, EM)
+        q4a_hidden_checks(Q4, UO, EM)
 
         def no_seed_word(u=u, d=d):
             calls = []

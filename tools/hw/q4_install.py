@@ -434,7 +434,7 @@ def case_a():
         confirm("SEED", "write the seed (project slot A with a pool phrase and a scene, user presets U71 and U72) over the editor?")
     b0 = backup("before-a1-standard")                    # (review) restored at the end, on the Nightly (the seed's slots 70, 71 and slot A come back too)
     try:
-        r2, ok, res = case_a_run(cap)
+        r2, ok, res = case_a_run(cap, b0)
     except BaseException as e:                           # (review) a failed install, a refused seed, a stop: the restore is owed
         pending_restore(b0, f"case a stopped before its restore: {e.code if isinstance(e, SystemExit) else repr(e)}", [])
     rs = restore_backup(b0, "a: the unit as before a1 (the Nightly's backup), on the Nightly")
@@ -477,7 +477,7 @@ def views_of(cap, tag, music_first, music_backup, repeat=False):
     return v, rep
 
 
-def case_a_run(cap):
+def case_a_run(cap, b_pre_a1=None):
     """case a from the Standard install to the judgement (no restore: the caller's) -> (r2, ok, result). BUILD.md 7.37, the owner's decision:
     the derived views and renders of every project, user preset, pool phrase and scene before and after, and the stored records' differences
     each explained from q4_views.CAUSES"""
@@ -500,12 +500,6 @@ def case_a_run(cap):
     b_after = backup("a-after")
     v2, _ = views_of(cap, "after", True, b_after)
     b_views = backup("a-after-views")
-    stored = [QV.diff_backups(b_saved, b_pre, what="a-saved -> a-before-nightly (the tool's own loads and renders on 0.15.0, the music put back)"),
-              QV.diff_backups(b_pre, b_after, what="a-before-nightly -> a-after (the upgrade: every object)"),
-              QV.diff_backups(b_pre, b_views, what="a-before-nightly -> a-after-views (every object, the music put back)")]
-    explained = set().union(*(d["explained_phrases"] for d in stored))
-    rep = rep or {}
-    rep_why = list(rep.get("chain_why") or []) + [f"{k}: {w}" for k, x in (rep.get("objects") or {}).items() for w in x["why"]]
     names = {}
     try:
         u = fm1hw.Unit()
@@ -515,8 +509,6 @@ def case_a_run(cap):
             u.close()
     except BaseException:                                # (the engines' names only label the report)
         pass
-    cmpv = QV.compare_views(v1, v2, tol=rep, explained_phrases=explained, pool_before=QV.pool_phrases(b_pre), pool_after=QV.pool_phrases(b_views),
-                            engine_names=names)
     sv = None
     if manifest:
         u = fm1hw.Unit()
@@ -524,22 +516,65 @@ def case_a_run(cap):
             sv = UO.verify(u, manifest, log=lambda line: None)
         finally:
             u.close()
+    ok, res = judge_a(v1, v2, rep, {"pre_a1": b_pre_a1, "saved": b_saved, "pre": b_pre, "after": b_after, "views": b_views}, names, sv)
+    cmpv = res["views"]
+    if cmpv["render_failures"]:
+        print("q4_install: RENDER FAILURES (for the owner to rule on; not passed):\n  " + "\n  ".join(cmpv["render_failures"]), flush=True)
+    return r2, ok, res
+
+
+def judge_a(v1, v2, rep, bk, names=None, sv=None):
+    """case a's judgement from its views (before, after), the repeatability and the backups {pre_a1, saved, pre, after, views} -> (ok, result);
+    logged. (q4c) hidden by 0.15.0: what 0.15.0 could not read and the Nightly shows as the pre-a1 backup held it (QV.hidden_by_015)"""
+    hidden = QV.hidden_by_015(bk["pre_a1"], bk["pre"], bk["views"], v2) if bk.get("pre_a1") else None
+    stored = [QV.diff_backups(bk["saved"], bk["pre"], what="a-saved -> a-before-nightly (the tool's own loads and renders on 0.15.0, the music put back)"),
+              QV.diff_backups(bk["pre"], bk["after"], what="a-before-nightly -> a-after (the upgrade: every object)", hidden=hidden),
+              QV.diff_backups(bk["pre"], bk["views"], what="a-before-nightly -> a-after-views (every object, the music put back)", hidden=hidden)]
+    explained = set().union(*(d["explained_phrases"] for d in stored))
+    rep = rep or {}
+    rep_why = list(rep.get("chain_why") or []) + [f"{k}: {w}" for k, x in (rep.get("objects") or {}).items() for w in x["why"]]
+    cmpv = QV.compare_views(v1, v2, tol=rep, explained_phrases=explained, pool_before=QV.pool_phrases(bk["pre"]), pool_after=QV.pool_phrases(bk["views"]),
+                            engine_names=names or {v: k for k, v in fm1hw.ENGINES.items()}, hidden=hidden)
     ok = cmpv["ok"] and all(d["ok"] for d in stored) and not rep_why
     res = {"views": cmpv, "stored": stored, "repeatability": {k: {m: x[m] for m in ("spread", "tol", "fit", "why")} for k, x in (rep.get("objects") or {}).items()},
-           "repeatability_why": rep_why}
+           "repeatability_why": rep_why, "hidden": hidden and {k: hidden[k] for k in ("phrases", "slots", "refused")}}
     log({"case": "a", "ok": ok, "views_differing": cmpv["differences"], "normalised": cmpv["normalised"], "new_fields": cmpv["new_fields"],
          "renders": cmpv["renders"], "render_failures": cmpv["render_failures"], "not_rendered": cmpv["not_rendered"],
-         "stored": [{k: d[k] for k in ("what", "objects", "unexplained", "new", "ok")} for d in stored],
-         "repeatability": res["repeatability"], "repeatability_why": rep_why, "seed_verified": sv,
+         "stored": [{k: d[k] for k in ("what", "objects", "unexplained", "new", "ok")} for d in stored], "hidden_by_015": res["hidden"],
+         "repeatability": res["repeatability"], "repeatability_why": rep_why, "seed_verified": sv, "backups": bk,
          "checked": "every project slot, user preset, pool phrase and scene loaded over the editor and decoded (q4_views.views: parameters, steps, "
                     "each bank's motion (MOTION 64), the lists), the pool's phrases decoded from their chunks (steps, motion, recorded notes), each "
                     "project and preset rendered from the AUDIO4c and compared within its own repeatability; every stored byte difference explained",
          "not_checked": "a scene launched and heard (no editor command launches one: its decoded view is judged); recorded notes in RAM (no editor "
                         "command reads them: compared as stored); the AUDIO4c's analog path only (USB reads digital zero)",
          "pass_mark": "BUILD.md 7.37, the owner's decision on Q4 case (a): views equal after the listed normalisations, renders within tolerance, no unexplained byte"})
-    if cmpv["render_failures"]:
-        print("q4_install: RENDER FAILURES (for the owner to rule on; not passed):\n  " + "\n  ".join(cmpv["render_failures"]), flush=True)
-    return r2, ok, res
+    return ok, res
+
+
+def a_judge(src):
+    """(q4c) case a judged again from a finished run's files in `src` (no unit): q4-views-LABEL-before/-after.json and the latest backup of each
+    tag (before-a1-standard, a-saved, a-before-nightly, a-after, a-after-views) -> exit 0 kept, 1 not"""
+    import glob
+
+    def latest(tag):
+        f = sorted(glob.glob(os.path.join(src, f"backup-{A.label}-{tag}-*.json")))
+        if not f:
+            raise SystemExit(f"q4_install: a-judge: no backup-{A.label}-{tag}-*.json in {src}")
+        return f[-1]
+    vb = json.load(open(os.path.join(src, f"q4-views-{A.label}-before.json")))
+    va = json.load(open(os.path.join(src, f"q4-views-{A.label}-after.json")))
+    bk = {"pre_a1": latest("before-a1-standard"), "saved": latest("a-saved"), "pre": latest("a-before-nightly"), "after": latest("a-after"),
+          "views": latest("a-after-views")}
+    ok, res = judge_a(vb["views"], va["views"], vb.get("repeatability"), bk)
+    cmpv = res["views"]
+    line = (f"q4_install: a-judge {src}: case a {'KEPT' if ok else 'NOT kept'}: {len(cmpv['differences'])} view differences, "
+            f"{sum(len(d['unexplained']) for d in res['stored'])} unexplained stored ranges, {len(cmpv['render_failures'])} render failures, "
+            f"{len(res['repeatability_why'])} repeatability problems; hidden by 0.15.0: phrases {sorted(res['hidden']['phrases'], key=int) if res['hidden'] else []}, "
+            f"slots {sorted(res['hidden']['slots']) if res['hidden'] else []}")
+    print(line, flush=True)
+    for x in cmpv["differences"] + sum((d["unexplained"] for d in res["stored"]), []) + cmpv["render_failures"] + res["repeatability_why"]:
+        print("  " + x, flush=True)
+    return 0 if ok else 1
 
 
 STORED_RECORDS = list(range(2, 29)) + list(range(64, 84))
@@ -742,7 +777,7 @@ def main():
     global A
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out"); ap.add_argument("label")
-    ap.add_argument("case", choices=("state", "a", "b-wipe-modules", "b-wipe-presets", "b-projects", "b", "c", "d", "plan", "identity", "rev-set", "fx-set"))
+    ap.add_argument("case", choices=("state", "a", "a-judge", "b-wipe-modules", "b-wipe-presets", "b-projects", "b", "c", "d", "plan", "identity", "rev-set", "fx-set"))
     ap.add_argument("--expect", help="the version the page must offer for the Nightly (required for every Nightly install)")
     ap.add_argument("--layout", default=None, help=f"an override of the page's plan: where each module must be registered after a Nightly install (e.g. {DEFAULT_LAYOUT})")
     ap.add_argument("--against", help="identity: an earlier identity file to compare with")
@@ -755,6 +790,7 @@ def main():
     ap.add_argument("--yes", action="store_true", help="no typed INSTALL confirmation (WIPE and STOCK are always typed)")
     ap.add_argument("--answers", default=ANSWERS, help="the page's questions answered by rule (default tools/hw/q4_answers_example.json); an unmatched one stops the run")
     ap.add_argument("--confirm", action="append", choices=("WIPE", "STOCK", "INSTALL", "SEED"), help="the word that stands for a typed confirmation, for this invocation (logged)")
+    ap.add_argument("--from", dest="from_dir", help="a-judge: the OUT of a finished case a (its views, backups, renders); nothing is sent to a unit")
     ap.add_argument("--backup", help="b's wipes: a backup file already taken (it must read back); else one is taken first")
     A = ap.parse_args()
     os.makedirs(A.out, exist_ok=True)
@@ -770,6 +806,10 @@ def run_case():
         log({"plan": order, "seed": PLAN_SEED, "file": f})
         print("q4_install: the order: " + " ".join(order), flush=True)
         return 0
+    if A.case == "a-judge":
+        if not A.from_dir:
+            raise SystemExit("q4_install: a-judge needs --from OUTDIR")
+        return a_judge(A.from_dir)
     if A.case == "identity":
         r = identity(A.against)
         return 0 if (not A.against or r["equal"]) else 1

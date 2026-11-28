@@ -196,7 +196,8 @@ class EditorMock(fm1hw.Unit):
         self.faults = []                                              # BACKUP_PUT faults, each once: {"kind", "op", "oid", "off"} (req below)
         self.late = None                                              # a reply that arrives after the next request was sent
         self.queued = []                                              # replies that arrived before the next send (fm1hw.Unit.req drains them)
-        self.lossy = set()                                            # object ids whose restore the mock drops (a restore that does not verify)
+        self.lossy = set()
+        self.hide_v1 = set()                                          # (a test's fault: version 1 phrases 0.15.0 would list empty)                                            # object ids whose restore the mock drops (a restore that does not verify)
         self.set_fw(fw)
 
     # ---------------------------------------------------------------- the model
@@ -227,6 +228,11 @@ class EditorMock(fm1hw.Unit):
         ver = "ORANGE CAT v0.15.0-d6134" if self.fw == "0.15.0" else "ORANGE CAT v0.16.0-4573e7"
         return list(ver.encode()) + [0, 32, len(self.tp), 3, NSTEP, len(self.tp) - 8] + sum((list(n.encode()) + [0] for n in names), [])
 
+    def hidden_slot(self, s):
+        """(v0.15.0 oc_project.c:391/438 ocj_read: a slot whose record names a phrase 0.15.0 refuses, oc_pool.c:415, does not read: empty)"""
+        rec = self.projects.get(s)
+        return bool(rec) and self.fw == "0.15.0" and any(v and self.pool_ver.get(v - 1, 2) != 1 for row in rec.get("pid", []) for v in row)
+
     def used(self, s):
         return tuple(s) != EMPTY
 
@@ -239,8 +245,8 @@ class EditorMock(fm1hw.Unit):
                     self.music["pid"][k][b] = 0
                     continue
                 pid = self.music["pid"][k][b]
-                if pid and self.pool.get(pid - 1) == content:
-                    continue
+                if pid and self.pool.get(pid - 1) == content and (self.fw != "0.15.0" or self.pool_ver.get(pid - 1, 2) == 1):
+                    continue                                          # (0.15.0 cannot read a phrase of another version: its keep writes a new one)
                 free = next(i for i in range(64) if i not in self.pool)
                 self.pool[free] = content
                 self.pool_ver[free] = 1 if self.fw == "0.15.0" else 2
@@ -271,7 +277,7 @@ class EditorMock(fm1hw.Unit):
         o = {0: fbk(self.music), 1: self.settings}
         for s in range(4):
             rec = self.projects.get(s)
-            o[2 + s] = fbk(rec, convert=self.fw == "nightly") if rec else b""     # (proj_import's view of the record: the Nightly converts DUB)
+            o[2 + s] = fbk(rec, convert=self.fw == "nightly") if rec and not self.hidden_slot(s) else b""     # (proj_import's view of the record: the Nightly converts DUB)
         for oid in list(range(6, 29)):
             o[oid] = j(sorted([(k, v[0], v[1], v[2], sorted(v[3].items())) for k, v in self.lib.items() if bank_obj(k) == oid]
                               + [(k, "OLD", 0, nm, []) for k, nm in self.lib_old.items() if bank_obj(k) == oid])) if oid != 8 else b""
@@ -438,7 +444,7 @@ class EditorMock(fm1hw.Unit):
                 self.keep()
                 self.projects[s] = copy.deepcopy(m)
                 self.old_records.pop(s, None)
-            elif op == 0 and s in self.projects:
+            elif op == 0 and s in self.projects and not self.hidden_slot(s):
                 g = m.get("g_slot", 0)
                 self.music = copy.deepcopy(self.projects[s])
                 self.music["g_slot"] = g                                  # (a load keeps SLOT: project.c:1157)
@@ -449,7 +455,7 @@ class EditorMock(fm1hw.Unit):
                     for t in self.music["tracks"]:                        #  and proj_motion_drop_old_dub drops its lanes on 107, 45, 111..113)
                         if dub_convert_track(t["p"]):
                             t["mev"] = [[e for e in bk if e[1] not in (107, 45, 111, 112, 113)] for bk in t["mev"]]
-            return [op, s, 1 if s in self.projects else 0]
+            return [op, s, 1 if s in self.projects and not self.hidden_slot(s) else 0]
         if cmd == 65:
             if self.busy: return [1, 3, 0]
             if a != [1] or getattr(self, "snap", None) is None:
@@ -541,7 +547,8 @@ class EditorMock(fm1hw.Unit):
                 out = [0, 0, 1, LISTS & 127, LISTS >> 7, 64, 64, 16, 64, 8, NTRK, NTRK, self.busy, *n5(crc(m["lists"]))]
                 for i in range(64):
                     c = self.pool.get(i)
-                    out += [f[i], c[1] if c else 0, *n5(crc(pool_item(c, self.pool_ver.get(i, 2))) if c else 0)]
+                    shown = c and not (self.fw == "0.15.0" and (self.pool_ver.get(i, 2) != 1 or i in self.hide_v1))
+                    out += [f[i], c[1] if shown else 0, *n5((crc(pool_item(c, self.pool_ver.get(i, 2))) | 1) if c else 0)]   # (0.15.0: another version LEN 0)
                 return out
             if op == 1:
                 off, n = a[1] | a[2] << 7, a[3] | a[4] << 7
