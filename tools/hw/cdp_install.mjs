@@ -324,6 +324,13 @@ const setBoxes = async (rec, resume = false) => {
   // the end state, judged token by token
   const end = rec.ticks.after = await boxesNow();
   say("the boxes before Install:", JSON.stringify(end));
+  rec.ticks.plan = plan;
+  const bad = ticksBad(plan, end);
+  rec.ticks.ok = !bad.length;
+  if (bad.length) throw new Error(`--ticks ${opt.ticks}: the page's boxes ended in another state: ${bad.join(" | ")}: Install not pressed`);
+};
+// --ticks' tokens against a state of the page's boxes: the ones that do not hold ([] when all do)
+const ticksBad = (plan, end) => {
   const bad = [];
   for (const x of plan) {
     const b = end.boxes.find((y) => y.id === x.on.box);
@@ -333,9 +340,11 @@ const setBoxes = async (rec, resume = false) => {
     } else if (!b || b.checked !== x.want || (x.want && b.disabled)) bad.push(`${x.token}: ${x.on.box} is ${b ? (b.checked ? "ticked" : "unticked") + (b.disabled ? ", disabled" : "") : "gone"}`);
     else if (x.on.kind === "module" && x.want && (end.installWhat.includes(x.on.module + " gives way") || (radioFor(end, x.on.module) || {}).checked)) bad.push(`${x.token}: ${x.on.module} is the module that gives way`);
   }
-  rec.ticks.ok = !bad.length;
-  if (bad.length) throw new Error(`--ticks ${opt.ticks}: the page's boxes ended in another state: ${bad.join(" | ")}: Install not pressed`);
+  return bad;
 };
+// (review of a0dae465) what the module stage's firmware untick may not change: every other box, the give-way choice, whether it is offered, the meter's text
+const boxesKey = (st) => JSON.stringify({ boxes: st.boxes.filter((b) => b.id !== "stage-fw").map((b) => [b.id, b.checked, b.disabled]),
+  giveWay: st.giveWay.map((r) => [r.id, r.checked, r.disabled]), shown: st.giveWayShown });
 // the page as loaded in a (fresh) browser, made ready to press: its versions, the stock file or the build chosen, --expect; into `rec` (the result for
 // the first browser, the attempt's own record for a retry's); the button to press
 const preparePage = async (rec, resume = false) => {
@@ -440,13 +449,22 @@ const moduleStage = async (k, a, unit, lines, status) => {
   const ms = a.moduleStage = { unit, pressed: false };
   const v = unit && sameBuild(unit);
   ms.verdict = moduleStageDone ? "once only: not pressed again" : opt.stock ? "--stock: no module stage" : !unit ? "nothing answered" : /^ota-/i.test(unit.model || "") ? `${unit.identity} answers (update mode): not pressed`
-    : !v.got || !v.want ? "the version unknown: not pressed" : !v.same ? "NOT the build's version: not pressed" : !modulesLeft(lines, status) ? "no module left by the page's own words or plan: not pressed" : null;
+    : !v.got || !v.want ? "the version unknown: not pressed" : !v.same ? "NOT the build's version: not pressed"
+    : !v.got.hash || !v.want.hash ? `no build hash on both sides (--expect / the label ${JSON.stringify(opt.expect || result.chosen.label)}, INFO ${JSON.stringify(unit.version)}): an X.Y.Z match is not enough: not pressed` : !modulesLeft(lines, status) ? "no module left by the page's own words or plan: not pressed" : null;
   if (ms.verdict) { say(`attempt ${k}: module stage: ${ms.verdict}`); return null; }
   moduleStageDone = true;
   const button = await preparePage(ms, true);
+  const before = await boxesNow();
   ms.firmwareBox = await ev(`(()=>{const c=document.getElementById('stage-fw'); if(!c) return "none"; if(c.checked && !c.disabled) c.click(); return c.checked ? "on" : "off";})()`);
   await sleep(400);
   if (ms.firmwareBox !== "off") { ms.verdict = `the firmware box stayed ${ms.firmwareBox}: not pressed`; say(`attempt ${k}: module stage: ${ms.verdict}`); return null; }
+  // (review of a0dae465) the untick reruns the page's meter and give-way choice: the boxes judged again, --ticks' tokens too; any change refuses the press
+  const after = ms.boxesAfterUntick = await boxesNow();
+  const bad = ms.ticks && ms.ticks.plan ? ticksBad(ms.ticks.plan, after) : [];
+  if (boxesKey(after) !== boxesKey(before) || bad.length) {
+    ms.verdict = `unticking the firmware changed the page's boxes or choice (${bad.length ? bad.join(" | ") : boxesKey(before) + " -> " + boxesKey(after)}): not pressed`;
+    say(`attempt ${k}: module stage: ${ms.verdict}`); return null;
+  }
   if (await ev(`document.getElementById('${button}').disabled`)) { ms.verdict = "Install disabled with the firmware unticked: not pressed"; say(`attempt ${k}: module stage: ${ms.verdict}`); return null; }
   ms.what = await txt("install-what");
   ms.pressed = true;

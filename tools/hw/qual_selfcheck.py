@@ -116,7 +116,7 @@ MOCK_PAGE = r"""<!doctype html><meta charset="utf-8"><title>mock installer</titl
 <div id="status">Looking for the FM-1</div><span id="dual-version">0.15.0</span><span id="nightly-version">0.16.0-abcde12</span>
 <select id="release"><option value="nightly">nightly</option></select>
 <label><input type="radio" name="b" id="build-dual"> Standard 0.15.0</label>
-<label><input type="radio" name="b" id="build-nightly-dual"> Nightly 0.16.0-abcde12</label><div id="install-what"></div><div id="stages"><input type="checkbox" id="stage-fw" checked></div>
+<label><input type="radio" name="b" id="build-nightly-dual"> Nightly 0.16.0-abcde12</label><div id="install-what"></div><div id="stages"><input type="checkbox" id="stage-fw" checked><input type="checkbox" id="stage-mod" checked></div>
 <progress id="bar" max="100" value="0"></progress><button id="go" disabled>Install</button><pre id="log"></pre>
 <script>
 let bid = localStorage.getItem("bid");                   // one id per browser profile: a fresh browser has none
@@ -136,6 +136,8 @@ navigator.requestMIDIAccess = async () => {
   return { inputs: ins, outputs: outs };
 };
 const $ = (x) => document.getElementById(x);
+// (review of a0dae465) ?meddle=1: unticking the firmware also unticks the module box (a page whose meter reruns on the untick)
+$("stage-fw").addEventListener("change", () => { if (/meddle=1/.test(location.search) && !$("stage-fw").checked) $("stage-mod").checked = false; });
 for (const b of ["build-dual", "build-nightly-dual"]) $(b).addEventListener("change", () => { $("go").disabled = false; $("status").textContent = "FM-1 found"; });
 $("go").onclick = async () => {
   $("release").disabled = true; $("go").disabled = true; $("bar").value = 10;
@@ -573,13 +575,13 @@ def free_port():
         s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
 
 
-def run_driver(driver, mode, settle=0.0, extra=(), **kw):
+def run_driver(driver, mode, settle=0.0, extra=(), query="", **kw):
     """cdp_install.mjs (`driver`) against a mock site of `mode`, one attempt (its default); (the result line, the unit)"""
     unit = MockUnit(mode, settle, **kw)
     srv = mock_site(unit)
     try:
         with tempfile.TemporaryDirectory() as d:
-            cmd = ["node", driver, "--url", f"http://127.0.0.1:{srv.server_address[1]}/", "--build", "build-nightly-dual", "--out", d,
+            cmd = ["node", driver, "--url", f"http://127.0.0.1:{srv.server_address[1]}/{query}", "--build", "build-nightly-dual", "--out", d,
                    "--minutes", "2", "--port", str(free_port()), "--retry-wait", "1", "--return-wait", "1", "--probe-wait", "30", *extra]
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=dict(os.environ, TMPDIR=d))
             try:
@@ -620,6 +622,17 @@ def cdp_retry_checks(driver=os.path.join(HERE, "cdp_install.mjs")):
     r, u = run_driver(driver, "noreturn", settle=2.0, version="ORANGE CAT")
     check(r.get("ok") is False and len(u.installs) == 1 and "module stage: the version unknown" in (r.get("error") or ""),
           f"cdp_install.mjs: the FM-1 back with no version in INFO: no module stage: {short(u)} {r.get('error')}")
+    # (review of a0dae465) an X.Y.Z-only match is not enough: no hash in INFO, or none in --expect
+    # (no hash on either side: the X.Y.Z match the judge accepts, refused here; a hash on one side only: not the build's)
+    for ver, ex, why in (("ORANGE CAT v0.16.0", ("--expect", "0.16.0"), "module stage: no build hash on both sides"),
+                         ("ORANGE CAT v0.16.0", (), "module stage: NOT the build's version"), ("ORANGE CAT v0.16.0-abcde", ("--expect", "0.16.0"), "module stage: NOT the build's version")):
+        r, u = run_driver(driver, "noreturn", settle=2.0, version=ver, extra=ex)
+        check(r.get("ok") is False and len(u.installs) == 1 and why in (r.get("error") or ""),
+              f"cdp_install.mjs: INFO {ver!r} {' '.join(ex)}: no hash on one side, no module stage: {short(u)} {r.get('error')}")
+    # (review of a0dae465) the firmware untick changes another box: the module stage refuses
+    r, u = run_driver(driver, "noreturn", settle=2.0, query="?meddle=1")
+    check(r.get("ok") is False and len(u.installs) == 1 and "unticking the firmware changed the page's boxes" in (r.get("error") or ""),
+          f"cdp_install.mjs: the untick changes the module box: no module stage: {short(u)} {r.get('error')}")
     # the resume writes all and ends 'did not come back': a fresh browser reads the build running, the module stage once (three presses: install, resume, modules)
     r, u = run_driver(driver, "update-noreturn", settle=2.0)
     a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}; ms = (a[0].get("moduleStage") or {}) if a else {}
