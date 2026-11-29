@@ -26,7 +26,9 @@ export const SRC = JSON.parse(readFileSync(join(HERE, "controls_src.json"), "utf
 
 /* the Nightly the guide describes: the firmware's version (the VERSION file) and the build named in controls_src.json; the fingerprint of the tables it is made from
    (lib/fw_tables.js, the firmware's own): a firmware change that moves a table moves this, and test_controls.mjs fails until the guide is made again */
-export const NIGHTLY_VERSION = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "VERSION"), "utf8").trim();
+/* (Round 32) the version of the Nightly the guide describes, pinned beside its build and commit in controls_src.json: VERSION moves on (0.17.0)
+ * while the guide still describes v0.16.0-6872dc, so it is not read from VERSION */
+export const NIGHTLY_VERSION = SRC.nightly.version;
 export const TABLES_ID = createHash("sha256").update(JSON.stringify(FW)).digest("hex").slice(0, 8);
 /* the order the guide shows the families in, and their names: every family of the firmware that has pages must be here */
 export const FAMILY_ORDER = ["FX", "ENV", "LFO", "SCL", "EDIT", "GLO", "TRK", "SAVE", "ARP", "SEQ"];

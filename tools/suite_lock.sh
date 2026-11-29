@@ -53,7 +53,8 @@ window_check() {
     n=$(now); est=$(awk -F'\t' -v k="$KEY" '$1 == k { s = $4 } END { print s }' "$TIMES" 2>/dev/null)
     day=$(date -d "@$n" +%Y-%m-%d); msg=
     for d in -1 0 1; do for w in "07:00 09:15" "13:00 15:15" "21:00 23:15" "23:30 01:45"; do      # (Round 32, the owner: four soak windows a day, Pacific)
-        ws=$(date -d "$day $(echo $w | cut -d' ' -f1) $d day" +%s); we=$(date -d "$day $(echo $w | cut -d' ' -f2) $d day" +%s)
+        dd=$(date -d "$day $d day" +%Y-%m-%d)          # the day first: in "DAY 23:30 -1 day" GNU date can read "-1" as a time zone (it did on CI)
+        ws=$(date -d "$dd $(echo $w | cut -d' ' -f1)" +%s); we=$(date -d "$dd $(echo $w | cut -d' ' -f2)" +%s)
         [ "$we" -le "$ws" ] && we=$((we + 86400))                                                  # 23:30-01:45 ends the next day
         if [ "$n" -ge "$ws" ] && [ "$n" -lt "$we" ]; then msg="starts inside the soak window $(hm $ws)-$(hm $we)"
         elif [ -n "$est" ] && [ "$n" -lt "$ws" ] && [ $((n + est)) -gt "$ws" ]; then
