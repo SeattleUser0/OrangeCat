@@ -533,17 +533,29 @@ def verify(u, m, log=print):
     if not project_used(u, slot):
         problems.append(f"project slot {slot + 1} is empty")
     objs = backup_list(u)
+    explained = []
     for k, o in sorted(m.get("objects", {}).items(), key=lambda x: int(x[0])):
         k = int(k)
-        if objs.get(k) != (o["size"], o["crc"]):
+        was = base64.b64decode(o["data"])
+        if objs.get(k) == (o["size"], o["crc"]) and bytes(get_object(u, k, o["size"])) == was:
+            continue
+        if objs.get(k, (0, 0))[0] != o["size"]:
             problems.append(f"object {k}: {objs.get(k)}, the seed's ({o['size']}, {o['crc']})")
             continue
-        if bytes(get_object(u, k, o["size"])) != base64.b64decode(o["data"]):
-            problems.append(f"object {k}: other bytes")
+        # (BUILD.md 7.37, the owner's decision on Q4 case (a)) other bytes: every range must have a known cause (q4_views.CAUSES), else a problem
+        import q4_views
+        rs = q4_views.explain_object(k, was, bytes(get_object(u, k, o["size"])))
+        other_fw = m.get("version") != u.info()["version"]           # (review of 37e4cd7d) an upgrade's causes only across firmwares, never on the seed's own
+        bad = [r for r in rs if r["cause"] is None or not other_fw]
+        if bad:
+            problems.append(f"object {k}: other bytes, unexplained at {[(r['from'], r['to'] - 1) for r in bad][:6]}")
+        else:
+            explained.append({"object": k, "ranges": [(r["from"], r["to"] - 1, r["cause"]) for r in rs]})
     ai = arrange_info(u)
     pid = m["phrase"]["id"]
     ph = ai["phrases"][pid]
-    if not ph["flags"] & 1 or ph["len"] != m["phrase"]["len"] or ph["crc"] != m["phrase"]["crc"]:
+    ver_ok = any(e["object"] == 68 + pid // 4 and any(c == f"OCP_VER phrase {pid + 1}" for _, _, c in e["ranges"]) for e in explained)
+    if not ph["flags"] & 1 or ph["len"] != m["phrase"]["len"] or (ph["crc"] != m["phrase"]["crc"] and not ver_ok):
         problems.append(f"the phrase {pid + 1}: {ph} (the seed: {m['phrase']})")
     mapped, labels_now = [], None
     for p in m["presets"]:
@@ -563,7 +575,7 @@ def verify(u, m, log=print):
         mapped.append({"slot": p["slot"], "compared_by_label": len(set(now) & set(was)), "differ": diff})
         if diff or len(labels_now) == len(p["labels"]):
             problems.append(f"preset slot {p['slot']} ({p['name']}): values differ: {diff[:8] or 'the same layout, other bytes'}")
-    out = {"ok": not problems, "problems": problems, "phrase": ph, "presets_by_label": mapped, "version": u.info()["version"]}
+    out = {"ok": not problems, "problems": problems, "explained": explained, "phrase": ph, "presets_by_label": mapped, "version": u.info()["version"]}
     log(json.dumps({"verify": out}))
     return out
 

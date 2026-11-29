@@ -24,10 +24,29 @@ tables (web/app/lib/fw_tables.js, generated from tests/web_tables.c with the Nig
      in the first run of a heavy DUB cell after the mix changed; the carry-over wait before a DUB cell (60 s, on a fake clock) and the refusal;
      hiss: the absolute floor at or below Release 1's figure per case, no margin, on the USB capture (7.21's), on the AUDIO4c against its own S figure
      when the USB reads digital zero (Round 32's AUDIO4c room:off:100 -91.04 and off:spring:100 -83.09 pass)
+ 10. (BUILD.md 7.37, the owner's decision on Q4 case (a); q4a_checks, q4a_case_checks, in REMOTE_ONLY too) q4_install.py case a on the mock
+     editor and its mock AUDIO4c: equal views pass (DUB's conversion normalised), a changed note fails, a render beyond the tolerance (from the
+     repeats) fails, no AUDIO4c refuses; q4_views' stored diff: the Nov 22 differences explained and passing, each unexplained kind failing
+ 11. (BUILD.md 7.37, the owner's decisions on Q1's quiet PC; watch_checks; WATCH_ONLY=1: only these) qual_soak.py's main on a fake /proc and a
+     fake guard: a suite lock taken, a `make suite-run`, a jumpconnect session (and Jump's state file), a chrome started mid-run -> INVALID with
+     the event; a quiet run (idle Jump daemons, a browser open before, a browser of the soak's own tree) -> PASS / FAIL; /tmp/oc-soak-running
+     written and removed (also on an exception); a stale marker replaced and logged, a live one refusing; a suite at the start refusing; --next
+ 12. (BUILD.md 7.37 Q1, the owner's decision on the REV soak's return; shimmer_checks; SHIMMER_ONLY=1: only these) soak/shimmer_hold.py:
+     qual_soak's load (write_load, shared) on a recording fake (REVERB 64 everywhere, TYPE SHIMR, ECHO 0 until the caller), the reverb's globals
+     by the firmware's own descriptor, the tail's octave bands and decay on made-up signals, the control's note 1 s before the mute, the verdict
+     (REAL DROP / NOT REPRODUCED / UNCLEAR / INVALID); its main on a fake unit, guard, recorders, clock and /proc (run_watch's watch and
+     marker): a flat run NOT REPRODUCED, a falling one REAL DROP, a chrome or a make started mid-run INVALID (with what the data reads), a suite
+     at the start refused before the marker; the soak's preflight run; a control whose quiet never settles in 60 s or whose return is not 10 dB
+     over its floor not judgeable (UNCLEAR, said); --clock ext through PcClock with every clock counted
+     (Q1 return, BUILD.md 7.37, the owner's decision of November 24, fixed) qual_soak.return_rule: Nov 23's two runs pass, a sustained 6 dB
+     drop over the last third fails, a steady 2.8 dB/h tilt fails, a floor or missing capture fails; qual_soak.main on the fake bench: 13
+     captures in 120 minutes, every 10 minutes, the rule in the pass-mark parts and PASS_MARK_fails
   ~/fm1-hw/hwvenv/bin/python3 tools/hw/qual_selfcheck.py        (exit 0: every check passed)
 """
 import contextlib
+import datetime
 import http.server
+import signal
 import socket
 import threading
 import time
@@ -605,8 +624,16 @@ def cdp_retry_checks(driver=os.path.join(HERE, "cdp_install.mjs")):
 
 
 def main():
+    if os.environ.get("WATCH_ONLY"):                     # (Round 32) only the quiet-PC checks (no unit, no browser, no node)
+        watch_checks()
+        print(f"\n{len(FAILS)} failed" if FAILS else "\nevery check passed")
+        return 1 if FAILS else 0
     if os.environ.get("REMOTE_ONLY"):                    # (Round 32) only the unattended-objects checks (no Chrome, no node page)
         remote_checks()
+        print(f"\n{len(FAILS)} failed" if FAILS else "\nevery check passed")
+        return 1 if FAILS else 0
+    if os.environ.get("SHIMMER_ONLY"):                   # (Round 32) only shimmer_hold.py's checks
+        shimmer_checks()
         print(f"\n{len(FAILS)} failed" if FAILS else "\nevery check passed")
         return 1 if FAILS else 0
     if os.environ.get("CDP_MOCK_ONLY"):
@@ -704,7 +731,10 @@ def main():
     round32_checks()
     gfix_checks()
     q23_checks()
+    q2b_checks()
     remote_checks()
+    watch_checks()
+    shimmer_checks()
     print(f"\n{len(FAILS)} failed" if FAILS else "\nevery check passed")
     return 1 if FAILS else 0
 
@@ -982,12 +1012,13 @@ def round32_checks():
     spec = importlib.util.spec_from_file_location("qual_soak_r32", os.path.join(HERE, "soak", "qual_soak.py"))
     Q = importlib.util.module_from_spec(spec); spec.loader.exec_module(Q)
     # ---- Q1
-    attempt("Q1: two -180 dB returns do not pass the 3 dB rule; -40 / -41 does; -40 / -44 does not",
-            lambda: not Q.return_ok(-180.0, -180.0) and Q.return_ok(-40.0, -41.0) and not Q.return_ok(-40.0, -44.0))
+    attempt("Q1: -180 dB returns do not pass the return rule; a flat -40 does; a 6 dB fall does not (BUILD.md 7.37, November 24)",
+            lambda: not Q.return_rule([-180.0] * 13, [k / 6 for k in range(13)])["ok"] and Q.return_rule([-40.0] * 13, [k / 6 for k in range(13)])["ok"]
+            and not Q.return_rule([-40.0] * 7 + [-46.0] * 6, [k / 6 for k in range(13)])["ok"])
     ns = lambda **k: AP.Namespace(**{"clock": "int", "din_row": False, "preflight_only": False, **k})
     attempt("Q1: --clock ext without --din-row is refused; with it, or internal, accepted",
             lambda: Q.args_problem(ns(clock="ext")) and Q.args_problem(ns(clock="ext", din_row=True)) is None and Q.args_problem(ns()) is None)
-    v = {"late_halves": 0, "dac_silences": 0, "dub_running_at_end": True, "uses_1_every_row": True, "return_within_3db": True, "return_first_db": -40,
+    v = {"late_halves": 0, "dac_silences": 0, "dub_running_at_end": True, "uses_1_every_row": True, "return_rule_ok": True, "return_first_db": -40,
          "return_last_db": -41, "all_clocks_received": True, "row_errors": 0}
     good = dict(end={"answering_at_end": "v"}, clock="int", restore={"verify": "ok"}, left=[], identical=True)
     attempt("Q1: an interval row that raised an error fails the pass mark (and a clean run passes)",
@@ -1287,6 +1318,67 @@ def q23_checks():
             and (lambda v: not case(v, "dly:off:30")["judged"] and v["pass"])(H.hiss_verdict([hr("dly", "off", 30, -60.0), hr("room", "off", 30, -90.0)])))
 
 
+def dub_reply4(insts, full=0, gov=3):
+    """AUDIO_STATS [0, 7], schema 14, all four tracks' instances: insts = [(st, rdy, have)] * 4"""
+    r = [14] + n5(full) + n5(gov)
+    for st, rdy, have in insts:
+        r += n5(st) + n5(rdy) + n5(have) + n5(2) + n5(0) + n5(1 if st == 2 else 0)
+    return r
+
+
+class R19Unit:
+    """gate2 r19: heavy:0 right after light:1, track 1's DUB still running (st 2, have 4) for `running_polls` reads, then out (st 0, have 0);
+    running_polls None: never out"""
+    def __init__(self, running_polls):
+        self.running_polls, self.reads = running_polls, 0
+    def req(self, cmd, args=(), timeout=3.0):
+        assert cmd == 72 and list(args) == [0, 7], (cmd, args)
+        self.reads += 1
+        on = self.running_polls is None or self.reads <= self.running_polls
+        return dub_reply4([(2, 1, 4) if on else (0, 0, 0)] + [(0, 0, 0)] * 3)
+
+
+def q2b_checks():
+    """(BUILD.md 7.37, Round 32, November 22: a cell without DUB measured without DUB) each fails on origin/linux-hw b00462b6"""
+    import seqtest as S
+    clk = {"t": 0.0}
+    def fake_clock(): return clk["t"]
+    def fake_sleep(x): clk["t"] += x
+    attempt("q2b: DUB's state read for all four instances (schema 14); out only when none runs and none holds memory",
+            lambda: len(S.dubstate(R19Unit(None))["inst"]) == 4 and not S.dub_out(S.dubstate(R19Unit(None))) and S.dub_out(S.dubstate(R19Unit(0)))
+            and not S.dub_out({"inst": [{"st": 3, "have": 4}] + [{"st": 0, "have": 0}] * 3}) and not S.dub_out(None))
+
+    def r19_out():
+        clk["t"] = 0.0
+        w = S.wait_dub_out(R19Unit(running_polls=5), 60.0, 1.0, fake_clock, fake_sleep)
+        return w["out"] and w["waited_s"] == 5.0 and w["first"]["i1"]["st"] == 2 and w["first"]["i1"]["have"] == 4
+    attempt("q2b: r19's start (DUB from light:1 still running, st 2 have 4): the wait before heavy:0 ends when DUB is out", r19_out)
+
+    class NoCapture:
+        class Recorder:
+            def __init__(self, *a, **k): raise AssertionError("a capture started for a refused cell")
+
+    def r19_refused():
+        saved = (S.program_load, S.time, S.capture, S.DUB_WAIT_S, S.PASSES)
+        try:
+            S.PASSES = 16
+            S.program_load = lambda u, kind, dub: ([{"req": True}] * 512, {})
+            S.time = types.SimpleNamespace(sleep=lambda x: None, monotonic=time.monotonic)
+            S.capture = NoCapture
+            S.DUB_WAIT_S = 0.0
+            r = S.run(R19Unit(None), "r19", ("heavy", "0"))
+            tot = S.cell_totals([r])["heavy:0"]
+            return (not r["ok"] and "did not go out" in r["why"][0] and r["dub_wait"]["out"] is False and r["dub_cell"] is False
+                    and r["dub_before"]["i1"]["st"] == 2 and not tot["ok"] and tot["total"] == "0 of 512")
+        finally:
+            S.program_load, S.time, S.capture, S.DUB_WAIT_S, S.PASSES = saved
+    attempt("q2b: heavy:0 with DUB still running (r19) and never going out: refused before any capture, not judgeable, the cell fails, dub_before recorded",
+            r19_refused)
+    src_ = open(os.path.join(HERE, "seqtest.py")).read()
+    attempt("q2b: the out-wait runs for every cell without DUB, before the captures",
+            lambda: src_.index("wait = wait_dub_out(u)") < src_.index('capture.Recorder(f"{OUT}/{LABEL}-{name}-a4c.wav"') and "if not dub:" in src_)
+
+
 PROMPT_TOOLS = ("q4_install.py", "soak/qual_soak.py", "hiss.py", "seqtest.py", "rectest.py", "cdp_install.mjs", "unit_objects.py")
 PROMPT_PATTERNS = (r"\binput\(", r"getpass", r"sys\.stdin", r"createInterface", r"\.question\(", r'"--ask"', r"Press Enter")
 BOTH_FIRMWARES = {1, 2, 3, 5, 8, 9, 27, 28, 30, 31, 64, 65, 66, 67, 73, 80, 102}   # the commands of v0.15.0's editor.c that 4573e79d keeps unchanged
@@ -1337,11 +1429,17 @@ def remote_checks():
     if pace0:
         _UO_pace.PACE_S = _UO_pace.SETTLE_S = 0.0           # (no real link: no pause needed)
 
+    try:
+        import q4_views as _QV_pause
+        _QV_pause.pause = lambda s: None                 # (no real unit: no wait after a load)
+    except ImportError:
+        pass
+
     def prompted(*_):
         raise AssertionError("a tool asked the operator (input())")
     builtins.input = prompted
     try:
-        for fn in (_remote_unit_checks, _remote_q4_checks, _link_checks):
+        for fn in (_remote_unit_checks, _remote_q4_checks, _link_checks, q4a_checks):
             try:
                 fn()
             except BaseException as e:                   # noqa: BLE001 (on 52e16b13: no unit_objects.py)
@@ -1450,6 +1548,20 @@ def _review_unit_checks(fw, d):
     gate = [lab for lab, lo, hi, dd in EM.layout(fw)].index("GATE")
     attempt(f"review ({fw}): a track parameter whose default is outside -64..127 (GATE 200) is seeded as it is, not as Put's 127",
             lambda: all(t["p"]["GATE"] == 200 for t in u.music["tracks"]) and m["params"][0][gate] == 200)
+    def same_fw_known_pattern(u=u, m=m):
+        """the seed's phrase stored at version 2 (the Nightly's keep) and the manifest made to say 1: OCP_VER's pattern, on the manifest's own firmware"""
+        import base64
+        pid = m["phrase"]["id"]
+        k = str(68 + pid // 4)
+        b = bytearray(base64.b64decode(m["objects"][k]["data"]))
+        at = 8 + sum(b[2 * x] | b[2 * x + 1] << 8 for x in range(pid % 4))
+        if b[at] != 2:
+            return True                                  # (0.15.0's keep writes version 1: the pattern cannot be made here)
+        b[at] = 1
+        mm = json.loads(json.dumps(m)); mm["objects"][k]["data"] = base64.b64encode(bytes(b)).decode(); mm["objects"][k]["crc"] = zlib_crc(b)
+        v = UO.verify(u, mm, log=quiet)
+        return not v["ok"] and any(p.startswith(f"object {k}") for p in v["problems"]) and not v["explained"]
+    attempt(f"review ({fw}): verify on the seed's own firmware accepts no explained cause: a phrase version 1 -> 2 (OCP_VER's pattern) on the manifest's own firmware is a problem", same_fw_known_pattern)
     attempt(f"review ({fw}): the seed names the preset slots it wrote over (70 held MINE: the backup holds it, the restore puts it back)",
             lambda: m["preset_slots_overwritten"] == [70])
     n0 = len(u.sent)
@@ -1460,7 +1572,7 @@ def _review_unit_checks(fw, d):
             and not any(c == 80 and a[0] not in (0, 1) for c, a in sent) and not any(c == 102 and a[0] != 0 for c, a in sent))
     pid = m["phrase"]["id"]
     keep = u.pool[pid]
-    u.pool[pid] = (keep[0], keep[1], "changed")
+    u.pool[pid] = (tuple([tuple([1, 62] + list(keep[0][0][2:]))] + list(keep[0][1:])), keep[1]) + tuple(keep[2:])   # (another note, the same LEN)
     attempt(f"review ({fw}): verify compares the phrase's CRC (ARRANGE INFO), not only its LEN",
             lambda: any(p.startswith("the phrase") for p in UO.verify(u, m, log=quiet)["problems"]))
     u.pool[pid] = keep
@@ -1555,6 +1667,219 @@ def _link_checks():
             lambda: got == {"oclink": "ok", "matched": "ok"} and "matchedRequest" in open(os.path.join(HERE, "oc_install.mjs")).read())
 
 
+def _last_a_line(d):
+    return [json.loads(x) for x in open(os.path.join(d, "q4-A.log")) if '"case": "a"' in x and "seed_verified" in x][-1]
+
+
+def q4a_case_checks(Q4, UO, EM, u, d, res):
+    """(BUILD.md 7.37, the owner's decision on Q4 case (a)) case a end to end on the mock: views, renders, tolerance; each fails on b253c8cb"""
+    line = res.get("line") or {}
+    attempt("q4a: the views of every kind are read before and after (slot A, U4 and the seed's U71 U72, the seed's phrase, scene A:1), and the Nightly's "
+            "conversion of DUB's ten (an all-zero DUB) is normalised with its source (dub_fields.h), the phrase's version 1 -> 2 and its CRC, nothing else",
+            lambda: [x["field"] for x in line["normalised"] if "DUB" in x["field"]] and all("dub_fields.h" in x["source"] for x in line["normalised"] if "DUB" in x["field"])
+            and all(x["field"].startswith(("DUB", "global ", "version 1 -> 2", "pool phrase")) for x in line["normalised"])
+            and any(x["field"] == "version 1 -> 2" for x in line["normalised"])
+            and (lambda v: sorted(v["projects"]) == ["1"] and sorted(v["presets"], key=int) == ["4", "71", "72"] and v["phrases"] and "1:1" in v["scenes"])(
+                json.load(open(os.path.join(d, "q4-views-A-after.json")))["views"]))
+    rep = line.get("repeatability") or {}
+    attempt("q4a: the render tolerance is per rendered object: the larger of twice its own repeatability (the spread of its 4 renders before the Nightly) and "
+            "the floor (spectral 0.34, capture.py's known-good pair), per metric; every render within it; the scene named as not rendered",
+            lambda: set(rep) == {"project:1", "preset:4", "preset:71", "preset:72"} and QV_FLOOR()["spectral_db"] >= 0.34
+            and all(rep[k]["tol"][m] == round(max(QV_FLOOR()[m], 2 * rep[k]["spread"][m]), 3) for k in rep for m in QV_FLOOR())
+            and line["renders"] and all(r["ok"] for r in line["renders"]) and len(line["renders"]) == 4
+            and any(x.startswith("scene 1:1") for x in line["not_rendered"]))
+    attempt("q4a: the Nov 22 stored differences come out end to end on the mock's records in the firmware's layout and are explained: the DUB conversion, "
+            "proj_hash and bank_checksum in object 2, G_SLOT in object 0, phrase 1's version (OCP_VER)",
+            lambda: (lambda c: {"DUB", "proj_hash", "bank_checksum", "G_SLOT", "OCP_VER phrase 1"} <= c)(
+                {r["cause"] for x in line["stored"] for rs in x["objects"].values() for r in rs})
+            and all(x["ok"] for x in line["stored"]))
+    nightly0 = Q4.nightly
+
+    def after(change):
+        Q4.nightly = lambda step, take_backup=True, u=u: (u.set_fw("nightly"), change(u), {"ok": True})[2]
+        try:
+            hushed(lambda: _expect_exit(Q4.case_a))
+            return _last_a_line(d)
+        finally:
+            Q4.nightly = nightly0
+            u.render_gain = 1.0
+
+    def note(u):
+        u.projects[0]["tracks"][0]["banks"][0][0] = tuple([1, 61] + list(u.projects[0]["tracks"][0]["banks"][0][0][2:]))
+    ln = after(note)
+    attempt("q4a: a changed note (slot A track 1 bank 1 step 1, C4 -> C#4 on the install) fails case a: named in the views, its render over the tolerance",
+            lambda: not ln["ok"] and any("track 1 bank 1 step 1" in x for x in ln["views_differing"]) and any(not r["ok"] for r in ln["renders"]))
+    lg = after(lambda u: setattr(u, "render_gain", 0.7))
+    attempt("q4a: a render 3 dB quieter after the install (the views equal, the store as it was) fails case a on its level",
+            lambda: not lg["ok"] and lg["views_differing"] == [] and all(x["ok"] for x in lg["stored"])
+            and any(not r["ok"] and "level_db" in r.get("over", []) for r in lg["renders"]))
+    calls = []
+    keep = (Q4.CAPTURE, Q4.backup, Q4.page)
+    Q4.CAPTURE = lambda out: types.SimpleNamespace(present=lambda: False)
+    Q4.backup = lambda tag: calls.append(("backup", tag))
+    Q4.page = lambda step, **k: calls.append(("page", step)) or {"ok": True}
+    try:
+        try:
+            hushed(Q4.case_a); refused = False
+        except SystemExit as e:
+            refused = "AUDIO4c" in str(e) and not calls
+    finally:
+        Q4.CAPTURE, Q4.backup, Q4.page = keep
+    attempt("q4a: case a without the AUDIO4c is refused before any backup or install (the renders are part of the judgement)", lambda: refused)
+
+
+def q4a_noseed_checks(Q4, UO, EM):
+    """(the review of 4f89939c) case a with --no-seed on a unit holding two projects and music of its own: motion read over MOTION 64 (a lane on
+    DUB's old id 107 dropped at the Nightly's load: explained, project.c:534; another event changed: a fail), a non-zero DUB id converting to an
+    audible DUB (a fail, with its render reported for the owner), the owner's music put back (no false difference in objects 0 and 84)"""
+    import argparse as AP
+    import copy
+    keep = {k: getattr(Q4, k) for k in ("backup", "page", "nightly", "CAPTURE", "A")}
+    import fm1hw as F
+    unit0 = F.Unit
+
+    def run(change_before=None, change_on_install=None):
+        d = tempfile.mkdtemp(prefix="q4n-")
+        u = EM.EditorMock("nightly")
+        m0 = copy.deepcopy(u.music)
+        p0 = copy.deepcopy(m0)
+        p0["tracks"][0]["banks"][0][0] = (1, 60, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100)
+        p0["tracks"][0]["banks"][0][4] = (1, 67, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100)
+        p0["tracks"][0]["lens"][0] = 16
+        p0["tracks"][0]["mev"][0] = [[0, 107, 50], [4, 0, 90]]
+        p1 = copy.deepcopy(p0)
+        p1["tracks"][0]["banks"][0][0] = (1, 64, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100)
+        u.projects[0], u.projects[1] = p0, p1
+        if change_before:
+            change_before(u)
+        n = {"k": 0}
+        Q4.A = AP.Namespace(out=d, label="A", case="a", expect="0.16.0", layout=None, yes=True, confirm=[], url="x", nightly_build="b",
+                            backup=None, answers=None, minutes=1.0, standard="0.15.0", no_seed=True, no_pause=False)
+        Q4.backup = lambda tag, u=u, d=d, n=n: (n.__setitem__("k", n["k"] + 1), mock_backup(u, os.path.join(d, f"backup-{tag}-{n['k']}.json")))[1]
+        Q4.page = lambda step, u=u, **k: (u.set_fw("0.15.0") if step == "a1-standard" else None, {"ok": True})[1]
+        Q4.nightly = lambda step, take_backup=True, u=u: (u.set_fw("nightly"), change_on_install and change_on_install(u), {"ok": True})[2]
+        Q4.CAPTURE = lambda out, u=u: EM.MockCapture(u, out)
+        import fm1hw as F
+        F.Unit = lambda u=u: u
+        try:
+            hushed(Q4.case_a); ex = None
+        except SystemExit as e:
+            ex = str(e)
+        return _last_a_line(d), ex
+    try:
+        ln, ex = run()
+        attempt("q4a review: --no-seed, two projects and the unit's own music: the motion lane on id 107 of a converted track dropped at the Nightly's load "
+                "is explained (project.c:534), the music put back (objects 0 and 84 as before), case a passes",
+                lambda: ln["ok"] and ex is None and any("id 107 dropped" in x["field"] and "project.c:534" in x["source"] for x in ln["normalised"])
+                and all(x["ok"] for x in ln["stored"]) and ln["stored"][0]["objects"] == {})
+
+        def ev(u):
+            u.projects[0]["tracks"][0]["mev"][0][1] = [4, 0, 91]
+        ln, ex = run(change_on_install=ev)
+        attempt("q4a review: a motion event changed on the install (step 5, LEVEL 90 -> 91) fails case a, named in the views",
+                lambda: not ln["ok"] and any("motion step 5 id 0" in x for x in ln["views_differing"]))
+
+        def dub(u):
+            u.projects[1]["tracks"][0]["p"]["SPEED"] = 1                 # (0.15.0's free id 45 at 1: the old LEN 32K)
+        ln, ex = run(change_before=dub)
+        attempt("q4a review: a non-zero DUB id before converts to an audible DUB (ECHO 100): a difference in the views, its stored bytes unexplained, "
+                "and its render reported with the object, the metrics and its engines for the owner to rule on (not passed)",
+                lambda: not ln["ok"] and any("slot 2 track 1 DUB fields" in x for x in ln["views_differing"])
+                and not all(x["ok"] for x in ln["stored"])
+                and any("project slot 2" in r and "MACRO" in r and "owner" in r and "dB (tolerance" in r for r in ln["render_failures"]))
+    finally:
+        for k, v in keep.items():
+            setattr(Q4, k, v)
+        F.Unit = unit0
+
+
+def QV_FLOOR():
+    import q4_views
+    return q4_views.TOL_FLOOR
+
+
+def _bk(path, objs):
+    import base64
+    json.dump({"format": "felucca-backup", "version": 1, "objects": [{"id": k, "size": len(b), "crc": zlib_crc(b) if b else 0,
+                                                                      "data": base64.b64encode(bytes(b)).decode()} for k, b in sorted(objs.items())]}, open(path, "w"))
+    return path
+
+
+def q4a_checks():
+    """(BUILD.md 7.37, the owner's decision on Q4 case (a)) q4_views: the DUB conversion's port, the stored diff's table of known causes on
+    records of the unit's layout (the Nov 22 differences), each unexplained kind failing; each fails on b253c8cb (no q4_views.py)"""
+    import q4_views as QV
+    z = {i: 0 for i in QV.DUB_IDS}
+    attempt("q4a: dub_convert_old's port: an all-zero DUB -> FDBK 55 SEND 127 FILTER 60 ECHO 0 TIML 53 TIMR 67 SPRNG 0 SPEED 64 MODE 65 TAPE 8 (dub_fields.h:101-135)",
+            lambda: QV.dub_convert_old(z) == {104: 55, 105: 127, 106: 60, 107: 0, 111: 53, 112: 67, 113: 0, 45: 64, 46: 65, 47: 8})
+    old = {104: 70, 105: 90, 106: 30, 107: 40, 45: 1, 46: 0, 47: 0, 111: 0, 112: 0, 113: 0}
+    attempt("q4a: dub_convert_old's port: LEN 32K PTRN SLAP SPACE 40 (1 beat: heads 1 and 3) -> ECHO 100, TIME L 67 (1/4), TIME R 96 (3/4 ... 1/2D), FDBK SEND TONE kept",
+            lambda: QV.dub_convert_old(old) == {104: 70, 105: 90, 106: 30, 107: 100, 111: 67, 112: 96, 113: 0, 45: 64, 46: 65, 47: 8}
+            and not QV.dub_explained(old, QV.dub_convert_old(old)) and QV.dub_explained(z, QV.dub_convert_old(z))
+            and not QV.dub_explained({**z, 45: 1}, QV.dub_convert_old({**z, 45: 1})))
+    attempt("q4a: (review) DUB's conversion is normalised only for an all-zero DUB before (0.15.0's free ids at 0): a non-zero id 45 converts to ECHO 100 and is a difference",
+            lambda: QV.dub_convert_old({**z, 45: 1})[107] == 100 and not QV.dub_explained({**z, 45: 1}, QV.dub_convert_old({**z, 45: 1})))
+    rng = np.random.default_rng(22)
+    b2 = bytearray(rng.integers(0, 256, 27904, dtype=np.uint8).tobytes())
+    for t in range(4):
+        for i in QV.DUB_IDS:
+            b2[76 + 638 * t + i] = 64
+    a2 = bytearray(b2)
+    for t in range(4):
+        for i, v in QV.dub_convert_old(z).items():
+            a2[76 + 638 * t + i] = v + 64
+    a2[13216:13220] = bytes(x ^ 0x5A for x in a2[13216:13220])
+    a2[27900:27904] = bytes(x ^ 0xA5 for x in a2[27900:27904])
+    b0 = bytearray(rng.integers(0, 256, 27904, dtype=np.uint8).tobytes())
+    a0 = bytearray(b0); a0[48] ^= 3
+    ch = bytearray([30, 0, 40, 0, 0, 0, 0, 0]) + bytearray(rng.integers(0, 256, 70, dtype=np.uint8).tobytes())
+    ch[8], ch[38] = 2, 1
+    a73 = bytearray(ch); a73[38] = 2
+    lib = bytes(rng.integers(0, 256, 3716, dtype=np.uint8).tobytes())
+    d = tempfile.mkdtemp(prefix="q4a-")
+    before = _bk(os.path.join(d, "b.json"), {0: b0, 2: b2, 3: b2, 18: lib, 73: ch, 64: b"rec"})
+    good = {0: a0, 2: a2, 3: b2, 18: lib, 73: a73, 64: b"rec"}
+
+    def run(**ch_):
+        objs = dict(good)
+        for k, f in ch_.items():
+            objs[int(k[1:])] = f(bytearray(objs[int(k[1:])]))
+        return QV.diff_backups(before, _bk(os.path.join(d, "a.json"), objs))
+    r = run()
+    causes = {x["cause"] for rs in r["objects"].values() for x in rs}
+    attempt("q4a: the stored diff of Nov 22 (object 2: the DUB conversion per track, proj_hash, bank_checksum; object 0 byte 48 G_SLOT; object 73: phrase 22's "
+            "version 1 -> 2) is listed range by range, every range explained with its source: passes",
+            lambda: r["ok"] and causes == {"DUB", "proj_hash", "bank_checksum", "G_SLOT", "OCP_VER phrase 22"} and r["explained_phrases"] == [22]
+            and all(x["source"] for rs in r["objects"].values() for x in rs) and [x["from"] for x in r["objects"]["0"]] == [48]
+            and [(x["from"], x["to"]) for x in r["objects"]["2"]][:3] == [(121, 124), (180, 183), (187, 189)])
+
+    def put(o, v):
+        def f(b):
+            b[o] = v; return b
+        return f
+    bad = {"one more byte in object 2 (300)": dict(o2=put(300, 7)), "a DUB byte that is not the conversion (track 1 FDBK 54)": dict(o2=put(76 + 104, 54 + 64)),
+           "object 3's proj_hash changed with nothing else": dict(o3=put(13216, 1)), "phrase 22's version 1 -> 3": dict(o73=put(38, 3)),
+           "a byte of the preset bank (object 18)": dict(o18=put(5, 1)), "the arrangement record 64 grown a byte": dict(o64=lambda b: b + b"x"),
+           "G_SLOT's bytes in object 2 (not object 0)": dict(o2=put(48, 9))}
+    for what, kw in bad.items():
+        attempt(f"q4a: an unexplained stored difference fails the case: {what}", lambda kw=kw: (lambda r: not r["ok"] and r["unexplained"])(run(**kw)))
+    attempt("q4a: render distances: a render against itself shifted 12 ms is within the floors; 3 dB quieter is level 3 dB; a semitone higher is a spectral and an envelope distance",
+            lambda: _render_checks(QV))
+
+
+def _render_checks(QV):
+    rate = 8000
+    t = np.arange(int(3 * rate)) / rate
+    env = (np.sin(2 * np.pi * 2 * t) > 0) * 1.0
+    a = 0.05 * env * np.sin(2 * np.pi * 261.6 * t) + np.random.default_rng(1).normal(0, 1e-4, len(t))
+    b = np.concatenate([np.zeros(96), a])[:len(a)]
+    c = a * 10 ** (-3 / 20)
+    e = 0.05 * env * np.sin(2 * np.pi * 277.2 * t)
+    d0, d1, d2 = QV.render_distance(a, b, rate, -77.0), QV.render_distance(a, c, rate, -77.0), QV.render_distance(a, e, rate, -77.0)
+    return (all(d0[m] <= QV.TOL_FLOOR[m] for m in QV.TOL_FLOOR) and abs(d0["lag_ms"]) == 12 and abs(d1["level_db"] - 3) < 0.05
+            and d2["spectral_db"] > 3 * QV.TOL_FLOOR["spectral_db"])
+
+
 def _expect_exit(fn):
     try:
         fn(); return False
@@ -1571,7 +1896,7 @@ def _remote_q4_checks():
         import unit_objects as UO
     except ImportError:                                  # (52e16b13: q4_install.py is checked on its own)
         UO = AP.Namespace(suites_running=None)
-    saved = {k: getattr(Q4, k) for k in ("backup", "page", "nightly", "state")}
+    saved = {k: getattr(Q4, k) for k in ("backup", "page", "nightly", "state", "CAPTURE") if hasattr(Q4, k)}
     real_unit, real_suites = F.Unit, UO.suites_running
     try:
         for fw in ("0.15.0", "nightly"):
@@ -1643,6 +1968,7 @@ def _remote_q4_checks():
         Q4.page = lambda step, u=u, **k: (u.set_fw("0.15.0") if step == "a1-standard" else None, {"ok": True})[1]
         Q4.nightly = lambda step, take_backup=True, u=u: (u.set_fw("nightly"), {"ok": True})[1]
         F.Unit = lambda u=u: u
+        Q4.CAPTURE = lambda out, u=u: EM.MockCapture(u, out)
         res = {}
 
         def case_a():
@@ -1654,10 +1980,13 @@ def _remote_q4_checks():
             line = [json.loads(x) for x in open(os.path.join(d, "q4-A.log")) if '"case": "a"' in x and "seed_verified" in x][-1]
             res["line"] = line
             b0 = sorted(f for f in os.listdir(d) if f.startswith("backup-before-a1-standard"))
-            return (line["seed_verified"]["ok"] and line["projects_differing"] == [] and res["exit"] is None and line["objects"]["kept"] and line["ok"]
+            return (line["seed_verified"]["ok"] and line["views_differing"] == [] and res["exit"] is None and all(x["ok"] for x in line["stored"]) and line["ok"]
                     and bool(b0) and not UO.backup_matches(u, os.path.join(d, b0[0])) and u.fw == "nightly")
-        attempt("remote q4: case a writes the seed on 0.15.0 without a prompt; after the Nightly the seed reads back, every project loads as before, every object is "
-                "kept byte for byte, and (review) the backup taken before a1 is restored on the Nightly: the unit equals it (LIST 0 and 1)", case_a)
+        attempt("remote q4: case a writes the seed on 0.15.0 without a prompt; after the Nightly the seed reads back, every project, preset, phrase and scene "
+                "loads and renders as before (q4_views), no stored byte unexplained, and (review) the backup taken before a1 is restored on the Nightly: "
+                "the unit equals it (LIST 0 and 1)", case_a)
+        q4a_case_checks(Q4, UO, EM, u, d, res)
+        q4a_noseed_checks(Q4, UO, EM)
 
         def no_seed_word(u=u, d=d):
             calls = []
@@ -1671,8 +2000,9 @@ def _remote_q4_checks():
         def changed_on_install(u):
             Q4.nightly = lambda step, take_backup=True, u=u: (u.set_fw("nightly"), u.lib.__setitem__(3, ("MACRO", 8, "USER PAD", {"LEVEL": 91})), {"ok": True})[2]
             return hushed(lambda: _expect_exit(Q4.case_a))
-        attempt("remote q4: case a's byte compare keeps every object present before, 64..83 too (no conversion on 4573e79d), and a changed one fails it",
-                lambda: res.get("line", {}).get("objects", {}).get("kept") and changed_on_install(u))
+        attempt("remote q4: case a's stored diff: a stored byte the upgrade changed with no known cause (user preset slot 3's LEVEL) fails it, named unexplained",
+                lambda: changed_on_install(u) and any("unexplained" in x and any(y.startswith("object 6 ") for y in x["unexplained"])
+                                                      for x in _last_a_line(d)["stored"]))
 
         def pending(fault, d=d):
             """case a stopped by `fault` (set on the mock / the module): a PENDING-RESTORE record, exit non-zero"""
@@ -1720,6 +2050,919 @@ def _remote_q4_checks():
         for k, v in saved.items():
             setattr(Q4, k, v)
         F.Unit, UO.suites_running = real_unit, real_suites
+
+
+
+# ---------------------------------------------------------------------------------------------------- (Round 32) the quiet PC: watch_checks
+class FakeProc:
+    """a /proc in a directory: pids with cmdline and stat, /proc/stat's btime, /proc/locks, /proc/net/tcp[6]"""
+    HDR = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+
+    def __init__(self, root):
+        self.root = root
+        os.makedirs(os.path.join(root, "net"), exist_ok=True)
+        open(os.path.join(root, "stat"), "w").write("cpu  1 2 3\nbtime 1795000000\n")
+        self.locks, self.tcp = [], []
+        self.set_uptime(100000.0)
+        self.flush()
+
+    def set_uptime(self, secs):
+        open(os.path.join(self.root, "uptime"), "w").write(f"{secs:.2f} 0.00\n")
+
+    def add(self, pid, argv, ppid=1, start=1000, cpu=0, ccpu=0, cwd=None):
+        d = os.path.join(self.root, str(pid))
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, "cmdline"), "wb").write(b"\0".join(a.encode() for a in argv) + b"\0")
+        if cwd and not os.path.lexists(os.path.join(d, "cwd")):
+            os.symlink(cwd, os.path.join(d, "cwd"))
+        if not hasattr(self, "meta"):
+            self.meta = {}
+        self.meta[pid] = (argv, ppid, start)
+        self.set_cpu(pid, cpu, ccpu)
+
+    def set_cpu(self, pid, cpu, ccpu=0):
+        """utime (cpu) and cutime (ccpu: children reaped), in ticks"""
+        argv, ppid, start = self.meta[pid]
+        tmp = os.path.join(self.root, str(pid), "stat.tmp")
+        open(tmp, "w").write(f"{pid} ({os.path.basename(argv[0])[:15]}) S {ppid} {pid} {pid} 0 -1 0 0 0 0 0 {int(cpu)} 0 {int(ccpu)} 0 20 0 1 0 {start} 1000 100\n")
+        os.replace(tmp, os.path.join(self.root, str(pid), "stat"))
+
+    def remove(self, pid):
+        import shutil
+        shutil.rmtree(os.path.join(self.root, str(pid)), ignore_errors=True)
+
+    def lock(self, path, pid):
+        st = os.stat(path)
+        self.locks.append(f"{len(self.locks) + 1}: FLOCK  ADVISORY  WRITE {pid} {os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino} 0 EOF")
+        self.flush()
+
+    def flush(self):
+        open(os.path.join(self.root, "locks"), "w").write("".join(x + "\n" for x in self.locks))
+        open(os.path.join(self.root, "net", "tcp"), "w").write(self.HDR + "".join(self.tcp))
+        open(os.path.join(self.root, "net", "tcp6"), "w").write(self.HDR)
+
+
+def watch_checks():
+    """(Round 32, BUILD.md 7.37, the owner's decisions on Q1's quiet PC) qual_soak.py's main with the guard faked (no unit), on a fake /proc"""
+    spec = importlib.util.spec_from_file_location("qual_soak_watch", os.path.join(HERE, "soak", "qual_soak.py"))
+    try:
+        Q = importlib.util.module_from_spec(spec); spec.loader.exec_module(Q)
+    except BaseException as e:                           # noqa: BLE001
+        check(False, f"watch: qual_soak.py imports with its watch (raised {e!r:.120})")
+        return
+    me = os.getpid()
+    real_guard, real_run = UG.Guard, UG.run_guarded
+    saved = {k: getattr(Q, k, None) for k in ("WATCH_PROC", "WATCH_LOCKS", "WATCH_JUMP", "MARKER_PATH", "WATCH_S")}
+    if None in saved.values():
+        check(False, "watch: qual_soak.py has WATCH_PROC, WATCH_LOCKS, WATCH_JUMP, MARKER_PATH, WATCH_S (the watch and the marker)")
+        return
+
+    class G:
+        def __init__(self, tool, out, label, backup=True):
+            self.on_restore, self.always, self.backup, self.left, self.u = [], [], None, [], None
+            self.verified = {"verify": "ok"}
+
+    V = {"late_halves": 0, "dac_silences": 0, "dub_running_at_end": True, "uses_1_every_row": True, "return_rule_ok": True, "return_first_db": -40,
+         "return_last_db": -41, "all_clocks_received": None, "row_errors": 0, "latch_at_end": None}
+    RES = {"rows": [], "end": {"answering_at_end": "v", "replies_end": None}, "verdict": V}
+
+    def soak(d, during=None, before=None, raise_=None, marker_pre=None, label="W"):
+        """main() with the fake guard; during(fp) is called mid-run (the watch running); -> (rc or SystemExit text, the log's lines, marker seen mid-run, marker after)"""
+        fp = FakeProc(os.path.join(d, "proc"))
+        locks = tuple(os.path.join(d, n) for n in ("oc-suite.lock.1", "oc-suite.lock.2", "tabby-suite.lock"))
+        for f in locks:
+            open(f, "w").close()
+        fp.add(2511, ["/usr/libexec/jump/jumpconnect", "--service"]); fp.add(2880, ["/usr/libexec/jump/jumpconnect", "--minimized"])
+        fp.add(1805, ["/usr/libexec/gnome-remote-desktop-daemon"]); fp.add(300, ["/opt/google/chrome/chrome"], start=500)
+        fp.add(302, ["/opt/google/chrome/chrome", "--type=renderer"], ppid=300, start=510); fp.add(303, ["/usr/lib/firefox/firefox"], start=520)
+        fp.add(301, ["/usr/bin/vim", "Makefile"])
+        Q.WATCH_PROC, Q.WATCH_LOCKS, Q.WATCH_JUMP, Q.MARKER_PATH, Q.WATCH_S = fp.root, locks, os.path.join(d, "jump-state.json"), os.path.join(d, "oc-soak-running"), 0.05
+        if os.path.exists(Q.MARKER_PATH):
+            os.remove(Q.MARKER_PATH)
+        if marker_pre:
+            marker_pre(fp, Q.MARKER_PATH)
+        if before:
+            before(fp, d, locks)
+        seen = {}
+
+        def run(g, body):
+            time.sleep(0.2)
+            seen["marker"] = json.load(open(Q.MARKER_PATH)) if os.path.exists(Q.MARKER_PATH) else None
+            if during:
+                during(fp, d, locks)
+            time.sleep(0.3)
+            if raise_:
+                raise raise_
+            return json.loads(json.dumps(RES))
+        UG.Guard, UG.run_guarded = G, run
+        out = os.path.join(d, "out")
+        sys.argv = ["qual_soak.py", out, label, "--clock", "int", "--fx", "FX", "--minutes", "1"]
+        import signal
+        term0, hup0 = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = Q.main()
+        except SystemExit as e:
+            rc = str(e)
+        except KeyboardInterrupt as e:
+            rc = f"KeyboardInterrupt {e}"
+        finally:
+            UG.Guard, UG.run_guarded = real_guard, real_run
+            signal.signal(signal.SIGTERM, term0); signal.signal(signal.SIGHUP, hup0)
+        lf = os.path.join(out, f"qual-{label}.log")
+        lines = [json.loads(x) for x in open(lf)] if os.path.exists(lf) else []
+        return rc, lines, seen.get("marker"), os.path.exists(Q.MARKER_PATH) and json.load(open(Q.MARKER_PATH))
+
+    def last(lines):
+        return next((o for o in reversed(lines) if "VERDICT" in o), {})
+
+    def invalid_with(kind, name_has, pid=None):
+        def ok(r):
+            rc, lines, mk, after = r
+            v = last(lines)
+            evs = v.get("invalid_events") or []
+            hit = [e for e in evs if e["kind"] == kind and name_has in (e["name"] + " " + e["cmdline"]) and (pid is None or e["pid"] == pid)]
+            return (v.get("VERDICT") == "INVALID" and v.get("PASS_MARK") is None and "PASS_MARK_fails" not in v and "INVALID" in v.get("PASS_MARK_not_judged", "")
+                    and hit and all(k in hit[0] for k in ("pid", "cmdline", "start", "t_s", "phase")) and hit[0]["t_s"] > 0 and after is False
+                    and any("watch_event" in o for o in lines))
+        return ok
+
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d)
+            rc, lines, mk, after = r
+            v = last(lines)
+            attempt("watch: a quiet run (Jump's two daemons, gnome-remote-desktop idle, a chrome open before the run) gets its normal verdict: "
+                    "FAIL here, from PASS_MARK, by the backup compare alone (no backup in the fake), no events",
+                    lambda: v.get("VERDICT") == "FAIL" and v.get("PASS_MARK") is False and v.get("PASS_MARK_fails") == ["the backup objects from 1 up not identical"]
+                    and not v.get("invalid_events") and rc == 0)
+            attempt("watch: the marker written before the run (label, pid, start, expected end in ISO) and removed at the end",
+                    lambda: mk and mk["label"] == "W" and mk["pid"] == me and mk["start"] < mk["expected_end"] and "T" in mk["expected_end"] and after is False)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: judge(): a clean run is PASS; BASE and --preflight-only are NOT JUDGED",
+                    lambda: Q.judge({"restore": {"verify": "ok"}, "left": [], "objects_1_up_identical": True}, json.loads(json.dumps(RES)), "FX", "int", [])["VERDICT"] == "PASS"
+                    and Q.judge({"restore": {"verify": "ok"}, "left": [], "objects_1_up_identical": True}, json.loads(json.dumps(RES)), "BASE", "int", [])["VERDICT"] == "NOT JUDGED"
+                    and Q.judge({}, {"preflight": {"preflight": "DESIGN VALID"}}, "FX", "int", [])["VERDICT"] == "NOT JUDGED")
+
+        def take_lock(n, pid=4242):
+            def f(fp, d, locks):
+                fp.add(pid, ["flock", "-n", "9"], start=5000); fp.lock(locks[n], pid)
+            return f
+        for n, nm in ((0, "oc-suite.lock.1"), (2, "tabby-suite.lock")):
+            with tempfile.TemporaryDirectory() as d:
+                attempt(f"watch: {nm} taken mid-run (read from /proc/locks) -> INVALID with the lock, its pid and when",
+                        lambda: invalid_with("lock", nm, 4242)(soak(d, during=take_lock(n))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: a `make suite-run` mid-run (Classic Tabby's) -> INVALID with the make",
+                    lambda: invalid_with("suite", "make suite-run", 4300)(soak(d, during=lambda fp, d, l: fp.add(4300, ["make", "suite-run"], start=6000))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: `ci_step.py test` mid-run -> INVALID",
+                    lambda: invalid_with("suite", "ci_step.py test", 4301)(soak(d, during=lambda fp, d, l: fp.add(4301, ["python3", "tools/hw/ci_step.py", "test", "--parallel", "3"], start=6000))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: a jumpconnect session process mid-run (not --service / --minimized) -> INVALID",
+                    lambda: invalid_with("remote-desktop", "jumpconnect", 4400)(soak(d, during=lambda fp, d, l: fp.add(4400, ["/usr/libexec/jump/jumpconnect", "--session"], start=6000))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: Jump's session state file appearing mid-run (jump-display: a session open) -> INVALID",
+                    lambda: invalid_with("remote-desktop", "Jump Desktop session")(soak(d, during=lambda fp, d, l: open(os.path.join(d, "jump-state.json"), "w").write("{}"))))
+
+        def rdp(fp, d, l):
+            fp.tcp.append("   0: 0100007F:0D3D 0200A8C0:C350 01 00000000:00000000 00:00000000 00000000  1000        0 1 1 0\n"); fp.flush()
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: an RDP client connected to gnome-remote-desktop mid-run (established on 3389) -> INVALID",
+                    lambda: invalid_with("remote-desktop", "port 3389")(soak(d, during=rdp)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: a chrome started mid-run -> INVALID with its pid and start time (the chrome open before is not named)",
+                    lambda: (lambda r: invalid_with("browser", "chrome", 5001)(r) and all(e["pid"] != 300 for e in last(r[1])["invalid_events"]))(
+                        soak(d, during=lambda fp, d, l: fp.add(5001, ["/opt/google/chrome/chrome", "https://example.org"], start=7000))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch: a firefox started mid-run -> INVALID",
+                    lambda: invalid_with("browser", "firefox", 5002)(soak(d, during=lambda fp, d, l: fp.add(5002, ["/usr/lib/firefox/firefox"], start=7000))))
+        with tempfile.TemporaryDirectory() as d:
+            def own(fp, d, l):
+                fp.add(5100, ["/usr/bin/chromium", "--headless"], ppid=me, start=7000); fp.add(5101, ["make", "x"], ppid=5100, start=7001)
+            attempt("watch: a browser and a make in the soak's own process tree are not counted (normal verdict)",
+                    lambda: (lambda r: last(r[1]).get("VERDICT") == "FAIL" and not last(r[1]).get("invalid_events"))(soak(d, during=own)))
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d, during=lambda fp, d, l: fp.add(4300, ["make", "suite-run"], start=6000), raise_=RuntimeError("mock: the body raised"))
+            attempt("watch: an exception in the run: the marker still removed, exit 1, INVALID still reported",
+                    lambda: r[0] == 1 and r[2] and r[3] is False and last(r[1]).get("VERDICT") == "INVALID")
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d, raise_=KeyboardInterrupt("SIGTERM"))
+            attempt("watch: a SIGTERM / Ctrl-C in the run: the marker removed (the interrupt raised on)", lambda: r[2] and r[3] is False and str(r[0]).startswith("KeyboardInterrupt"))
+        with tempfile.TemporaryDirectory() as d:
+            def stale(fp, path):
+                json.dump({"label": "OLD", "pid": 999999, "pid_start_ticks": 1, "start": "2026-11-22T10:00:00"}, open(path, "w"))
+            r = soak(d, marker_pre=stale)
+            attempt("watch: a stale marker (its pid gone) is replaced and logged, the run goes on, the marker removed after",
+                    lambda: any((o.get("marker_stale_replaced") or {}).get("label") == "OLD" for o in r[1]) and r[2]["label"] == "W" and r[3] is False
+                    and last(r[1]).get("VERDICT") == "FAIL")
+        with tempfile.TemporaryDirectory() as d:
+            def reused(fp, path):
+                fp.add(888, ["/usr/bin/bash"], start=4444)
+                json.dump({"label": "OLD", "pid": 888, "pid_start_ticks": 1234, "start": "2026-11-22T10:00:00"}, open(path, "w"))
+            r = soak(d, marker_pre=reused)
+            attempt("watch: a marker whose pid was reused (another start time) is stale: replaced",
+                    lambda: any("marker_stale_replaced" in o for o in r[1]) and r[3] is False)
+        with tempfile.TemporaryDirectory() as d:
+            def live(fp, path):
+                fp.add(777, ["python3", "tools/hw/soak/qual_soak.py", "o", "OTHER"], start=3333)
+                json.dump({"label": "OTHER", "pid": 777, "pid_start_ticks": 3333, "start": "2026-11-23T10:00:00", "expected_end": "2026-11-23T12:10:00"}, open(path, "w"))
+            r = soak(d, marker_pre=live)
+            attempt("watch: another live soak's marker refuses the start (nothing run) and is left as it was",
+                    lambda: isinstance(r[0], str) and "another soak" in r[0] and r[2] is None and r[3] and r[3]["label"] == "OTHER")
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d, before=lambda fp, d, l: fp.add(4500, ["sh", "tests/run_tests.sh", "--fast"], start=900))
+            attempt("watch: a suite running at the start refuses the run before the marker and the backup",
+                    lambda: isinstance(r[0], str) and "not quiet" in r[0] and r[2] is None and r[3] is False)
+        with tempfile.TemporaryDirectory() as d:
+            def L(label, block, clock, fx, verdict=None, pm=None, pre=False):
+                with open(os.path.join(d, f"qual-{label}.log"), "a") as f:
+                    f.write(json.dumps({"image": {}, "label": label, "clock": clock, "fx": fx, "block": block, "preflight_only": pre, "day": "x", "time_of_day": "y"}) + "\n")
+                    if verdict or pm is not None:
+                        f.write(json.dumps({"restore": {}, "timeouts": {}, **({"VERDICT": verdict} if verdict else {}), "PASS_MARK": pm}) + "\n")
+            o1 = Q.order(1)
+            L("a", 1, *o1[0], verdict="PASS", pm=True)
+            L("b", 1, *o1[1], verdict="INVALID")
+            L("p", 1, *o1[1], pre=True, verdict="NOT JUDGED")
+            L("c", None, "int", "BASE", verdict="NOT JUDGED")
+            n = Q.next_cell(d)
+            attempt("watch: --next: the first cell of the drawn order without a PASS or FAIL run is next (its INVALID run redone), its command line; "
+                    "the preflight-only and BASE runs not counted",
+                    lambda: n["next"]["block"] == 1 and (n["next"]["clock"], n["next"]["fx"]) == tuple(o1[1]) and n["next"]["runs"] == [("b", "INVALID")]
+                    and n["next"]["label"].endswith("-2") and "--block 1" in n["next"]["command"] and len(n["cells"]) == 8 and n["cells"][0]["done"]
+                    and len(n["not_counted"]) == 2)
+            L("b2", 1, *o1[1], pm=False)                  # (a log of before Round 32: no VERDICT, PASS_MARK false: FAIL, done)
+            n = Q.next_cell(d)
+            attempt("watch: --next: a FAIL is done (investigated, never rerun); then the next cell",
+                    lambda: (n["next"]["clock"], n["next"]["fx"]) == tuple(o1[2]) and n["cells"][1]["done"])
+            p = subprocess.run([sys.executable, os.path.join(HERE, "soak", "qual_soak.py"), d, "--next"], capture_output=True, text=True)
+            attempt("watch: qual_soak.py OUT --next prints the next command", lambda: p.returncode == 0 and "next: $PY tools/hw/soak/qual_soak.py" in p.stdout)
+        quiet = lambda r: last(r[1]).get("VERDICT") == "FAIL" and not last(r[1]).get("invalid_events") and r[3] is False
+        # ---- found on the unit (shim-ext.log, November 23): the jump-display watcher's queries (each fails on d2da1e1e)
+        def watcher_queries(fp, d, l):
+            for k in range(4):                           # (every 8 s on the unit; here every 0.12 s, each gone before the next)
+                pid = 6100 + k
+                fp.add(pid, ["/usr/libexec/jump/jumpconnect", "--sessions", "--json"], ppid=2516, start=7000 + k)
+                time.sleep(0.12)
+                fp.remove(pid)
+            fp.add(6110, ["/usr/libexec/jump/jumpconnect", "--sessions", "--json"], ppid=2516, start=7100)    # (one alive at the end)
+        jw = lambda fp, d, l: fp.add(2516, ["/usr/bin/python3", "-I", "/usr/local/lib/jump-display/watcher.py"], start=400)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (unit, Nov 23): the jump-display watcher's `jumpconnect --sessions --json` queries throughout the run (no session) -> a quiet run, normal verdict",
+                    lambda: quiet(soak(d, before=jw, during=watcher_queries)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (unit): a jumpconnect query (`--version`, `--status`) from elsewhere is not a session",
+                    lambda: quiet(soak(d, during=lambda fp, d, l: (fp.add(6200, ["/usr/libexec/jump/jumpconnect", "--version"], start=7000),
+                                                                  fp.add(6201, ["/usr/libexec/jump/jumpconnect", "--status"], start=7000)))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (unit): Nov 23 07:56's real session (a jumpconnect child of the --service daemon, no query flag, minutes long) still counts, "
+                    "with the watcher's queries beside it",
+                    lambda: invalid_with("remote-desktop", "jumpconnect", 6300)(soak(d, before=jw, during=lambda fp, d, l: (
+                        fp.add(6300, ["/usr/libexec/jump/jumpconnect"], ppid=2511, start=7000), watcher_queries(fp, d, l)))))
+
+        def young_then_old(fp, d, l):
+            fp.set_uptime(70.0 + 1.0)                    # (started 1 s ago: not yet; gone young: never)
+            fp.add(6400, ["/usr/libexec/jump/jumpconnect", "--x"], ppid=2511, start=7000)
+            fp.add(6401, ["/usr/libexec/jump/jumpconnect", "--y"], ppid=2511, start=7000)
+            time.sleep(0.15)
+            fp.remove(6401)
+            fp.set_uptime(70.0 + 10.0)                   # (6400 now 10 s old: a session)
+        with tempfile.TemporaryDirectory() as d:
+            attempt(f"watch (unit): a jumpconnect counts once it has lived {5.0:.0f} s; one that exits younger never",
+                    lambda: (lambda r: [e["pid"] for e in last(r[1]).get("invalid_events", [])] == [6400])(soak(d, during=young_then_old)))
+        # ---- (the owner, November 23: "any outside load marks the run invalid"; each fails on 357ddd94) the outside CPU
+        RWm = getattr(Q, "RW", None)
+        lw = {k: getattr(RWm, k, None) for k in ("LOAD_TOTAL_S", "LOAD_PROC_S")}
+
+        def burn(spec, secs=12.5, step=0.05):
+            """spec: {pid: (cores, children_cores)}: the fake processes' CPU rising at those rates for secs"""
+            def f(fp, d, l):
+                acc = {p: [0.0, 0.0] for p in spec}
+                t_end = time.monotonic() + secs
+                while time.monotonic() < t_end:
+                    for p, (c, cc) in spec.items():
+                        acc[p][0] += c * 100 * step; acc[p][1] += cc * 100 * step
+                        fp.set_cpu(p, acc[p][0], acc[p][1])
+                    time.sleep(step)
+            return f
+
+        def idle_desktop(fp, d, l):                      # (this NUC's quiet minute, November 24: 0.45 .. 0.75 cores, the busiest 0.22)
+            fp.add(1867, ["/usr/bin/gnome-shell", "--mode=ubuntu"], start=300); fp.add(5541, ["/usr/libexec/gnome-terminal-server"], start=300)
+            fp.add(3536706, ["claude", "--continue"], start=300); fp.add(1398777, ["/usr/libexec/localsearch-3"], start=300)
+            fp.add(2516, ["/usr/bin/python3", "-I", "/usr/local/lib/jump-display/watcher.py"], start=400)
+            fp.add(6600, ["/usr/libexec/jump/jumpconnect", "--sessions", "--json"], ppid=2516, start=7000)
+            fp.add(1500, ["/usr/bin/pipewire"], start=300); fp.add(40, ["kworker/0:1"], ppid=2, start=10)
+
+        def lsoak(d, before, during):
+            if None in lw.values():
+                raise AssertionError("run_watch has no LOAD_TOTAL_S / LOAD_PROC_S (no outside-load check)")
+            RWm.LOAD_TOTAL_S, RWm.LOAD_PROC_S = 10.0, 6.0           # (the review of 5f2c4319: the real windows, span >= 0.8 of them)
+            try:
+                return soak(d, before=before, during=during)
+            finally:
+                for k, v in lw.items():
+                    setattr(RWm, k, v)
+        IDLE = {1867: (0.1, 0), 5541: (0.22, 0), 3536706: (0.08, 0), 1398777: (0.08, 0), 2511: (2.0, 0), 2516: (0.05, 1.0), 6600: (1.0, 0), 1500: (1.0, 0), 40: (2.0, 0)}
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load): the idle desktop of this NUC (0.48 cores in all, the busiest 0.22) with Jump's daemons, the watcher's queries, "
+                    "the audio server and a kernel thread busy -> a quiet run, normal verdict",
+                    lambda: quiet(lsoak(d, idle_desktop, burn(IDLE))))
+
+        def session_b(fp, d, l):                         # (Nov 23 12:32 .. 12:57: Session B's module builds, names no pattern knows)
+            idle_desktop(fp, d, l)
+            fp.add(6700, ["python3", "tools/mod_tool.py", "--module", "x0x303"], start=7000, cwd="/home/userzero/oc-session-b")
+            fp.add(6701, ["/usr/libexec/gcc/x86_64-linux-gnu/15/cc1", "-quiet", "x0x303.c"], ppid=6700, start=7001, cwd="/home/userzero/oc-session-b")
+            fp.add(6702, ["/usr/libexec/gcc/x86_64-linux-gnu/15/cc1", "-quiet", "arc.c"], ppid=6700, start=7001, cwd="/home/userzero/oc-session-b")
+            burn({**IDLE, 6701: (1.0, 0), 6702: (1.0, 0)})(fp, d, l)
+
+        def load_ok(r, what, pid=None):
+            v = last(r[1])
+            evs = [e for e in v.get("invalid_events") or [] if e["kind"] == "load" and what in e["name"] and (pid is None or e["pid"] == pid)]
+            return (v.get("VERDICT") == "INVALID" and evs and evs[0].get("top") and all(k in evs[0]["top"][0] for k in ("pid", "cmdline", "cwd", "cores"))
+                    and r[3] is False)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load): Session B's two module compiles mid-run (no suite name) -> INVALID, the top processes with pid, cmdline, cwd and cores",
+                    lambda: (lambda r: load_ok(r, "outside CPU") and load_ok(r, "one process")
+                             and any(t["cwd"] == "/home/userzero/oc-session-b" for e in last(r[1])["invalid_events"] for t in e["top"]))(lsoak(d, None, session_b)))
+        with tempfile.TemporaryDirectory() as d:
+            def spread(fp, d, l):
+                for k in range(4):
+                    fp.add(6800 + k, ["/usr/bin/worker", str(k)], start=7000)
+                burn({6800 + k: (0.45, 0) for k in range(4)})(fp, d, l)
+            attempt("watch (load): four processes at 0.45 core each (each under 0.5, 1.8 in all) -> INVALID by the total",
+                    lambda: (lambda r: load_ok(r, "outside CPU") and not any("one process" in e["name"] for e in last(r[1])["invalid_events"]))(lsoak(d, None, spread)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load): one process at 0.8 core (the total under 1.5) -> INVALID by the process",
+                    lambda: load_ok(lsoak(d, None, lambda fp, d, l: (fp.add(6900, ["/usr/bin/indexer"], start=7000), burn({6900: (0.8, 0)})(fp, d, l))), "one process", 6900))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load): short jobs reaped between two scans (never seen; their parent's cutime at 1.6 cores) -> INVALID",
+                    lambda: load_ok(lsoak(d, None, lambda fp, d, l: (fp.add(7000, ["/bin/sh", "./many_jobs.sh"], start=7000), burn({7000: (0.0, 1.6)})(fp, d, l))), "outside CPU", 7000))
+        with tempfile.TemporaryDirectory() as d:
+            def mine(fp, d, l):
+                fp.add(7100, ["/usr/bin/arecord", "-D", "x"], ppid=me, start=7000); fp.add(7101, ["/usr/bin/node", "x.mjs"], ppid=7100, start=7001)
+                burn({7100: (1.0, 0), 7101: (1.0, 0)})(fp, d, l)
+            attempt("watch (load): the soak's own tree at 2 cores is not outside load", lambda: quiet(lsoak(d, None, mine)))
+        # ---- the review of 5f2c4319 (each fails on 5f2c4319): reaped children, the reparent case, the soak's ancestors
+        def advance(fp, acc, rates, secs, step=0.05):
+            """acc {pid: [utime, cutime]} grown at rates {pid: (cores, children cores)} for secs, written to the fake /proc"""
+            t_end = time.monotonic() + secs
+            while time.monotonic() < t_end:
+                for p, (c, cc) in rates.items():
+                    acc[p][0] += c * 100 * step; acc[p][1] += cc * 100 * step
+                    fp.set_cpu(p, *acc[p])
+                time.sleep(step)
+
+        def reaped(fp, d, l):
+            fp.add(7200, ["/bin/sh", "./job.sh"], start=7000); fp.add(7201, ["/usr/bin/worker"], ppid=7200, start=7001)
+            acc = {7200: [0.0, 0.0], 7201: [0.0, 0.0]}
+            advance(fp, acc, {7201: (0.4, 0)}, 9.0)
+            fp.remove(7201); acc[7200][1] += acc[7201][0]; fp.set_cpu(7200, *acc[7200])     # (the child exits; its parent's cutime takes its lifetime)
+            advance(fp, acc, {}, 4.0)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load, review): a child seen at 0.4 core for 9 s, then exited and reaped (its parent's cutime +3.6 core-s at once): counted once, a quiet run",
+                    lambda: quiet(lsoak(d, None, reaped)))
+
+        def reparent(fp, d, l):
+            fp.add(7300, ["/usr/lib/systemd/systemd", "--user"], start=500)
+            fp.add(7301, ["/bin/sh", "./parent.sh"], ppid=7300, start=7000)
+            fp.add(7302, ["/usr/bin/worker", "a"], ppid=7301, start=7001); fp.add(7303, ["/usr/bin/worker", "b"], ppid=7301, start=7001)
+            acc = {p: [0.0, 0.0] for p in (7300, 7301, 7302, 7303)}
+            advance(fp, acc, {7302: (0.4, 0), 7303: (0.4, 0)}, 9.0)
+            for p in (7301, 7302, 7303):                 # (the parent dies with its children within one scan; systemd --user reaps them all)
+                fp.remove(p)
+            acc[7300][1] += sum(acc[p][0] + acc[p][1] for p in (7301, 7302, 7303)); fp.set_cpu(7300, *acc[7300])
+            advance(fp, acc, {}, 4.0)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load, review): a parent dying with its two 0.4-core children in one scan, all reaped by systemd --user: their CPU counted once, a quiet run",
+                    lambda: quiet(lsoak(d, None, reparent)))
+
+        def ancestors(fp, d, l, own_child=False):
+            fp.add(7400, ["/bin/bash", "-c", "qual_soak.py"], start=600); fp.add(me, ["python3", "qual_soak.py"], ppid=7400, start=700)
+            acc = {7400: [0.0, 0.0], me: [0.0, 0.0]}
+            if not own_child:
+                advance(fp, acc, {7400: (0.3, 1.6), me: (1.0, 0)}, 12.5)    # (the shell's own 0.3 not counted; the short jobs it reaps are)
+                return
+            fp.add(7501, ["/usr/bin/arecord"], ppid=me, start=7000); acc[7501] = [0.0, 0.0]
+            advance(fp, acc, {7501: (1.0, 0)}, 8.0)
+            fp.remove(7501); acc[7400][1] += acc[7501][0]; fp.set_cpu(7400, *acc[7400])   # (the soak's own child, reaped by its ancestor)
+            advance(fp, acc, {}, 4.0)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load, review): short jobs reaped by the soak's launching shell (its cutime at 1.6 cores) -> INVALID, that shell named",
+                    lambda: load_ok(lsoak(d, None, ancestors), "outside CPU", 7400))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (load, review): the soak's own child (1 core), reaped by its ancestor: not outside load, a quiet run",
+                    lambda: quiet(lsoak(d, None, lambda fp, d, l: ancestors(fp, d, l, own_child=True))))
+        # ---- the review of a9486c01 (each fails on 694424ff)
+
+        def children(fp, d, l):
+            fp.add(5300, ["/opt/google/chrome/chrome", "--type=renderer", "--lang=en"], ppid=300, start=7000)
+            fp.add(5301, ["/opt/google/chrome/chrome", "--type=utility", "--utility-sub-type=network"], ppid=1, start=7001)
+            fp.add(5302, ["/usr/lib/firefox/firefox", "-contentproc", "-isForBrowser", "11"], ppid=303, start=7002)
+            fp.add(5303, ["/opt/google/chrome/chrome_crashpad_handler"], ppid=300, start=7003)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): a new tab's renderer, a utility process and a firefox content process of browsers open before the run are not launches",
+                    lambda: quiet(soak(d, during=children)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): a chrome child of a browser open before (a new window) is not a launch; a new top-level chrome still is",
+                    lambda: (lambda r: [e["pid"] for e in last(r[1]).get("invalid_events", [])] == [5401])(
+                        soak(d, during=lambda fp, d, l: (fp.add(5400, ["/opt/google/chrome/chrome", "--new-window"], ppid=300, start=7000),
+                                                         fp.add(5401, ["/usr/bin/chromium"], start=7001)))))
+
+        def editors(fp, d, l):
+            fp.add(5500, ["vim", "tools/build.py"], start=7000); fp.add(5501, ["less", "tests/run_tests.sh"], start=7001)
+            fp.add(5502, ["grep", "-n", "x", "ci_step.py", "test"], start=7002); fp.add(5503, ["python3", "-m", "pydoc", "build.py"], start=7003)
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): `vim build.py`, `less run_tests.sh`, `grep .. ci_step.py test` are not suites", lambda: quiet(soak(d, during=editors)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): `sh tests/run_tests.sh` mid-run -> INVALID",
+                    lambda: invalid_with("suite", "run_tests.sh", 5600)(soak(d, during=lambda fp, d, l: fp.add(5600, ["sh", "tests/run_tests.sh", "--fast"], start=7000))))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): `nice -n 19 env OC=1 python3 -u tools/build.py` mid-run -> INVALID",
+                    lambda: invalid_with("suite", "build.py", 5601)(soak(d, during=lambda fp, d, l: fp.add(5601, ["nice", "-n", "19", "env", "OC=1", "python3", "-u", "tools/build.py"], start=7000))))
+        for n, nm in ((1, "oc-suite.lock.2"), (2, "tabby-suite.lock")):
+            with tempfile.TemporaryDirectory() as d:
+                attempt(f"watch (review): {nm} touched between two scans (its mtime after the run's start, no lock held at any scan) -> INVALID, and the start mtimes logged",
+                        lambda: (lambda r: invalid_with("lock", nm)(r) and any("lock_mtimes_at_start" in o for o in r[1]))(
+                            soak(d, during=lambda fp, d, l: open(l[n], "w").close())))
+
+        def hup(fp, d, l):
+            import signal
+            os.kill(os.getpid(), signal.SIGHUP)
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d, during=hup)
+            attempt("watch (review): a SIGHUP in the run is handled as SIGTERM: the marker (with the pid) written and removed",
+                    lambda: r[2] and r[2]["pid"] == me and r[3] is False and str(r[0]).startswith("KeyboardInterrupt"))
+        with tempfile.TemporaryDirectory() as d:
+            r = soak(d, during=lambda fp, d, l: fp.add(4300, ["make", "suite-run"], start=6000))
+            attempt("watch (review): an INVALID run logs its PASS_MARK fails and the latch for information (not a mark)",
+                    lambda: last(r[1]).get("VERDICT") == "INVALID" and last(r[1]).get("PASS_MARK") is None
+                    and last(r[1]).get("for_information_PASS_MARK_fails") == ["the backup objects from 1 up not identical"] and "for_information_latch_lost" in last(r[1]))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): gnome-remote-desktop-daemon --system is idle (a quiet run); with a client connected the run is INVALID",
+                    lambda: quiet(soak(d, before=lambda fp, d, l: fp.add(1806, ["/usr/libexec/gnome-remote-desktop-daemon", "--system"])))
+                    and invalid_with("remote-desktop", "port 3389")(soak(d, before=lambda fp, d, l: fp.add(1806, ["/usr/libexec/gnome-remote-desktop-daemon", "--system"]), during=rdp)))
+        with tempfile.TemporaryDirectory() as d:
+            attempt("watch (review): the marker is claimed only inside the try whose finally removes it (qual_soak and shimmer_hold)",
+                    lambda: all((lambda t: t.index("M.claim(") > t.index("    try:\n") and t.index("M.claim(") < t.index("M.release()"))(
+                        (lambda x: x[x.index("st[\"claimed\"] = False"):])(open(os.path.join(HERE, "soak", f)).read()))
+                        for f in ("qual_soak.py", "shimmer_hold.py")))
+    finally:
+        for k, v in saved.items():
+            setattr(Q, k, v)
+        UG.Guard, UG.run_guarded = real_guard, real_run
+
+def shimmer_checks():
+    """(Round 32, BUILD.md 7.37 Q1) soak/shimmer_hold.py on the host: no unit, no PC state read"""
+    sys.path.insert(0, os.path.join(HERE, "soak"))
+    import qual_soak as Q
+    import shimmer_hold as S
+    import mido
+    fw = fw_tables()
+    # qual_soak's load, the part both tools share, on a fake that records every write
+    class LoadU(Fake):
+        def __init__(self, fw):
+            super().__init__(fw); self.sel, self.params, self.glob, self.steps, self.presets = 0, {}, {}, {}, {}
+
+        def info(self):
+            return dict(super().info(), nstep=16)
+
+        def preset_number(self, eng, name): return {"VA BASS": 5, "TECHNO RAW": 2}[name]
+        def preset(self, t, e, pn): self.presets[t] = (e, pn)
+        def mix(self, t, m, level=None): return [t, 0, 64, m]
+        def step(self, t, i, notes=(), vel=100, time_=0, flags=0, hits=(0, 0, 0)): self.steps[(t, i)] = tuple(notes)
+        def select(self, t): self.sel = t
+        def get_global(self, g): return self.glob.get(g, 0)
+        def set_global(self, g, v): self.glob[g] = v; return v
+
+        def req(self, cmd, args=(), timeout=3.0):
+            if cmd == 3 and args[0] == 0:
+                v = UG.r14(list(args[2:4]))
+                self.params[(self.sel, args[1])] = v
+                return [0, args[1], args[2], args[3]]
+            return super().req(cmd, args, timeout)
+    lu = LoadU(fw)
+    slept = []
+    real_sleep = Q.time.sleep
+    Q.time.sleep = slept.append
+    try:
+        ids, div16, mono = Q.resolve_ids(lu, "selfcheck")
+        Q.write_load(lu, lu.info(), "SHIMR", div16, mono)
+    finally:
+        Q.time.sleep = real_sleep
+    rev, echo = Q.ID["REV"], Q.ID["DUB"]["ECHO"]
+    check(all(lu.params[(t, rev)] == 64 and lu.params[(t, echo)] == 0 for t in range(4)) and lu.glob[Q.ID["G_RTYPE"]] == Q.ID["TYPES"].index("SHIMR") == 2
+          and lu.glob[Q.ID["G_BPM"]] == 120 and lu.steps[(0, 0)] == (48,) and lu.steps[(1, 4)] == (36,) and lu.steps[(2, 2)] == (38,) and lu.steps[(3, 0)] == ()
+          and lu.params[(0, Q.ID["DUB"]["TIML"])] == 46 and lu.params[(0, Q.ID["VCE"])] == mono,
+          "shimmer: qual_soak's load (write_load, shared): REVERB 64 and ECHO 0 on every track, TYPE SHIMR, 120 BPM, the bass line and the lanes, DUB's taps")
+    rids = S.reverb_ids(ids)
+    check(list(rids) == list(S.REV_LABELS) and rids["TYPE"] == 37 and rids["SIZE"] == 38 and rids["PRE"] == 40 and rids["WIDE"] == 45,
+          f"shimmer: the reverb's globals by the firmware's descriptor: {rids}")
+    bad = Fake(fw); bad.gp[38]["label"] = "SIZ?"
+    try:
+        bi = UG.Ids(bad, "selfcheck"); bi.reverb_type()
+        S.reverb_ids(bi); refused = False
+    except SystemExit as e:
+        refused = "refusing" in str(e)
+    check(refused, "shimmer: a reverb global with another label refuses to run")
+    # the tail: a 1 kHz sine at -20 dBFS reads -20 in the 1 kHz band; noise decaying 20 dB/s reads that slope; the bands sum to the RMS
+    rate = 44100
+    t = np.arange(int(4.0 * rate)) / rate
+    sine = 0.1 * np.sqrt(2) * np.sin(2 * np.pi * 1000 * t)
+    b = S.octave_bands(sine[int(1.15 * rate):int(2.15 * rate)], rate)
+    check(abs(b["1000"] + 20.0) < 0.3 and max(v for k, v in b.items() if k != "1000") < -40, f"shimmer: octave bands of a -20 dBFS 1 kHz sine: {b}")
+    rng = np.random.default_rng(3)
+    noise = rng.normal(0, 0.05, len(t))
+    seg = noise[int(1.15 * rate):int(2.15 * rate)]
+    tot = 10 * np.log10(sum(10 ** (v / 10) for v in S.octave_bands(seg, rate).values()))
+    check(abs(tot - 20 * np.log10(np.sqrt(np.mean(seg ** 2)))) < 0.6, f"shimmer: the bands' powers sum to the segment's RMS ({tot:.2f} dB)")
+    t_mute = 1.0
+    env = np.where(t < t_mute, 1.0, 10 ** (-20 * (t - t_mute) / 20))
+    x = np.stack([noise * env, noise * env], axis=1)
+    m = S.tail_metrics(x, rate, t_mute)
+    d = m["decay_db"]
+    check(abs((d["0.5"] - d["1.5"]) - 20) < 1.0 and abs(m["decay_slope_db_s"] + 20) < 1.0 and set(m["bands_db"]) == {str(f) for f in S.BANDS},
+          f"shimmer: the decay at 0.5, 1, 1.5 s after the mute of noise falling 20 dB/s: {d}, slope {m['decay_slope_db_s']}")
+    # the control: its note 1 s before the mute, off half-way, inside return_capture's first wait; the second wait (the mute) untouched
+    ev = []
+    w = S.control_wait(lambda s: ev.append(("wait", round(s, 3))), lambda msg: ev.append((msg.type, msg.channel, msg.note, msg.velocity)))
+    w(8.0); w(2.0)
+    check(ev == [("wait", 7.0), ("note_on", 3, 38, 100), ("wait", 0.5), ("note_off", 3, 38, 0), ("wait", 0.5), ("wait", 2.0)],
+          f"shimmer: the control's note (track 4: channel 4, note 38, velocity 100) 1 s before the mute: {ev}")
+    # the verdict
+    flat = [-30.0, -30.4, -29.8, -30.9, -30.1, -29.6, -30.2]
+    falling = [-27.8, -28.5, -29.4, -30.0, -31.2, -32.6, -34.3]
+    cases = [((flat, [-25.0, -25.2], [-25.1, -24.9], True), "NOT REPRODUCED", "a flat return and control"),
+             ((falling, [-25.0], [-25.3], True), "REAL DROP", "the soak's 6.5 dB falling monotonically"),
+             ((flat, [-25.0, -25.0, -25.1], [-29.0, -28.6, -29.2], True), "REAL DROP", "a flat return but the control 4 dB lower"),
+             ((falling, [-25.0], [-25.3], False), "INVALID", "a real drop on a PC that was not quiet"),
+             ((flat, [-25.0], [-25.0], False), "INVALID", "a flat run on a PC that was not quiet"),
+             (([-28.0, -33.0, -27.5, -34.0, -28.2], [-25.0], [-25.0], True), "UNCLEAR", "a return jumping 6 dB down and back"),
+             (([-28.0, -29.0, -30.0, -31.5, -31.0], [-25.0], [-25.0], True), "UNCLEAR", "a monotonic fall of 3.0 dB (not more than 3)"),
+             ((flat, [-25.0], [], True), "UNCLEAR", "a flat return without the end's control"),
+             ((flat[:3] + [-180.0], [-25.0], [-25.0], True), "UNCLEAR", "a return at the floor (digital zero)"),
+             ((flat[:3] + [None], [-25.0], [-25.0], True), "UNCLEAR", "a capture missing")]
+    for args, want, what in cases:
+        v = S.judge(*args, times_min=list(range(0, 10 * len(args[0]), 10)))
+        check(v["verdict"] == want and (want != "INVALID" or "not quiet" in v["why"][0]), f"shimmer verdict: {what}: {v['verdict']} ({'; '.join(v['why'])[:120]})")
+    v = S.judge(falling, [-25.0], [-25.0], True, times_min=[0, 10, 20, 30, 40, 50, 60])
+    check(v["data_verdict"] == "REAL DROP" and v["slope_db_per_h"] < -5.5 and v["fall_db"] == 6.5, f"shimmer verdict: slope {v.get('slope_db_per_h')} dB/h, fall {v.get('fall_db')}")
+    src = open(os.path.join(HERE, "soak", "shimmer_hold.py")).read()
+    check(S.RW is Q.RW and (S.WATCH_PROC, S.WATCH_LOCKS, S.WATCH_JUMP, S.MARKER_PATH, S.WATCH_S) == ("/proc", Q.RW.LOCKS, Q.RW.JUMP_STATE, "/tmp/oc-soak-running", 2.0)
+          and src.index("busy = W.start_check()") < src.index("stale = M.claim(mk)") < src.index("W.start(WATCH_S)") < src.index("res = UG.run_guarded(g, body)")
+          < src.index("removed = M.release()") and "finally:\n        st[\"events\"] = W.stop()" in src,
+          "shimmer: qual_soak's watch and marker (run_watch.py): the PC checked before the marker, the marker before the guard (the backup), released in the finally")
+    check(src.index("Q.governor_line()") < src.index("Q.start_problem(tab, \"REV\", latch0)") < src.index("g.save(bank=Q.BANK)") < src.index("Q.write_load(")
+          < src.index("pre = Q.preflight(") < src.index('transport_stop("preflight")') < src.index('ctl0 = controls("control-start")')
+          < src.index('transport_stop("hold")') < src.index('ctl1 = controls("control-end")') and "Q.return_capture(u, f\"{A.out}/{A.label}-t{k:02d}\"" in src
+          and "Q.PcClock(u.send)" in src,
+          "shimmer: the governor read and the REV checks before the save, qual_soak's load, the soak's preflight, the control after it (stopped) and after the hold, qual_soak's capture every period, qual_soak's PcClock for ext")
+    p = subprocess.run([sys.executable, os.path.join(HERE, "soak", "shimmer_hold.py"), "--help"], capture_output=True, text=True)
+    check(p.returncode == 0 and "REAL DROP" in p.stdout and "NOT REPRODUCED" in p.stdout, "shimmer_hold.py --help")
+    for levels, want, during in (((0.03, 0.03, 0.03), "NOT REPRODUCED", None), ((0.03, 0.02, 0.012), "REAL DROP", None),
+                                 ((0.03, 0.03, 0.03), "INVALID", (5001, ["/opt/google/chrome/chrome", "https://example.org"])),
+                                 ((0.03, 0.02, 0.012), "INVALID", (4300, ["make", "suite-run"]))):
+        what = f"a mock run (fake unit, guard, captures, clock and /proc; tail levels {levels}" + (f", {during[1][0]} started mid-run" if during else "") + f"): {want}"
+        attempt("shimmer: " + what, lambda levels=levels, want=want, during=during: shimmer_mock_run(S, Q, LoadU, fw, levels, want, during))
+    for kw, want, what in ((dict(quiet="falling"), "UNCLEAR", "the tail still falling after 60 s: the control not judgeable"),
+                           (dict(ctl_floor=0.03), "UNCLEAR", "a control 4 dB over its floor (not 10): not judgeable"),
+                           (dict(clock="ext"), "NOT REPRODUCED", "--clock ext: the PC's clock, every clock counted (B1R1's conditions)")):
+        attempt(f"shimmer: a mock run, {what}: {want}", lambda kw=kw, want=want: shimmer_mock_run(S, Q, LoadU, fw, (0.03,) * 3, want, **kw))
+    q1_return_checks(Q, LoadU, fw)
+    attempt("shimmer: a suite at the start refuses before the marker and the backup", lambda: shimmer_mock_run(S, Q, LoadU, fw, (0.03,) * 3, "refused",
+                                                                                                      (4500, ["sh", "tests/run_tests.sh", "--fast"]), before=True))
+
+
+def mock_run_unit(LoadU, fw, clk, pcs, fx, uses_when_playing=None):
+    """(Round 32) a fake unit answering every command shimmer_hold.py and qual_soak.py's body send (on the fake clock `clk`; pcs["clk"]: the
+    fake PcClock whose clocks CLOCK_STATS counts); uses_when_playing: {module id: `uses` while the transport plays}"""
+    n5_ = lambda v: [(v >> (7 * j)) & 127 for j in range(5)]
+
+    class RunU(LoadU):
+        def __init__(self, fw):
+            super().__init__(fw); self.fx, self.sent, self.chain = fx, [], 0
+
+        def req(self, cmd, args=(), timeout=3.0):
+            a = list(args)
+            if cmd == 0 and a[:1] == [7]:
+                return [7, 0, 0, 0, 0, 0, 0, 0]
+            if cmd == 120:
+                raise TimeoutError("no MOD_INFO")
+            if cmd == 72 and a == [0, 7]:
+                return [14] + n5_(0) + n5_(0) + sum((n5_(v) for v in (2, 1, 3, 2, 0, 1)), []) + n5_(0) * 18
+            if cmd == 72:
+                return [0]
+            if cmd == 103:
+                return n5_(pcs["clk"].sent if pcs.get("clk") else 0) + [0] * 12
+            if cmd == 74:
+                self.chain = {1: self.chain, 2: 1, 3: 0}.get(a[0], self.chain)
+                return [a[0], 0, 0, self.chain]
+            if cmd == 2 and a[0] == 0:
+                return [0, a[1], *v14(self.params.get((self.sel, a[1]), 0))]
+            return super().req(cmd, args, timeout)
+
+        def modules(self): return None
+        def pack_state(self): return None
+        def send(self, m):
+            self.sent.append(m)
+            if m.type == "note_on":
+                self.note_t = clk["t"]
+        def stats(self, reset=False): return {"worst_us": 1500, "late": 0}
+
+        def trk_off(self, mask=None):
+            return {"arena": 100000, "used": 60000, "peak": 70000, "failures": 0, "state_bytes": [11000, 960, 960, 960], "blocks_waited": 0, "voices": [1, 0, 0, 0]}
+        def __getattribute__(self, k):
+            if k == "fx":
+                fx_ = object.__getattribute__(self, "_fx")
+                if not uses_when_playing:
+                    return fx_
+                d = object.__getattribute__(self, "__dict__")
+                ch = d.get("chain") or (pcs.get("clk") is not None and pcs["clk"].t1 is None)
+                return [dict(x, uses=uses_when_playing.get(x["id"], x["uses"]) if ch else x["uses"]) for x in fx_]
+            return object.__getattribute__(self, k)
+
+        def __setattr__(self, k, v):
+            object.__setattr__(self, "_fx" if k == "fx" else k, v)
+    u = RunU(fw)
+    u.note_t = None
+    return u
+
+
+def shimmer_mock_run(S, Q, LoadU, fw, levels, want, during=None, before=False, clock="int", quiet="settles", ctl_floor=0.0005):
+    """shimmer_hold.main on a fake unit (every command the run sends), a fake guard, fake recorders (the tail's level per capture from `levels`;
+    the quiet before a control settling at -66 dBFS or still falling 1 dB a second; a control's floor `ctl_floor` before its note, 0.05 after),
+    a fake clock (and for ext a fake PcClock): the rows, the controls, the state's parts, the verdict, the marker gone"""
+    import capture as C
+    fx = [{"id": 1, "kind": 1, "state": 7, "uses": 0}, {"id": 2, "kind": 2, "state": 7, "uses": 0}, {"id": 3, "kind": 3, "state": 7, "uses": 0}]
+    n5_ = lambda v: [(v >> (7 * j)) & 127 for j in range(5)]
+
+    clk = {"t": 0.0}
+    caps = {"n": 0, "quiet": 0}
+    pcs = {}
+    u = mock_run_unit(LoadU, fw, clk, pcs, fx)
+
+    class FakePcClock:
+        """48 clocks a second of the fake clock, each one received (CLOCK_STATS' pulses = sent)"""
+        def __init__(self, send):
+            self.gap_max_ms, self.stop_, self.t0, self.t1 = 21.0, threading.Event(), None, None
+
+        def start(self):
+            self.t0 = clk["t"]; pcs["clk"] = self
+
+        def stop(self):
+            self.t1 = clk["t"]
+
+        @property
+        def sent(self):
+            return int(((self.t1 if self.t1 is not None else clk["t"]) - self.t0) * 48) if self.t0 is not None else 0
+
+    class Rec:
+        def __init__(self, path, source="usb", seconds=None):
+            self.src, self.t0, self.path = source, clk["t"], str(path)
+
+        def start(self): return self
+
+        def stop(self):
+            rate = 44100 if self.src == "usb" else 48000
+            n = int((clk["t"] - self.t0 + 0.3) * rate)
+            rng = np.random.default_rng(caps["n"])
+            if self.src == "usb":
+                caps["n"] += 1
+                base = os.path.basename(self.path)
+                if "-quiet" in base:
+                    caps[base] = caps.get(base, 0) + 1          # (each control's quiet: from the stop, falling 1 dB a second when not settling)
+                    x = rng.normal(0, 0.0005 if quiet == "settles" else 0.05 * 10 ** (-caps[base] / 20), n)
+                elif "control" in base:
+                    t_note = (u.note_t or clk["t"]) - self.t0
+                    x = np.where(np.arange(n) / rate < t_note, rng.normal(0, ctl_floor, n), rng.normal(0, 0.05, n))
+                else:
+                    k = int(base.split("-t")[-1][:2])
+                    if during and not before and k == 1:
+                        fp.add(during[0], during[1], start=7000)
+                    x = rng.normal(0, levels[k], n)
+                return np.stack([x, x], axis=1), rate
+            return np.stack([rng.normal(0, 0.05, n)] * 2, axis=1), rate
+
+    class FG:
+        def __init__(self, tool, out, label, backup=True):
+            self.tool, self.u, self.done, self.left, self.on_restore, self.always, self.backup, self.verified = tool, None, [], [], [], [], None, None
+
+        def preflight(self):
+            self.u = u; return u
+
+        def save(self, bank=7):
+            self.done.append("saved"); return {"saved": True}
+
+        def restore(self):
+            for _, f in self.on_restore:
+                f()
+            self.verified = {"verify": "ok", "mismatches": []}; return True
+
+        def close(self): pass
+    real = (Q.time.monotonic, Q.time.sleep, C.Recorder, UG.Guard, S.WATCH_PROC, S.WATCH_LOCKS, S.WATCH_JUMP, S.MARKER_PATH, S.WATCH_S, Q.PcClock)
+    with tempfile.TemporaryDirectory() as d:
+        fp = FakeProc(os.path.join(d, "proc"))
+        me = os.getpid()
+        fp.add(me, ["python3", "tools/hw/soak/shimmer_hold.py", d, "M1"], start=2000)
+        fp.add(2511, ["/usr/libexec/jump/jumpconnect", "--service"]); fp.add(300, ["/opt/google/chrome/chrome"], start=500)
+        if during and before:
+            fp.add(during[0], during[1], start=900)
+        marker = os.path.join(d, "oc-soak-running")
+        try:
+            Q.time.monotonic = lambda: clk["t"]
+            Q.time.sleep = lambda x: clk.__setitem__("t", clk["t"] + max(x, 0.001))
+            C.Recorder, UG.Guard, Q.PcClock = Rec, FG, FakePcClock
+            S.WATCH_PROC, S.WATCH_LOCKS, S.WATCH_JUMP, S.MARKER_PATH, S.WATCH_S = fp.root, (), os.path.join(d, "jump-state.json"), marker, 0.05
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    rc = S.main([d, "M1", "--minutes", "20", "--period-min", "10", "--warmup-s", "120", "--control-reps", "1", "--clock", clock])
+                except SystemExit as e:
+                    rc = str(e)
+        finally:
+            Q.time.monotonic, Q.time.sleep, C.Recorder, UG.Guard, S.WATCH_PROC, S.WATCH_LOCKS, S.WATCH_JUMP, S.MARKER_PATH, S.WATCH_S, Q.PcClock = real
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        if before:
+            return (want == "refused" and isinstance(rc, str) and "not quiet" in rc and "run_tests.sh" in rc and not os.path.exists(marker)
+                    and u.sent == [] and not u.params)
+        lines = [json.loads(x) for x in open(os.path.join(d, "shimmer-M1.log"))]
+        rows = [x for x in lines if "k" in x and "return_db" in x]
+        ctl = [x for x in lines if str(x.get("name", "")).startswith("control-")]
+        out = lines[-1]
+        notes = [(m.type, m.channel, m.note) for m in u.sent]
+        parts = set(rows[0]["state"]) if rows else set()
+        errs = [k for r in rows for k, v in r["state"].items() if isinstance(v, dict) and "error" in v]
+        ok = (rc == 0 and len(rows) == 3 and [r["k"] for r in rows] == [0, 1, 2] and len(ctl) == 2 and not errs
+              and {"audio_stats", "arena", "effects_blocks", "fx_table", "reverb"} <= parts
+              and rows[0]["state"]["reverb"]["TYPE"] == "SHIMR" and rows[0]["state"]["reverb"]["REV send per track"] == [64] * 4
+              and rows[0]["state"]["fx_table"]["reverb_modes"]["id"] == 2 and set(rows[0]["bands_db"]) == {str(f) for f in S.BANDS}
+              and set(rows[0]["decay_db"]) == {"0.5", "1.0", "1.5"} and notes == [("note_on", 3, 38), ("note_off", 3, 38)] * 2
+              and out["verdict"]["verdict"] == want and out["marker_removed"] and not os.path.exists(marker)
+              and (not during or (out["invalid_events"] and out["invalid_events"][0]["pid"] == during[0] and out["verdict"]["data_verdict"] != "INVALID"))
+              and (bool(during) != out["pc_quiet"]) and u.chain == 0
+              and any(x.get("preflight") == "DESIGN VALID" for x in lines)
+              and all(c.get("judgeable") == (quiet == "settles" and ctl_floor < 0.005) for c in ctl)
+              and (quiet == "settles" or all(c["quiet"]["seconds"] >= 60 and not c["quiet"]["settled"] for c in ctl))
+              and (want != "UNCLEAR" or any("not judgeable" in w for w in out["verdict"]["why"]))
+              and (clock != "ext" or (out["verdict"]["all_clocks_received"] is True and all("clock" in r and r["clocks_sent"] > 0 for r in rows)
+                                      and u.glob.get(2) == 1)))
+        if not ok:
+            print("     mock run:", rc, len(rows), len(ctl), errs, parts, notes, out.get("verdict", {}).get("verdict"), out.get("verdict", {}).get("why"), out.get("marker_removed"))
+        return ok
+
+
+NOV23_RUNS = ([-29.1, -29.6, -31.25, -32.17, -26.54, -28.91, -30.43, -27.75, -28.04, -31.82, -27.19, -28.16, -29.31],
+              [-31.07, -24.65, -28.7, -32.84, -28.95, -32.68, -28.93, -29.08, -31.17, -30.96, -29.86, -29.32, -30.42])
+
+
+def q1_return_checks(Q, LoadU, fw):
+    """(Round 32, BUILD.md 7.37, the owner's decision of November 24 on Q1's return rule: fixed) the rule and qual_soak.py's 13 captures"""
+    if not hasattr(Q, "return_rule"):
+        check(False, "Q1 return: qual_soak.py has return_rule (BUILD.md 7.37, the owner's decision of November 24)")
+        return
+    t = [k / 6 for k in range(13)]
+    r1, r2 = (Q.return_rule(r, t) for r in NOV23_RUNS)
+    check(r1["ok"] and r2["ok"] and (r1["diff_db"], r1["slope_db_per_h"], r2["diff_db"], r2["slope_db_per_h"]) == (1.76, 0.71, -1.73, -0.64),
+          f"Q1 return: Nov 23's two shimmer_hold runs pass (diff {r1['diff_db']} / {r2['diff_db']} dB, slope {r1['slope_db_per_h']} / {r2['slope_db_per_h']} dB/h)")
+    check((Q.RETURN_DIFF_DB, Q.RETURN_SLOPE_DB_H, Q.RETURN_MEAN_N) == (4.8, 2.6, 3), "Q1 return: the tolerances 4.8 dB and 2.6 dB/h, means of 3 (fixed)")
+    base = NOV23_RUNS[0]
+    drop = [r - (6.0 if k >= 9 else 0.0) for k, r in enumerate(base)]
+    d = Q.return_rule(drop, t)
+    check(not d["ok"], f"Q1 return: a sustained 6 dB drop over the last third of Nov 23's run 1 fails (diff {d['diff_db']} dB, slope {d['slope_db_per_h']} dB/h: {d['why']})")
+    step = [-30.0 - (6.0 if k >= 9 else 0.0) for k in range(13)]
+    d2 = Q.return_rule(step, t)
+    check(not d2["ok"] and len(d2["why"]) == 2, f"Q1 return: the same drop on a flat return fails on both the means and the slope ({d2['why']})")
+    tilt = [-30.0 - 2.8 * x for x in t]
+    d3 = Q.return_rule([v + (0.9 if k % 2 else -0.9) for k, v in enumerate(tilt)], t)
+    check(not d3["ok"] and any("slope" in w for w in d3["why"]), f"Q1 return: a steady 2.8 dB/h tilt fails on its slope ({d3['why']})")
+    check(not Q.return_rule(base[:12] + [-180.0], t)["ok"], "Q1 return: a capture at the floor fails")
+    # (the review of bffb10c5) a capture that failed as qual_soak keeps it: return_db None, its time, its error -> the rule not judgeable
+    kept = [{"name": f"cap-s{k:02d}", "return_db": r, "t_min": 10.0 * k} for k, r in enumerate(base)]
+    kept[5] = {"name": "cap-s04", "return_db": None, "dac_silences": 0, "usb_holes": 0, "error": "RuntimeError('arecord ended')", "t_min": 50.0}
+    m = Q.return_rule(*Q.return_series(kept))
+    check(not m["ok"] and m["judgeable"] is False and m["n"] == 13 and any("not judgeable" in w for w in m["why"])
+          and any("not judgeable" in w for w in Q.soak_problems({"late_halves": 0, "dac_silences": 0, "dub_running_at_end": True, "uses_1_every_row": True,
+                                                                  "return_rule_ok": False, "return_rule": m, "all_clocks_received": None, "row_errors": 0},
+                                                                 {"answering_at_end": "v"}, "int", {"verify": "ok"}, [], True)),
+          f"Q1 return: a failed capture (as qual_soak keeps it) makes the rule not judgeable for the run, said in PASS_MARK_fails: {m['why']}")
+    # (the review) the DAC-silence scan leaves out the deliberate mute and its tail, and keeps everything before it
+    rng = np.random.default_rng(5)
+    ra_ = 48000
+    xa = np.stack([rng.normal(0, 0.1, 10 * ra_)] * 2, axis=1)
+    xa[int(8.0 * ra_):] *= 10 ** (-50 / 20)                          # (the mute at 8 s: a tail sinking toward the floor)
+    xin = xa.copy(); xin[int(9.0 * ra_):int(9.0 * ra_) + 96] = 0.0; xin[int(9.0 * ra_) - 96:int(9.0 * ra_)] *= 10 ** (45 / 20); xin[int(9.0 * ra_) + 96:int(9.0 * ra_) + 192] *= 10 ** (45 / 20)
+    xout = xa.copy(); xout[int(3.0 * ra_):int(3.0 * ra_) + 96] = 0.0
+    xu = np.stack([rng.normal(0, 0.1, 10 * 44100)] * 2, axis=1)
+    pin, pout, pall = Q.analyse_pair(xin, ra_, xu, 44100, mute_from_s=8.0), Q.analyse_pair(xout, ra_, xu, 44100, mute_from_s=8.0), Q.analyse_pair(xout, ra_, xu, 44100)
+    check(pin["dac_silences"] == 0 and Q.analyse_pair(xin, ra_, xu, 44100)["dac_silences"] >= 1 and pout["dac_silences"] >= 1 and pall["dac_silences"] == pout["dac_silences"] and pin["dac_scan_s"] == 7.95,
+          f"Q1 DAC silences: a 2 ms gap in the mute (a silence by the old scan) is not counted ({pin['dac_silences']}), one at 3 s still is ({pout['dac_silences']}), the scan to 7.95 s")
+    for label, kw, want in (("flat", {}, True), ("6 dB down over the last third", {"drop_from": 9}, False),
+                            ("a capture failing (arecord) at 40 minutes: the row kept, the rule not judgeable", {"raise_at": 4}, "unjudgeable"),
+                            ("a DAC silence in one capture's playing part: still a fail", {"gap_outside": 6}, "dac")):
+        attempt(f"Q1 return: qual_soak.py's run on a fake unit takes 13 captures in 120 minutes; {label}",
+                lambda kw=kw, want=want: q1_mock_run(Q, LoadU, fw, want=want, **kw))
+
+
+def q1_mock_run(Q, LoadU, fw, drop_from=None, want=True, raise_at=None, gap_outside=None):
+    """qual_soak.main --fx REV --clock int, 120 minutes on a fake unit, guard, recorders, clock and /proc; the k-th return capture's level from
+    Nov 23's run 1 (6 dB lower from capture drop_from on); every capture's AUDIO4c with a 2 ms gap in its mute (not a silence), capture
+    gap_outside with one at 3 s too (a silence); capture raise_at's USB recorder failing -> 13 captures, the rule as `want`"""
+    import capture as C
+    import types
+    fx = [{"id": 1, "kind": 1, "state": 7, "uses": 0}, {"id": 2, "kind": 2, "state": 7, "uses": 0}, {"id": 3, "kind": 3, "state": 7, "uses": 0}]
+    clk, pcs, ncap = {"t": 0.0}, {}, {"n": 0}
+    u = mock_run_unit(LoadU, fw, clk, pcs, fx, uses_when_playing={1: 1, 2: 1})
+
+    class Rec:
+        def __init__(self, path, source="usb", seconds=None):
+            self.src, self.t0, self.path = source, clk["t"], str(path)
+
+        def start(self): return self
+
+        def stop(self):
+            rate = 44100 if self.src == "usb" else 48000
+            n = int((clk["t"] - self.t0 + 0.3) * rate)
+            rng = np.random.default_rng(len(self.path))
+            lev = 0.05
+            if self.src == "audio4c" and "-cap-" in os.path.basename(self.path):
+                x = rng.normal(0, lev, n)
+                x[int(9.0 * rate):] *= 10 ** (-40 / 20)
+                x[int(9.0 * rate):int(9.0 * rate) + 96] = 0.0
+                if gap_outside is not None and ncap["n"] == gap_outside:
+                    x[int(3.0 * rate):int(3.0 * rate) + 96] = 0.0
+                return np.stack([x, x], axis=1), rate
+            if self.src == "usb" and "-cap-" in os.path.basename(self.path):
+                k = ncap["n"]; ncap["n"] += 1
+                if k == raise_at:
+                    raise RuntimeError("mock: arecord on hw:FM1,0 ended")
+                db_ = NOV23_RUNS[0][min(k, 12)] - (6.0 if drop_from is not None and k >= drop_from else 0.0)
+                lev = 10 ** (db_ / 20)
+            x = rng.normal(0, lev, n)
+            return np.stack([x, x], axis=1), rate
+
+    class FG:
+        def __init__(self, tool, out, label, backup=True):
+            self.tool, self.u, self.done, self.left, self.on_restore, self.always, self.backup, self.verified = tool, None, [], [], [], [], None, None
+
+        def preflight(self):
+            self.u = u; return u
+
+        def save(self, bank=7):
+            self.done.append("saved"); return {"saved": True}
+
+        def restore(self):
+            for _, f in self.on_restore:
+                f()
+            self.verified = {"verify": "ok", "mismatches": []}; return True
+
+        def close(self): pass
+
+    class Pop:
+        def __init__(self, *a, **k): pass
+        def terminate(self): pass
+        def wait(self, timeout=None): return 0
+        def kill(self): pass
+    real = (Q.time.monotonic, Q.time.sleep, C.Recorder, UG.Guard, Q.subprocess, Q.WATCH_PROC, Q.WATCH_LOCKS, Q.WATCH_JUMP, Q.MARKER_PATH, Q.WATCH_S, sys.argv)
+    term0, hup0 = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)
+    with tempfile.TemporaryDirectory() as d:
+        fp = FakeProc(os.path.join(d, "proc"))
+        fp.add(os.getpid(), ["python3", "tools/hw/soak/qual_soak.py", d, "Q1M"], start=2000)
+        try:
+            Q.time.monotonic = lambda: clk["t"]
+            Q.time.sleep = lambda x: clk.__setitem__("t", clk["t"] + max(x, 0.001))
+            C.Recorder, UG.Guard = Rec, FG
+            Q.subprocess = types.SimpleNamespace(Popen=Pop, run=subprocess.run, TimeoutExpired=subprocess.TimeoutExpired)
+            Q.WATCH_PROC, Q.WATCH_LOCKS, Q.WATCH_JUMP, Q.MARKER_PATH, Q.WATCH_S = fp.root, (), os.path.join(d, "jump-state.json"), os.path.join(d, "oc-soak-running"), 0.05
+            sys.argv = ["qual_soak.py", d, "Q1M", "--clock", "int", "--fx", "REV", "--sample-s", "2"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    rc = Q.main()
+                except SystemExit as e:
+                    rc = str(e)
+        finally:
+            (Q.time.monotonic, Q.time.sleep, C.Recorder, UG.Guard, Q.subprocess, Q.WATCH_PROC, Q.WATCH_LOCKS, Q.WATCH_JUMP, Q.MARKER_PATH, Q.WATCH_S, sys.argv) = real
+            signal.signal(signal.SIGTERM, term0); signal.signal(signal.SIGHUP, hup0)
+        lines = [json.loads(x) for x in open(os.path.join(d, "qual-Q1M.log"))]
+        caps = [x for x in lines if str(x.get("name", "")).startswith("cap-")]
+        parts = next((x["pass_mark_parts"] for x in lines if "pass_mark_parts" in x), {})
+        out = next((x for x in reversed(lines) if "VERDICT" in x), {})
+        rule = parts.get("return_rule") or {}
+        fails = out.get("PASS_MARK_fails") or []
+        rows = [x for x in lines if "interval_late" in x and "t_min" in x]
+        ok = (len(caps) == 13 and ncap["n"] == 13 and parts.get("return_captures") == 13 and rule.get("n") == 13 and len(rows) == 11
+              and rule.get("times_h", [None])[0] == 0.0 and 1.95 <= rule["times_h"][-1] <= 2.0
+              and all(abs(b - a - 1 / 6) < 0.01 for a, b in zip(rule["times_h"][:12], rule["times_h"][1:12]))
+              and parts.get("uses_1_every_row") is True and out.get("VERDICT") in ("PASS", "FAIL") and os.path.exists(os.path.join(d, ".trackerignore"))
+              and parts.get("row_errors") == 0)
+        if want in (True, False):
+            ok = ok and parts.get("return_rule_ok") is want and (any("the return rule" in f for f in fails) is (not want)) and parts.get("dac_silences") == 0
+        elif want == "unjudgeable":
+            bad = [r for r in rows if (r.get("return") or {}).get("error")]
+            ok = (ok and rule.get("judgeable") is False and any("not judgeable" in f for f in fails) and parts.get("return_capture_errors") == 1
+                  and len(bad) == 1 and bad[0]["return"]["return_db"] is None and "dub" in bad[0] and bad[0]["t_min"] == 40.0)
+        elif want == "dac":
+            ok = ok and parts.get("dac_silences", 0) >= 1 and any("DAC silences" in f for f in fails) and parts.get("return_rule_ok") is True
+        if not ok:
+            print("     q1 mock:", rc, len(caps), ncap, len(rows), rule.get("why"), fails, out.get("VERDICT"), parts.get("dac_silences"), parts.get("row_errors"))
+        return ok
 
 
 if __name__ == "__main__":

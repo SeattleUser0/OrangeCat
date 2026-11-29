@@ -82,7 +82,8 @@ def n7(r, o, k=5): return sum(r[o + j] << (7 * j) for j in range(k))
 
 def dubstate(u):
     r = u.req(72, [0, 7], timeout=3.0); f = [n7(r, 1 + 5 * i) for i in range((len(r) - 1) // 5)]
-    return {"full": f[0], "gov": f[1], "i1": dict(zip(("st", "rdy", "have", "R", "hold", "run"), f[2:8]))}
+    inst = [dict(zip(("st", "rdy", "have", "R", "hold", "run"), f[2 + 6 * k:8 + 6 * k])) for k in range(4) if len(f) >= 8 + 6 * k]   # (schema 14: the four tracks' instances)
+    return {"full": f[0], "gov": f[1], "i1": inst[0], "inst": inst}
 
 
 def memory(u):
@@ -511,6 +512,12 @@ def run(u, name, cell, late_allow=0):
         row = refused_row(name, cell, exp, wait)
         row["ok"], row["why"] = row_ok(row)
         return row
+    if not dub:                                          # (7.37, Nov 22) a cell without DUB: tracks_setup wrote ECHO 0 on every track; DUB's instances out first
+        wait = wait_dub_out(u)
+        if not wait["out"]:
+            row = refused_row(name, cell, exp, wait, dub=False)
+            row["ok"], row["why"] = row_ok(row)
+            return row
     late_allow = max(late_allow, waited_allowance(cell, wait))   # (7.37, Nov 21 review) DUB waited back in: the window empty, "the first after the mix changed"
     ra = capture.Recorder(f"{OUT}/{LABEL}-{name}-a4c.wav", "audio4c").start()
     ru = capture.Recorder(f"{OUT}/{LABEL}-{name}-usb.wav", "usb").start()
@@ -639,11 +646,30 @@ def wait_dub_ready(u, limit_s=None, poll_s=1.0, clock=time.monotonic, sleep=time
     return {"ready": dub_ready(d), "waited_s": round(clock() - t0, 1), "limit_s": limit_s, "first": first, "last": d, "polls": n}
 
 
-def refused_row(name, cell, exp, wait):
-    """(7.37, Nov 21) a DUB cell whose DUB did not come back: refused, not judgeable; nothing played, its expected onsets count against the total"""
+def dub_out(d):
+    """(7.37, Nov 22) every DUB instance out: none running (st 2), none holding memory (have 0); None (no reply): not out"""
+    return bool(d) and bool(d.get("inst")) and all(i["st"] != 2 and i["have"] == 0 for i in d["inst"])
+
+
+def wait_dub_out(u, limit_s=None, poll_s=1.0, clock=time.monotonic, sleep=time.sleep):
+    """(7.37, Nov 22) before a cell without DUB (ECHO 0 on every track, the transport stopped): wait up to limit_s (DUB_WAIT_S) until every DUB
+    instance is out. On the unit (gate2 r19) heavy:0 followed light:1 with DUB still running (st 2, have 4): the governor evicted it during
+    the cell (gov 3 -> 4) and the cell had 3 late halves: it measured heavy:0 with DUB, not heavy:0.  -> {"out", "waited_s", "first", "last", "polls"}"""
+    limit_s = DUB_WAIT_S if limit_s is None else limit_s
+    t0 = clock(); first = d = dub_read(u); n = 1
+    while not dub_out(d) and clock() - t0 < limit_s:
+        sleep(poll_s); d = dub_read(u); n += 1
+    return {"out": dub_out(d), "waited_s": round(clock() - t0, 1), "limit_s": limit_s, "first": first, "last": d, "polls": n}
+
+
+def refused_row(name, cell, exp, wait, dub=True):
+    """(7.37, Nov 21/22) a DUB cell whose DUB did not come back, or a cell without DUB whose DUB did not go out: refused, not judgeable; nothing
+    played, its expected onsets count against the total"""
+    what = (f"DUB did not come back with its memory in {wait['limit_s']:.0f} s before the cell" if dub
+            else f"DUB's instances did not go out (ECHO 0 on every track) in {wait['limit_s']:.0f} s before this cell without DUB")
     return {"name": name, "cell": ":".join(cell), "passes": PASSES, "expected": sum(1 for e in exp if e["req"]), "matched": 0, "missed": None,
-            "late": None, "dub_cell": True, "dub_evicted": None, "dub_wait": wait, "dub_before": wait["last"],
-            "refused": f"refused, not judgeable: DUB did not come back with its memory in {wait['limit_s']:.0f} s before the cell (last state {wait['last']})"}
+            "late": None, "dub_cell": bool(dub), "dub_evicted": None, "dub_wait": wait, "dub_before": wait["last"],
+            "refused": f"refused, not judgeable: {what} (last state {wait['last']})"}
 
 
 def cell_totals(rows):
