@@ -41,6 +41,10 @@ tables (web/app/lib/fw_tables.js, generated from tests/web_tables.c with the Nig
      (Q1 return, BUILD.md 7.37, the owner's decision of November 24, fixed) qual_soak.return_rule: Nov 23's two runs pass, a sustained 6 dB
      drop over the last third fails, a steady 2.8 dB/h tilt fails, a floor or missing capture fails; qual_soak.main on the fake bench: 13
      captures in 120 minutes, every 10 minutes, the rule in the pass-mark parts and PASS_MARK_fails
+ 13. (Round 32, r32-rect; rect_checks, RECT_ONLY=1) rectest.py on MockPanel (oc_hw_test.c's replies over a model of the candidate's sheet: one
+     row a UI frame): the r11 knob counts reproduce Nov 27's Shift right for Clear; every row by its name (ui_popup.c SHEET_PATTERN), its word
+     read back; another row's word refuses (nothing more pressed); a lost page reply asked again, TRACKER by its title, kept; every failed row's
+     why; the extra onsets placed inside or outside the played notes
   ~/fm1-hw/hwvenv/bin/python3 tools/hw/qual_selfcheck.py        (exit 0: every check passed)
 """
 import contextlib
@@ -715,8 +719,11 @@ def cdp_retry_checks(driver=os.path.join(HERE, "cdp_install.mjs")):
 
 
 def main():
-    if os.environ.get("WATCH_ONLY"):                     # (Round 32) only the quiet-PC checks (no unit, no browser, no node)
-        watch_checks()
+    if os.environ.get("WATCH_ONLY") or os.environ.get("RECT_ONLY"):
+        if os.environ.get("WATCH_ONLY"):                 # (Round 32) only the quiet-PC checks (no unit, no browser, no node)
+            watch_checks()
+        if os.environ.get("RECT_ONLY"):                  # (Round 32, r32-rect) only rectest.py's sheet and surface checks
+            rect_checks()
         print(f"\n{len(FAILS)} failed" if FAILS else "\nevery check passed")
         return 1 if FAILS else 0
     if os.environ.get("REMOTE_ONLY"):                    # (Round 32) only the unattended-objects checks (no Chrome, no node page)
@@ -826,6 +833,7 @@ def main():
     remote_checks()
     watch_checks()
     shimmer_checks()
+    rect_checks()
     print(f"\n{len(FAILS)} failed" if FAILS else "\nevery check passed")
     return 1 if FAILS else 0
 
@@ -3213,6 +3221,285 @@ def q1_mock_run(Q, LoadU, fw, drop_from=None, want=True, raise_at=None, gap_outs
         if not ok:
             print("     q1 mock:", rc, len(caps), ncap, len(rows), rule.get("why"), fails, out.get("VERDICT"), parts.get("dac_silences"), parts.get("row_errors"))
         return ok
+
+
+# ---------------------------------------------------------------------------------------------------- (Round 32, r32-rect) rectest's sheet
+class MockPanel:
+    """the OC_HW_TEST surface as firmware/src/oc_hw_test.c answers it (hwt_state's bytes, op by op), over a model of what the candidate's
+    UI does with it: pages by index (titles; an index the firmware refuses answers rc 1), the pattern's sheet opened by OCT+ held 700 ms,
+    one row a UI frame whatever the knob's count (ui_popup.c sheet_input), the rows' words (seq_tools.c, ui_input.c), Clear pattern's
+    question (cf_refused: NOTHING TO CLEAR on an empty bank), and the recorded notes op 6 reads. A fake clock: frames every 20 ms of it"""
+    BUTTONS = {"FX": 2, "SCL": 3, "ENV": 4, "LFO": 5, "EDIT": 6, "GLO": 7, "HOME": 8, "SAVE": 9, "ARP": 10, "SEQ": 11, "PLAY": 12, "REC": 13, "OCT-": 0, "OCT+": 1}
+    KNOBS = [(0, 1), (1, 1), (6, 1), (2, 1), (3, 1), (4, 1), (5, 1)]          # (surface.log of Nov 27: SELECT ALGORITHM PRESETS K1..K4)
+    WORDS = {"Quantize": "NOTES QUANTIZED", "Shift right": "SHIFTED RIGHT", "Shift left": "SHIFTED LEFT", "Reverse": "REVERSED",
+             "Copy lane": "LANE COPIED", "Paste lane": "LANE PASTED"}
+
+    def __init__(self, rows, clock, lose=(), skip_detent=None, motion=0):
+        self.rows, self.clock, self.lose, self.skip_detent = list(rows), clock, list(lose), skip_detent
+        self.titles = {i: f"PAGE {i}" for i in range(100)}
+        self.titles.update({22: "LFO 2", 56: "TRACKER", 57: "GRID", 19: "ENV"})
+        self.hidden = {30, 31, 57}
+        self.page, self.home, self.msg, self.forced = 127, True, "LOADED", set()
+        self.enc = [0] * 7
+        self.sheet, self.sel, self.confirm = False, 0, None
+        self.t_last, self.oct_t0, self.oct_held_fired = clock["t"], None, False
+        self.recorded = {}                                # step -> [(note, vel, on, dur, ex)]
+        self.steps = {}                                   # step -> notes (the bank's written steps)
+        self.motion, self.log, self.page_reqs, self.detents = motion, [], 0, 0
+        self.cursor, self.tk_col, self.tk_fx, self.flags = 0, 0, 0, {}  # (TRACKER: KNOB 1 the step, 2 the column, 3 the effect, 4 SLIDE on the cursor's step)
+
+    def say(self, w): self.msg = w
+
+    def frames(self):
+        while self.clock["t"] - self.t_last >= 0.02:
+            self.t_last += 0.02
+            self.frame()
+
+    def frame(self):
+        k1, k2, k3, k4 = self.enc[2], self.enc[3], self.enc[4], self.enc[5]; self.enc = [0] * 7
+        if not self.sheet and not self.home and self.titles[self.page] == "TRACKER":
+            self.cursor = (self.cursor + k1) % 64
+            self.tk_col = max(0, min(5, self.tk_col + k2)); self.tk_fx = max(0, min(5, self.tk_fx + k3))
+            if k4 and self.tk_col == 5 and self.tk_fx == 4:
+                self.flags[self.cursor] = (self.flags.get(self.cursor, 0) | 2) if k4 > 0 else (self.flags.get(self.cursor, 0) & ~2)
+        if self.sheet and k2:
+            self.sel = max(0, min(len(self.rows) - 1, self.sel + (1 if k2 > 0 else -1)))
+        if 1 in self.forced and self.oct_t0 is not None and not self.oct_held_fired and self.clock["t"] - self.oct_t0 > 0.7:
+            self.oct_held_fired = True
+            if not self.home and self.titles[self.page] == "TRACKER":
+                self.sheet, self.sel = True, 0           # (sheet_open: pop.sel = 0)
+
+    def oct_tap(self):
+        if self.confirm:
+            if self.confirm == "Clear pattern":
+                self.recorded.clear(); self.steps.clear(); self.say("PATTERN CLEARED")
+            elif self.confirm == "Clear motion":
+                self.motion = 0; self.say("MOTION CLEARED")
+            self.confirm = None
+            return
+        if self.sheet:
+            r = self.rows[self.sel]; self.sheet = False
+            self.log.append(r)
+            if r == "Clear pattern":
+                if not self.recorded and not self.steps: self.say("NOTHING TO CLEAR")
+                else: self.confirm = r
+            elif r == "Clear motion":
+                if not self.motion: self.say("NOTHING TO CLEAR")
+                else: self.confirm = r
+            else:
+                if r in ("Shift right", "Shift left") and self.recorded:
+                    d = 1 if r == "Shift right" else -1
+                    self.recorded = {(k + d) % 64: v for k, v in self.recorded.items()}
+                self.say(self.WORDS.get(r, r.upper()))
+
+    def state(self, op, rc):
+        m = sum(1 << i for i in self.forced)
+        out = [op, rc] + [(m >> (7 * j)) & 127 for j in range(6)] + [self.page if not self.home else 127, 8, 0]
+        out += [3, 5] + list(self.msg.encode()) + [0]
+        out += [self.BUTTONS[l] for l in ("FX", "SCL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+")]
+        for e, d in self.KNOBS: out += [e, d]
+        fxv = (b"ON" if self.flags.get(self.cursor, 0) & 2 else b"OFF") if self.tk_fx == 4 else b"OFF"
+        out += list(("HOME" if self.home else self.titles[self.page]).encode()) + [0] + [self.cursor, self.tk_col, self.tk_fx] + list(fxv) + [0, self.cursor]
+        return out
+
+    def req(self, cmd, args=(), timeout=3.0):
+        self.frames()
+        a = list(args)
+        if cmd == 30:
+            st = self.steps.get(a[1], ())
+            return [a[0], a[1], len(st)] + list(st) + [0] * (4 - len(st)) + [0, self.flags.get(a[1], 0), 100, 0, 0, 0]
+        if cmd == 27:
+            return [a[0] if a else 0]
+        assert cmd == 108, cmd
+        for i, (op, arg) in enumerate(self.lose):
+            if a[0] == op and (arg is None or a[1:2] == [arg]):
+                self.lose.pop(i)
+                raise TimeoutError(f"mock: the reply to 108 {a} lost")
+        op, rc = a[0], 0
+        if op == 1:
+            self.forced.add(a[1])
+            if a[1] == 1: self.oct_t0, self.oct_held_fired = self.clock["t"], False
+        elif op == 2:
+            self.forced.discard(a[1])
+            if a[1] == 1:
+                if not self.oct_held_fired: self.oct_tap()
+                self.oct_t0 = None
+        elif op == 3:
+            self.detents += 1
+            if self.skip_detent is not None and self.detents == self.skip_detent:
+                pass                                     # (a detent the scan did not take)
+            else:
+                self.enc[a[1]] += (a[2] | a[3] << 7) - 8192
+        elif op == 4:
+            self.page_reqs += 1
+            if a[1] == 127: self.home = True
+            elif a[1] in self.titles and a[1] not in self.hidden: self.home, self.page = False, a[1]
+            else: rc = 1
+        elif op == 6:
+            out = self.state(op, 0)
+            ev = self.recorded.get(a[2], []) if a[1] == 0 else []
+            out.append(len(ev))
+            for n, v, on, du, ex in ev:
+                out += [n, v, on & 127, (on >> 7) & 127, on >> 14, du & 127, (du >> 7) & 127, du >> 14, ex]
+            return out
+        return self.state(op, rc)
+
+    def select(self, t): return [t]
+    def get_step(self, t, i): return self.req(30, [t, i])[2:]
+
+
+def S_harm_fallback(R):
+    S_ = R.S
+    return S_.harm_set(60, 48) == [3 * S_.hz(60)] and any(abs(3 * S_.hz(60) - 6 * S_.hz(48)) < 0.01 for _ in [0])
+
+
+def S_hz(note):
+    return 440.0 * 2 ** ((note - 69) / 12)
+
+
+def rect_checks():
+    """(Round 32, r32-rect: Q2's bench cells of November 27 on the candidate b00462b6) rectest.py's sheet by its rows' names, the pages by
+    their titles, the lost reply asked again, every failed row's why, the extras classified; on MockPanel (oc_hw_test.c's replies)"""
+    sys.argv = ["rectest.py"]
+    import rectest as R
+    import hw_test as HT
+    rows = R.sheet_rows()
+    check(rows == ["Quantize", "Shift right", "Shift left", "Reverse", "Clear pattern", "Clear motion"],
+          f"rect: the pattern's sheet's rows from ui_popup.c SHEET_PATTERN: {rows}")
+    seqsrc = open(os.path.join(REPO, "firmware", "src", "seq_tools.c")).read()
+    check('{"SHIFTED RIGHT", "SHIFTED LEFT", "REVERSED"}' in seqsrc and all(R.ROW_WORD[k] in open(os.path.join(REPO, "firmware", "src", f)).read()
+          for k, f in (("Clear pattern", "ui_input.c"), ("Clear motion", "ui_input.c"), ("Quantize", "note_tools.c"))),
+          "rect: the rows' words are the firmware's (seq_tools.c DONE, ui_input.c PATTERN CLEARED / MOTION CLEARED, note_tools.c NOTES QUANTIZED)")
+    clk = {"t": 0.0}
+
+    def bench(**kw):
+        m = MockPanel(kw.pop("rows", rows), clk, **kw)
+        srf = HT.Surface.__new__(HT.Surface); srf.u, srf.map = m, HT.parse(m.req(108, [0]))
+        return m, srf
+    real_sleep = R.time.sleep
+    R.time.sleep = HT.time.sleep = lambda x: clk.__setitem__("t", clk["t"] + max(x, 0.0))
+    try:
+        # the Nov 27 form on the model: KNOB 2 -10 then +4 moves one row each way: Clear pattern runs Shift right (the notice of rec.log)
+        m, srf = bench()
+        m.recorded = {0: [(36, 100, 0, 32768, 0)], 9: [(60, 100, 16384, 32768, 0)]}
+        srf.page(56); srf.press("OCT+"); R.time.sleep(1.1); srf.release("OCT+"); R.time.sleep(0.25)
+        srf.turn("K2", -10); R.time.sleep(0.1); srf.turn("K2", 4); R.time.sleep(0.15); srf.tap("OCT+"); R.time.sleep(0.3); srf.tap("OCT+"); R.time.sleep(0.4)
+        check(srf.state()["notice"] == "SHIFTED RIGHT" and m.recorded, "rect: the model reproduces Nov 27: the r11 knob counts ran Shift right for Clear pattern, the take left")
+        # the rows by name
+        for name, word in (("Shift right", "SHIFTED RIGHT"), ("Shift left", "SHIFTED LEFT"), ("Reverse", "REVERSED"), ("Quantize", "NOTES QUANTIZED")):
+            m, srf = bench(); m.recorded = {2: [(48, 100, 0, 1 << 16, 0)]}
+            r = R.pattern_sheet(srf, m, name)
+            check(r["ok"] and r["notice"] == word and m.log == [name], f"rect: {name} by its name: the sheet ran {m.log}, the screen {r['notice']!r}")
+        m, srf = bench(); m.recorded = {0: [(36, 100, 0, 32768, 0)], 9: [(60, 100, 16384, 32768, 0)]}; m.steps = {3: (48,)}
+        r = R.clear_take(srf, m, None)
+        check(r["ok"] and r["notice"] == "PATTERN CLEARED" and r["left_recorded"] == 0 and r["left_steps"] == [] and m.log == ["Clear pattern"],
+              f"rect: Clear pattern by its name, its question answered, the bank read back empty: {r.get('why')} {m.log}")
+        m, srf = bench(); m.recorded = {0: [(36, 100, 0, 32768, 0)]}; m.msg = "PATTERN CLEARED"
+        r = R.clear_take(srf, m, None)
+        check(r["ok"] and r["left_recorded"] == 0, "rect: Clear pattern judged by the bank read back when the notice was already PATTERN CLEARED (rec's second replicate)")
+        # refusals: the screen says another row
+        m, srf = bench(rows=["Copy lane", "Paste lane"] + rows); m.recorded = {2: [(48, 100, 0, 1 << 16, 0)]}
+        r = R.pattern_sheet(srf, m, "Shift right")
+        check(not r["ok"] and "LANE PASTED" in r["why"], f"rect: a sheet with other rows (the drum grid's): Shift right refused by the screen's word: {r['why']}")
+        m, srf = bench(rows=["Quantize", "Shift right", "Shift left", "Clear pattern", "Reverse", "Clear motion"]); m.recorded = {2: [(48, 100, 0, 1 << 16, 0)]}
+        r = R.clear_take(srf, m, None)
+        check(not r["ok"] and "Reverse ran" in r["why"] and m.log == ["Reverse"] and m.confirm is None and m.recorded,
+              f"rect: Clear pattern landing on Reverse: refused at the first OCT+, nothing more pressed, the take kept and said: {r['why']}")
+        m, srf = bench(skip_detent=9); m.recorded = {2: [(48, 100, 0, 1 << 16, 0)]}
+        r = R.clear_take(srf, m, None)
+        check(not r["ok"] and "NOTHING TO CLEAR" in r["why"] and m.log == ["Clear motion"] and m.recorded,
+              f"rect: a detent lost on the way back (Clear motion picked): its question refused, nothing cleared, said: {r['why']}")
+        # the pages: by title, kept; a lost reply asked again (the ctl run's 108 [4, 22])
+        m, srf = bench(lose=[(4, 22)]); m.recorded = {2: [(48, 100, 0, 1 << 16, 0)]}
+        r1 = R.pattern_sheet(srf, m, "Shift right"); n1 = m.page_reqs
+        r2 = R.pattern_sheet(srf, m, "Shift left"); n2 = m.page_reqs - n1
+        check(r1["ok"] and r2["ok"] and srf.timeouts == 1 and r1["page"] == 56 and n2 == 2,
+              f"rect: the reply to 108 [4, 22] lost once: asked again, TRACKER found by its title (56) and kept (the next sheet: {n2} page requests, its own and HOME)")
+        m, srf = bench(); m.titles[56] = "PAGE 56"; m.titles[61] = "TRACKER"
+        check(R.find_page(srf, "TRACKER") == 61, "rect: TRACKER found where the candidate has it, not at a fixed index")
+        m, srf = bench(); m.titles = {i: f"PAGE {i}" for i in range(100)}
+        try:
+            R.open_page(srf, "TRACKER"); said = ""
+        except SystemExit as e:
+            said = str(e)
+        check("no TRACKER page" in said, "rect: no TRACKER page: refused, said")
+        # (the lead's call, BUILD.md 7.37) SLIDE on the cell right before the 60's (step 9), read back from the tracker and the step's flags
+        m, srf = bench()
+        sl = R.set_slide_tracker(srf, m, R.SLIDE_STEP)
+        check(R.SLIDE_STEP == 9 and sl["ok"] and sl["cursor"] == 9 and m.flags == {9: 2} and "set_slide_tracker(s, u, cell)" in open(os.path.join(HERE, "rectest.py")).read(),
+              f"rect: SLIDE set on step 9 (the cell before the 60 at 10), read back ON with the step's SLIDE flag: {sl} {m.flags}")
+        held = [(t, n, d) for t, nn, d in R.PLAN for n in nn if int(t) == R.SLIDE_STEP and t + d > 10.0]
+        check(held == [(9.0, 48, 1.4)] and not [1 for t, nn, d in R.PLAN if int(t) == 8],
+              f"rect: the 48 recorded in the SLIDE cell (step 9) and held into step 10 where the 60 is, nothing left in step 8 (recording.c :1151, :1163): {held}")
+        check(HT.SAFE_OPS == (0, 1, 2, 4, 6, 7) and 3 not in HT.SAFE_OPS and 5 not in HT.SAFE_OPS, "rect: a knob's turn and say state are never asked twice")
+    finally:
+        R.time.sleep = HT.time.sleep = real_sleep
+    # every failed row says why (Nov 27's rec0: every onset matched, the glide 8 of 8, the clear ran Shift right)
+    row = {"take": {"ok": True, "armed_after": 0}, "slide_set": {"ok": True}, "play": {"expected": 56, "matched": 56, "missed": [],
+           "slide": {"noonset": {"n": 8, "fail": 0, "cell_fail": 0}, "glide": {"n": 8, "fail": 8, "cell_fail": 1}}},
+           "voices_after_release": {"sounding": 0, "gated": 0}, "hung": False, "cleared": {"ok": False, "why": "the screen said 'SHIFTED RIGHT' ..."}}
+    w = R.rec_why(row, [], row["play"]["slide"], {"glide": [{"ps": 0, "old_leads_before_db": 12.6, "new_leads_after_db": 0.8, "ok": False}]})
+    check(len(w) == 2 and "glide: 8 of 8" in w[0] and "new_leads_after_db" in w[0] and "not cleared" in w[1], f"rect: Nov 27's rec row says why: {w}")
+    ok_row = dict(row, play=dict(row["play"], slide={"glide": {"n": 8, "fail": 0, "cell_fail": 0}}), cleared={"ok": True})
+    check(R.rec_why(ok_row, [], {}, {}) == [], "rect: a replicate with every part ok has no why")
+    src = open(os.path.join(HERE, "rectest.py")).read()
+    import re
+    appends = re.findall(r'rows\.append\(\{"run": [^\n]*(?:\n[^\n]*?){0,2}\}\)', src)
+    check(len(appends) >= 4 and all('"why"' in a for a in appends if '"ok"' in a), f"rect: every ctl row with an ok carries its why ({len(appends)} rows read)")
+    # (the owner, November 28, BUILD.md 7.37) the glide by its pitch path; the SLIDE cell from the take; ctl on KICK alone
+    check(S_harm_fallback(R), "rect: the octave pair defeats the harmonic check: harm_set(60, 48) finds no partial of the 60 the 48 lacks (its fallback is the 48's 6th)")
+    rate = 44100
+
+    def saw(path_fn, dur=0.4, t_note=0.2, extra=None):
+        t = np.arange(int(dur * rate)) / rate
+        f = np.array([S_hz(path_fn((x - t_note) * 1000)) for x in t])
+        ph = 2 * np.pi * np.cumsum(f) / rate
+        y = sum(np.sin(k * ph) / k for k in range(1, 11)) * 0.1
+        if extra is not None: y = y + extra(t)
+        return y
+    def lin(ms_oct):
+        return lambda ms: 48.0 if ms < 0 else min(60.0, 48.0 + 12.0 * ms / ms_oct)
+    g46 = R.glide_path(saw(lin(46.0)), rate, 0.2)
+    g80 = R.glide_path(saw(lin(80.0)), rate, 0.2)
+    jump2 = R.glide_path(saw(lambda ms: 48.0 if ms < 50 else 60.0), rate, 0.2)
+    check(g46["ok"] and abs(g46["ms_per_octave"] - 46) < 4 and g46["target_reached_ms"] <= 52, f"rect glide: a 46 ms octave passes: {g46['ms_per_octave']} ms an octave, the 60 at +{g46['target_reached_ms']} ms")
+    check(not g80["ok"] and g80["ms_per_octave"] > 55.2, f"rect glide: an 80 ms octave fails its slope: {g80['ms_per_octave']} ms an octave (allowed {g80['allowed']})")
+    check(not jump2["ok"], f"rect glide: the 48 held to +50 ms then the 60 (Nov 27 / rec0: no takeover) fails: slope {jump2['ms_per_octave']}, target {jump2['target_reached_ms']}")
+    g37 = R.glide_path(saw(lin(37.5)), rate, 0.2); g56 = R.glide_path(saw(lin(57.0)), rate, 0.2)
+    check(g37["ok"] and not g56["ok"], f"rect glide: +/-20 %: 37.5 ms passes ({g37['ms_per_octave']}), 57 ms fails ({g56['ms_per_octave']})")
+    nov28 = {"rec1": [{"step": 9, "note": 48, "vel": 100, "onset_steps": 0.004, "length_steps": 1.405}, {"step": 10, "note": 60, "vel": 100, "onset_steps": 0.015, "length_steps": 0.493}],
+             "rec0": [{"step": 8, "note": 48, "vel": 100, "onset_steps": 0.999, "length_steps": 1.405}, {"step": 10, "note": 60, "vel": 100, "onset_steps": 0.003, "length_steps": 0.499}]}
+    c1, i1, w1 = R.slide_cell(nov28["rec1"]); c0, i0, w0 = R.slide_cell(nov28["rec0"])
+    check(c1 == 9 and w1 is None and c0 is None and "cell 8" in w0, f"rect: the SLIDE cell from the take: rec1's 48 in cell 9 -> 9; rec0's 48 at 8.999 -> not judgeable ({w0})")
+    src = open(os.path.join(HERE, "rectest.py")).read()
+    check("set_slide_tracker(s, u, SLIDE_STEP)" not in src and src.index("cell, sinfo, swhy = slide_cell(ev)") < src.index("slide = set_slide_tracker(s, u, cell)"),
+          "rect: SLIDE set on the cell the take recorded the 48 in, never the fixed index")
+    check(R.rec_verdict([{"judgeable": False, "ok": None}, {"judgeable": True, "ok": True, "play": {"matched": 56, "expected": 56}}]) == "NOT JUDGEABLE"
+          and R.rec_verdict([{"judgeable": True, "ok": True, "play": {"matched": 56, "expected": 56}}] * 2) == "PASS"
+          and R.rec_verdict([{"judgeable": True, "ok": False, "play": {"matched": 56, "expected": 56}}]) == "FAIL",
+          "rect: rec's verdict: a refused take is NOT JUDGEABLE (never PASS or FAIL)")
+    kick = lambda bad: {"KICK": {"step": 2, "n": 7, "bad": bad, "ok": bad <= 0}, "HOLD": {"step": 6, "n": 7, "bad": 7, "ok": False}}
+    def ctl_rows(bad=0, neg_ok=True):
+        rr = [{"run": "take"}]
+        for k in ("P0 as recorded", "P1 after SHIFT RIGHT", "P2 after SHIFT LEFT", "P3 after REVERSE"):
+            res = kick(bad if k.startswith("P2") else 0)
+            judged = {n: v for n, v in res.items() if n in R.CTL_JUDGED}
+            why = [n for n, v in judged.items() if v["bad"]]
+            rr.append({"run": k, "ok": not why, "why": why})
+        rr.append({"run": "after Clear pattern (negative control)", "ok": neg_ok, "why": [] if neg_ok else ["KICK heard"]})
+        return rr
+    pr = {"KICK": True, "HOLD": False, "DIVE": False, "RISE": False}
+    check(R.CTL_JUDGED == ("KICK",) and R.ctl_verdict(ctl_rows(), pr) == "PASS" and R.ctl_verdict(ctl_rows(bad=1), pr) == "FAIL"
+          and R.ctl_verdict(ctl_rows(neg_ok=False), pr) == "FAIL" and R.ctl_verdict(ctl_rows(), dict(pr, KICK=False)).startswith("NOT JUDGEABLE")
+          and "hands-on list" in R.CTL_LIMIT and "backlog" in R.CTL_LIMIT and "if n in CTL_JUDGED and h >" in src and "if v[\"bad\"]]" in src,
+          "rect ctl: PASS on KICK in every pass and the negative control (HOLD's 7 of 7 not judged); one KICK pass missed or the control heard fails; KICK unproven is not judgeable; the limit printed")
+    # the extras: inside a played note's span (a held low note re-triggering the detector) or outside
+    sent = [{"step": 0.0, "note": 36, "at": 0.0}, {"step": 9.0, "note": 48, "at": 9.0}]
+    st = R.STEP_S
+    ons = [0.0, 0.1 * st, 0.3 * st, 9.0 * st, 9.5 * st, 10.3 * st, 5.0 * st, 16 * st, 16.2 * st]
+    e = R.extra_where(ons, 0.0, sent, 2)
+    check(e["inside_played_notes"] == 5 and e["outside"] == 1 and e["outside_at_steps"] == [5.0] and e["inside_by_note"] == {36: 3, 48: 2},
+          f"rect: the extras placed: inside a played note's sounding span or outside ({e})")
 
 
 if __name__ == "__main__":
