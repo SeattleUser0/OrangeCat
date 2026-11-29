@@ -178,7 +178,28 @@ static OC_MOD_GEO_QUAL oc_mod_geo_t oc_mod_geo[] = { { ENGI_SHAPES, 6u, 0x03u },
 #endif
 #if OC_CANDIDATES
                                                      { ENGI_SEM, 4u, 0x03u }, { ENGI_HADES, 4u, 0x03u },   /* (0.14.0) the candidates of a measurement build */
+#if OC_MOD_TAIL                                              /* (engines-b) the four built as modules, re-cut as WHEEL is: the sectors they need, any start of the area that holds them (oc_mod_allowed's span check) */
+                                                     { ENGI_FMBELL, 4u, 0x03u }, { ENGI_SUPERSAW, 1u, 0x3FFFFu }, { ENGI_DDDD, 4u, 0x03u },
+                                                     { ENGI_AETHER, 4u, 0x03u }, { ENGI_BRASS, 4u, 0x3FFFFu }, { ENGI_MIXTUR, 2u, 0x3FFFFu }, { ENGI_ARC, 4u, 0x03u },
+                                                     { ENGI_X0X303, 3u, 0x3FFFFu },
+#else
                                                      { ENGI_FMBELL, 4u, 0x03u }, { ENGI_SUPERSAW, 4u, 0x03u }, { ENGI_DDDD, 4u, 0x03u },    /* (0.14.1) op1r's synths: WHEEL's geometry */
+                                                     { ENGI_AETHER, 4u, 0x03u }, { ENGI_BRASS, 4u, 0x03u }, { ENGI_MIXTUR, 4u, 0x03u }, { ENGI_ARC, 4u, 0x03u },   /* (engines-b) op1r's second four, the same */
+                                                     { ENGI_X0X303, 4u, 0x03u },   /* (engines-b) X0X's TB-303, the same */
+#endif
+#elif OC_ENGINE_MODS                                        /* (engines-b) the four a shipping build takes as modules: the candidates' rows */
+#if OC_MOD_TAIL
+                                                     { ENGI_X0X303, 3u, 0x3FFFFu }, { ENGI_SUPERSAW, 1u, 0x3FFFFu }, { ENGI_BRASS, 4u, 0x3FFFFu }, { ENGI_MIXTUR, 2u, 0x3FFFFu },
+#else
+                                                     { ENGI_X0X303, 4u, 0x03u }, { ENGI_SUPERSAW, 4u, 0x03u }, { ENGI_BRASS, 4u, 0x03u }, { ENGI_MIXTUR, 4u, 0x03u },
+#endif
+#endif
+#if OC_WAVE                                                  /* (wave-engine) WAVE: its code and starter tables (tools/build.py "wave") */
+#if OC_MOD_TAIL
+                                                     { ENGI_WAVE, 7u, 0x3FFFFu },   /* (wave-bank) 7 sectors: 24,572 B at 6 left no room */
+#else
+                                                     { ENGI_WAVE, 7u, 0x05u },      /* (starts 0 and 2: sectors 0 and 4, as the Prophet) */
+#endif
 #endif
                                                    };
 static OC_MOD_GEO_QUAL oc_mod_geo_t *oc_mod_geo_of(uint32_t engine)

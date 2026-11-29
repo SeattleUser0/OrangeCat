@@ -512,7 +512,7 @@ module_host_wheel() {                             # (Orange Cat 0.14.0) WHEEL's 
         { fail "compile tests/module_host_wheel_test.c (reference build)"; return 1; }
     $CC -O2 $FW -o "$OUT/module_host_wheel_test" tests/module_host_wheel_test.c "$OUT/module_host_wheel_tu.o" -lm ||
         { fail "compile tests/module_host_wheel_test.c"; return 1; }
-    step "WHEEL as a module on the host (Orange Cat 0.14.0): the reference build's built-in WHEEL and the module render the same five presets, tests/golden_modules.txt" \
+    step "WHEEL as a module on the host (Orange Cat 0.14.0): the reference build's built-in WHEEL and the module render the same six presets, tests/golden_modules.txt" \
         "$OUT/module_host_wheel_ref" tests/golden_modules.txt
     step "WHEEL as a module (0.14.0): slot 7 retired and silent, the registration offers it, a stored engine 7 plays it, unregistering retires it again" \
         "$OUT/module_host_wheel_test" tests/golden_modules.txt
@@ -555,6 +555,53 @@ module_host_candidates() {                        # (Orange Cat 0.14.0) the engi
         step "$E (op1r's, through the glue) as a candidate module (OC_CANDIDATES build): registration in its proposed slot, every preset, tests/golden_modules.txt" \
             "$OUT/module_host_${e}_test" tests/golden_modules.txt
     done
+}
+module_host_candidates_b() {                      # (engines-b, Session B) op1r's second four (from op1r-candidates 0.3) and X0X's TB-303 (proposed 47): a job of their own (module_host_candidates is a long one)
+    for e in aether brassophone mixtur arc x0x303; do
+        E=$(echo $e | tr a-z A-Z); [ $E = BRASSOPHONE ] && E=BRASS   # (its engine is ENGI_BRASS, its name BRASS)
+        $CC -c -O2 $FW -DOC_CANDIDATES=1 -Itools/module/op1r -Ifirmware/src/x0x -o "$OUT/module_host_${e}_tu.o" tests/module_host_${e}_tu.c || { fail "compile tests/module_host_${e}_tu.c"; return 1; }
+        $CC -O2 $FW -DOC_CANDIDATES=1 -DCAND_ENGINE=ENGI_$E -o "$OUT/module_host_${e}_test" tests/module_host_cand_test.c "$OUT/module_host_${e}_tu.o" -lm ||
+            { fail "compile tests/module_host_cand_test.c ($e)"; return 1; }
+        step "$E (op1r's through the glue, or X0X's) as a candidate module (OC_CANDIDATES build): registration in its proposed slot, every preset, its pages and knobs, tests/golden_modules.txt" \
+            "$OUT/module_host_${e}_test" tests/golden_modules.txt
+    done
+    for e in wave; do                              # (wave-engine) WAVE in the shipping build (OC_WAVE, the build set's)
+        $CC -c -O2 $FW -Itools/module -o "$OUT/module_ship_${e}_tu.o" tests/module_host_${e}_tu.c || { fail "compile tests/module_host_${e}_tu.c"; return 1; }
+        $CC -O2 $FW -DCAND_ENGINE=ENGI_WAVE -o "$OUT/module_ship_${e}_test" tests/module_host_cand_test.c "$OUT/module_ship_${e}_tu.o" -lm ||
+            { fail "compile tests/module_host_cand_test.c (wave)"; return 1; }
+        step "WAVE (Orange Cat's wavetable engine, engine 32) as a module: its slot, registration, the presets as the goldens, pages and knobs" \
+            "$OUT/module_ship_${e}_test" tests/golden_modules.txt
+    done
+    # (wave-engine) the same in a build with the stereo lane (OC_STEREO, docs/candidates/wave_stereo.md): WAVE's own lines (tests/golden_wave_stereo.txt: its unison spread
+    # left and right); every other render with the switch on is the shipping build's (tests/regress.c, below, with -DOC_STEREO=1)
+    $CC -c -O2 $FW -DOC_STEREO=1 -Itools/module -o "$OUT/module_wave_st_tu.o" tests/module_host_wave_tu.c || { fail "compile tests/module_host_wave_tu.c (OC_STEREO)"; return 1; }
+    $CC -O2 $FW -DOC_STEREO=1 -DCAND_ENGINE=ENGI_WAVE -o "$OUT/module_wave_st_test" tests/module_host_cand_test.c "$OUT/module_wave_st_tu.o" -lm ||
+        { fail "compile tests/module_host_cand_test.c (wave, OC_STEREO)"; return 1; }
+    step "WAVE in stereo (OC_STEREO): the right lane through the two-lane path, tests/golden_wave_stereo.txt" "$OUT/module_wave_st_test" tests/golden_wave_stereo.txt
+    for e in x0x303 supersaw brassophone mixtur; do   # (engines-b) the same four in the shipping build (OC_ENGINE_MODS, the build set's: no OC_CANDIDATES)
+        E=$(echo $e | tr a-z A-Z); [ $E = BRASSOPHONE ] && E=BRASS
+        $CC -c -O2 $FW -Itools/module/op1r -Ifirmware/src/x0x -o "$OUT/module_ship_${e}_tu.o" tests/module_host_${e}_tu.c || { fail "compile tests/module_host_${e}_tu.c (shipping)"; return 1; }
+        $CC -O2 $FW -DCAND_ENGINE=ENGI_$E -o "$OUT/module_ship_${e}_test" tests/module_host_cand_test.c "$OUT/module_ship_${e}_tu.o" -lm ||
+            { fail "compile tests/module_host_cand_test.c ($e, shipping)"; return 1; }
+        step "$E as a shipping build's module (OC_ENGINE_MODS): its slot, registration, the presets as the goldens, pages and knobs, saved in a project" \
+            "$OUT/module_ship_${e}_test" tests/golden_modules.txt
+    done
+    $CC -O1 $FW -DOC_CANDIDATES=1 -o "$OUT/cand_image_pages_test" tests/cand_image_pages_test.c || { fail "compile tests/cand_image_pages_test.c"; return 1; }
+    step "the candidates' page descriptors as the device's linker laid them (build/module/<name>.0.img): fw_pages_check_ex and fw_ui_check on the bytes" \
+        "$OUT/cand_image_pages_test" build/module supersaw mixtur brassophone x0x303 wave
+}
+wave_bank() {                                     # (wave-bank) WAVE's user tables: the page packs a bank, the slot takes it, WAVE plays it (in this order: each writes what the next reads)
+    step "WAVE's user tables on the page (web/fm1wave.js, fm1oc.js writeBank): WAVs read, band-limited, the bank as wv_bank.h, the writer's requests" node web/test_wave_bank.mjs
+    $CC -O1 $FW -Itests -o "$OUT/wave_bank_slot_test" tests/wave_bank_slot_test.c || { fail "compile tests/wave_bank_slot_test.c"; return 1; }
+    step "a WAVE bank in the sample slot (smp_slot.c, wv_bank.h): written with the slot's calls, state 3, every broken field refused, a sample still goes in" \
+        "$OUT/wave_bank_slot_test" build/host
+    $CC -c -O2 $FW -Itools/module -o "$OUT/wave_bank_tu.o" tests/module_host_wave_tu.c || { fail "compile tests/module_host_wave_tu.c (wave bank)"; return 1; }
+    $CC -O2 $FW -Itests -o "$OUT/wave_bank_render_test" tests/wave_bank_render_test.c "$OUT/wave_bank_tu.o" -lm || { fail "compile tests/wave_bank_render_test.c"; return 1; }
+    step "WAVE plays the bank (USER TABLE A, B), a broken one as none, the factory presets unchanged" "$OUT/wave_bank_render_test" build/host
+    # (wave-engine M3) WAVE's patch in its state (the owner's (a)): its pages, a factory preset's, a user preset's (the record's extension, mod_rec.h), a release,
+    # an engine change, records that do not read, a project; the firmware's units with the module's host unit
+    $CC -O1 $FW -Itests -o "$OUT/wave_patch_test" tests/wave_patch_test.c "$OUT/wave_bank_tu.o" -lm || { fail "compile tests/wave_patch_test.c"; return 1; }
+    step "WAVE's patch (M3): its pages edit the state, a user preset keeps it, a new state takes it back; records that do not read play preset 0" "$OUT/wave_patch_test"
 }
 cand_slot() {                                     # (Orange Cat 0.14.2) a saved project across a measurement build: the unit's slot 1, October 2026
     build cand_slot_norm cand_slot_test -O1 $FW || return
@@ -913,6 +960,8 @@ if sound && [ $TABLES = 1 ]; then
     # The old paths keep their own run: the build set off, golden.txt with that one line as it was
     dubrev_t "regression with every switch of the build set off: the goldens of the old paths (song/4track_mix as it was)" regress_legacy:regress -O2 $BS_OFF $FW -- \
         sh -c "sed 's/^song\/4track_mix .*/song\/4track_mix 7b5647232840caa8/' tests/golden.txt > $OUT/golden_legacy.txt && $OUT/regress_legacy $OUT/golden_legacy.txt tests/cpu_baseline.txt"
+    dubrev_t "regression with the stereo lane built in (OC_STEREO, wave-engine): every golden render as the shipping build's" regress_stereo:regress -O2 $FW -DOC_STEREO=1 -- \
+        "$OUT/regress_stereo" tests/golden.txt tests/cpu_baseline.txt
     dubrev_t "regression with the buses deferred (Release 2): the same renders, the effects' returns one block late; tests/golden_fxdefer.txt holds the lines that differ" regress_defer:regress -O2 $FW -DMELODEE_FX_DEFER=1 -- \
         "$OUT/regress_defer" tests/golden.txt tests/cpu_baseline.txt
     job module_host
@@ -921,6 +970,8 @@ if sound && [ $TABLES = 1 ]; then
     job plaits_jobs                               # (Release 3, the model picker) MACRO with the MODELS module
     job port_batch
     job module_host_candidates
+    job module_host_candidates_b                   # (engines-b)
+    job wave_bank                                  # (wave-bank)
     job mod_pages_prophet
     mkdir -p build/macro_demo
     t "MACRO (Orange Cat 0.5.0): 14 models and every preset through the voices, a model change, 4 tracks; WAVs" \

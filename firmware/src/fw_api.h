@@ -47,9 +47,15 @@
 #pragma once
 #include "fw_api_id.h"                                   /* generated: FW_API_ID (tools/gen_fw_api_id.py) */
 #define FW_API_MAGIC 0x50414657u                         /* "WFAP" little endian: FW API */
+#if defined(OC_STEREO) && OC_STEREO
+#define FW_API_VERSION 8u                                /* (wave-engine) 8: the stereo lane (FW_MOD_COST_STEREO, fw_stereo_lane_t): a stereo module renders its right lane only on 8 or later */
+#elif defined(OC_WAVE) && OC_WAVE
+#define FW_API_VERSION 7u                                /* (wave-engine) 7: batch_push takes AP_WAVE: a WAVE module is refused by a firmware before 7 */
+#else
 #define FW_API_VERSION 6u                                /* (0.13.7) 4: hot, the hot sets' pointers; (0.14.0) 5: base_hot, the firmware's own;
                                                           * (0.14.3) 6: batch_push takes AP_SHAPES and AP_WHEEL (audio_profile.h): a module that
                                                           * pushes them is refused by a firmware before 6 (its batch has no such id: CPU1 retired) */
+#endif
 #define FW_API_VERSION_BASE 5u                           /* (0.14.3) what a module needs that uses nothing 6 added: its header's api_version, so
                                                           * it still loads on a 0.14.2 firmware (SHAPES and WHEEL carry FW_API_VERSION) */
 /* the identifier a module is built with and the firmware compares: the hash of the text, and the sizes of what it hashes */
@@ -63,7 +69,8 @@ typedef struct fw_api {
     uint32_t iface;                                      /* FW_API_IFACE */
     void *(*mem_copy)(void *d, const void *s, uint32_t n);
     void *(*mem_set)(void *d, int c, uint32_t n);
-    void *(*resource_get)(uint32_t id, uint32_t bytes);  /* the arena, as the engines' accessors call it */
+    void *(*resource_get)(uint32_t id, uint32_t bytes);  /* the arena, as the engines' accessors call it. (wave-engine M3) Outside the audio interrupt (a page's hook) an engine state is only
+                                                         * the one already held at that size, or 0: never taken there (engines.c fw_resource_get). No layout change */
     int32_t (*tuning_log)(void);                         /* the A4 offset, Q-whatever dsp.c returns */
     track_t *trk;                                        /* the track array (NTRK) */
     const uint8_t *pack_ready;                           /* 1 when the asset pack is there (oc_pack_good) */
@@ -113,6 +120,14 @@ typedef struct fw_api {
  *            tools/module/<name>.cost says it with a line "part N". */
 #define FW_MOD_COST_PART 0x80000000u
 #define FW_MOD_PART_UNITS(cost) (((cost) & FW_MOD_COST_PART) ? ((cost) >> 24) & 127u : 0u)
+/* (wave-engine, OC_STEREO; docs/candidates/wave_stereo.md) bit 23 of the cost word: the engine renders a right lane. Its arena state then STARTS with a
+ * fw_stereo_lane_t: the module fills `right` each block (its post hook, CPU0, after the batch's join) and sets `on`; the mixer (mix.c, a firmware with
+ * FW_API_VERSION 8 or later) takes the part's block as the left lane and `right` as the right, through the two-lane path. A module reads the firmware's
+ * version from the services table and renders mono (both lanes folded into the part's block) on an older one. Not a structure the interface identifier
+ * hashes: a wire layout, checked by its magic */
+#define FW_MOD_COST_STEREO 0x00800000u
+#define FW_STEREO_MAGIC 0x4F455453u                      /* "STEO" little endian */
+typedef struct { uint32_t magic, on; int32_t right[32]; } fw_stereo_lane_t;   /* (right: CTL frames) */
 #define FW_MOD_MAGIC 0x444F4D4Fu                         /* "OMOD" little endian */
 #define FW_MOD_CODE_OFF 0x100u
 typedef struct fw_mod_hdr {

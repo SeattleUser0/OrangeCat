@@ -74,7 +74,19 @@ static const char *const N_MSRC[] = {"OFF", "LFO", "ENV", "VEL", "KEY", "RAND", 
 static const char *const N_MDST[] = {"OFF", "PITCH", "CUT", "SHP", "AMP", "PAN", "", "", "", "", "RATE",
                                      "VIB", "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8", "DEPTH"};
 static const char *const N_ENGNAME[] = {"-", "-", MELODEE_LEGACY_EXTRAS ? "PHASE" : "-", MELODEE_SID ? "SID" : "-", "-", MELODEE_LEGACY_EXTRAS ? "VOICE" : "-", MELODEE_LEGACY_EXTRAS ? "TRIO" : "-", MELODEE_LEGACY_EXTRAS ? "WHEEL" : "-", MELODEE_MACRO ? "MACRO" : "-", MELODEE_DRUMX ? "DRUM-X" : MELODEE_LEGACY_EXTRAS ? "PHYS" : "-",
-                                             MELODEE_DRUM ? "DRUM" : "-", MELODEE_LEGACY_EXTRAS ? "NOISE" : "-", MELODEE_FM6 ? "FM6" : "-", MELODEE_SLICE ? "SLICE" : "-", MELODEE_SHAPES ? "SHAPES" : "-", "CZ-1", "-", "-", "-", "PROPHET"};
+                                             MELODEE_DRUM ? "DRUM" : "-", MELODEE_LEGACY_EXTRAS ? "NOISE" : "-", MELODEE_FM6 ? "FM6" : "-", MELODEE_SLICE ? "SLICE" : "-", MELODEE_SHAPES ? "SHAPES" : "-", "CZ-1", "-", "-", "-", "PROPHET"
+#define ENGN_D10 "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"
+#if NENGINES > 20                                  /* (engines-b) the slots past 19 (OC_ENGINE_MODS: 30; OC_CANDIDATES: 48): "-" as a module's slot without its module (WHEEL's 7), */
+    , ENGN_D10                                     /* so a track on 23..29 no longer reads as the last name (PROPHET: the value was clamped to 19) */
+#endif
+#if OC_CANDIDATES
+    , ENGN_D10, "-", "-", "-", "-", "-", "-", "-", "-"
+#elif OC_WAVE
+    , "-", "-", "-"                                /* (wave-engine) 30, 31; 32 WAVE, a module's slot */
+#endif
+#undef ENGN_D10
+};
+_Static_assert(sizeof N_ENGNAME / sizeof N_ENGNAME[0] == NENGINES, "an engine name for every slot (G_ENGSEL's range is the table's)");
 
 #define PD(l, f, mn, mx, df) {l, f, mn, mx, df, 0, 0}
 #define PE(l, n, df) {l, F_ENUM, 0, (int16_t)(sizeof(n) / sizeof(n[0]) - 1), df, n, 0}
@@ -764,7 +776,11 @@ static const page_t PAGES[] = {
 /* ------------------------------------------------- a module's pages (0.12.0, fw_pages.h) ---
  * The engines that may bring pages are listed here; each has FW_PAGES_MAX indices after PAGES, in this order, so a page keeps its index while another
  * module comes and goes. page_at(i) is every page the UI shows; page_n() the count to loop to (holes in it are pages that are never visible). */
-static const uint8_t MODPAGE_ENG[] = {ENGI_SHAPES, ENGI_PROPHET};
+static const uint8_t MODPAGE_ENG[] = {ENGI_SHAPES, ENGI_PROPHET
+#if OC_WAVE
+    , ENGI_WAVE                                         /* (wave-engine M3) WAVE's patch pages: after the two, so their indices stay */
+#endif
+};
 #define NMODPAGE ((uint32_t)sizeof MODPAGE_ENG)
 #define NPAGES_ALL (NPAGES + NMODPAGE * FW_PAGES_MAX)
 static const page_t PAGE_NONE = {"", FAM_COUNT, SC_MOD, GR_NONE, {0xFF, 0xFF, 0xFF, 0xFF}};

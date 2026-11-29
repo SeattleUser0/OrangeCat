@@ -62,7 +62,22 @@ _Static_assert(AUDIO_BATCH_BYTES == 168u, "the modules' AUDIO_BATCH_BYTES (tools
 #define FW_UNUSED __attribute__((unused))
 static FW_UNUSED void *fw_mem_copy(void *d, const void *s, uint32_t n) { return memcpy(d, s, n); }
 static FW_UNUSED void *fw_mem_set(void *d, int c, uint32_t n) { return memset(d, c, n); }
-static FW_UNUSED void *fw_resource_get(uint32_t id, uint32_t bytes) { return resource_get(id, bytes); }
+/* (wave-engine M3) a module's own state asked for from outside the audio interrupt (a page's hook: native, loaded, active; the UI's units estimate): the state
+ * already held at that size, or 0. Never a take or a release there: the arena is the audio owner's (seq.c eng_idle_check, voice.c eng_state_take), so a take
+ * from the main loop could interleave with one of the interrupt's. FW_AUDIO_CONTEXT() is the interrupt's flag on the device (melodee.c: audio.c's
+ * melodee_dbg.in_audio, set for the whole render); the host harness renders without the interrupt, so there it is 1 unless a test sets fw_host_ui (the UI side) */
+#ifndef FW_AUDIO_CONTEXT
+static uint8_t fw_host_ui;
+#define FW_AUDIO_CONTEXT() (!fw_host_ui)
+#endif
+static FW_UNUSED void *fw_resource_get(uint32_t id, uint32_t bytes)
+{
+    if (!FW_AUDIO_CONTEXT() && id - RES_ENGINE0 < NPART) {
+        uint32_t size = (bytes + 3u) & ~3u;
+        return size && resource[id].size == size ? resource[id].ptr : 0;
+    }
+    return resource_get(id, bytes);
+}
 static FW_UNUSED int32_t fw_tuning_log(void) { return tuning_log(); }
 uint32_t fw_rng_cell = 0x21u;                /* (0.10.0) the module SHAPES' pb_rng_state (braids/pb_dsp.h): the firmware's word, same start value */
 #if defined(__APPLE__)
@@ -98,7 +113,7 @@ static struct {
     const void *set[ENG_HOT_SLOTS][ENG_HOT_MAX];           /* a module's pointers, one array a slot: the copies */
     const void **ptr[NENGINES];                            /* engine number e's (fw_api_t hot): its slot's array while a module holds one, a built-in engine's own
                                                             * pointer array (hot_at) while its set is taken (Release 3: the MODELS module reads MACRO's copies through it), else 0 */
-    uint32_t refused;                                      /* bit e: built-in engine e's set did not fit: its slot holds ENG_RETIRED (silent) */
+    uint64_t refused;                                      /* bit e: built-in engine e's set did not fit: its slot holds ENG_RETIRED (silent); (engines-b) 64 bits: a candidate build's table is 48 long */
     uint8_t slot[NENGINES];                                /* 1 + the slot of engine number e's set, 0 none */
     const eng_hot_t *list[ENG_HOT_SLOTS];                  /* a slot's set: its list, its length, where its pointers are (a built-in engine's own */
     uint8_t n[ENG_HOT_SLOTS];                              /* hot_at, else the slot's set: a module's). Kept here, so a copy, a refresh or */
@@ -114,6 +129,23 @@ FW_API_SECTION __attribute__((used)) const fw_api_t FW_API = {
 };
 /* (0.10.0) the module registered under an engine number, or 0 (the loader, eng_register): its header says the state size */
 static const fw_mod_hdr_t *eng_mod[NENGINES];
+#if OC_STEREO
+/* (wave-engine, docs/candidates/wave_stereo.md) the track's right lane this block from a stereo module (FW_MOD_COST_STEREO: its state starts with a fw_stereo_lane_t),
+ * or 0; eng_stereo: the track's engine is one (SPREAD is off for it, as for a panned kit) */
+static int eng_stereo(const track_t *t)
+{
+    uint32_t e = t->engine < NENGINES ? t->engine : 0u;
+    return eng_mod[e] && (eng_mod[e]->cost & FW_MOD_COST_STEREO) && !(eng_mod[e]->cost & FW_MOD_COST_PART);
+}
+static int32_t *eng_right(const track_t *t)
+{
+    uint32_t p = (uint32_t)(t - trk);
+    fw_stereo_lane_t *L;
+    if (p >= NPART || !eng_stereo(t) || resource[RES_ENGINE0 + p].size < sizeof(fw_stereo_lane_t) || !(L = resource[RES_ENGINE0 + p].ptr))
+        return 0;
+    return L->magic == FW_STEREO_MAGIC && L->on ? L->right : 0;
+}
+#endif
 static uint32_t eng_state_size(uint32_t e)
 {
     if (e < NENGINES && eng_mod[e])
@@ -159,9 +191,30 @@ static uint32_t eng_state_size(uint32_t e)
     default: return 0;
     }
 }
+/* (wave-engine M3) a module engine's native block as the track's user preset stores it (mod_rec.h): the firmware keeps this copy, never the block itself (the
+ * module's state). on: there is one (a user preset with the extension was loaded or saved on the track; a factory preset's load, another engine's sound: off).
+ * mod_ext_pend bit k: the module's state on track k is new or about to be (a load, an engine change, a release), so the copy is given to it at the track's next
+ * block (voice.c mod_ext_apply, in the audio interrupt, once the state is held). In the pool: 61 bytes a track */
+#include "mod_rec.h"
+typedef struct { uint8_t on, eng, n; uint8_t b[MXR_BODY_MAX]; } mod_ext_t;
+static mod_ext_t mod_ext[NTRK] __attribute__((section(".pool")));
+static volatile uint8_t mod_ext_pend;
+/* (M3) track tr's stored copy: n bytes of engine e's block (n 0: none), the state told at its next block; with the audio IRQ off (mod_ext_apply reads it there) */
+static void mod_ext_set(uint32_t tr, uint32_t e, const uint8_t *b, uint32_t n)
+{
+    mod_ext_t *x = &mod_ext[tr % NTRK];
+    x->on = 0;
+    if (n > MXR_BODY_MAX) n = MXR_BODY_MAX;
+    x->eng = (uint8_t)e; x->n = (uint8_t)n;
+    memcpy(x->b, b, n);
+    x->on = n != 0u;
+    mod_ext_pend |= (uint8_t)(1u << (tr % NTRK));
+}
+static void mod_ext_off(uint32_t tr) { mod_ext[tr % NTRK].on = 0; }   /* (M3) a factory preset's load: the module's state keeps (or takes) the preset's own */
 static void eng_state_clear(uint32_t part)
 {
     if (part < NPART) resource_release(RES_ENGINE0 + part);
+    if (part < NTRK) mod_ext_pend |= (uint8_t)(1u << part);   /* (M3) a new state: the stored copy goes to it */
 }
 static void eng_state_reset(void) { for (uint32_t k = 0; k < NPART; k++) eng_state_clear(k); }
 static int eng_state_prepare(const track_t *t)
@@ -290,9 +343,24 @@ static const engine_t *ENGINES[NENGINES] = {
 #if OC_CANDIDATES
     &ENG_RETIRED,                /* 20: (0.14.0) never an engine: the Prophet's native preset namespace (USER_NATIVE_P5) */
     &ENG_RETIRED, &ENG_RETIRED,  /* 21 SEM, 22 HADES: (0.14.0, OC_CANDIDATES) candidates a module supplies (eng_module_slot) */
-    &ENG_RETIRED,                /* 23: (0.14.0) the Rhodes port's proposed number: it fits no module start, never a module */
+    &ENG_RETIRED,                /* 23: (engines-b) X0X's TB-303 (core.h ENGI_X0X303), a module; (0.14.0) the Rhodes proposal's number until then */
     &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED,   /* 24..31: (0.14.1) op1r's synths (core.h ENGI_FMBELL ..), candidates a module */
     &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED,   /* supplies (eng_module_slot) */
+    &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED,   /* 32..46: (engines-b) unassigned */
+    &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED, &ENG_RETIRED,
+    &ENG_RETIRED,                /* 47: (engines-b) the Rhodes port's proposed number (it fits no module start, never a module) */
+#elif OC_ENGINE_MODS
+    &ENG_RETIRED,                /* 20: never an engine: the Prophet's native preset namespace (USER_NATIVE_P5) */
+    &ENG_RETIRED, &ENG_RETIRED,  /* 21, 22: SEM, HADES (proposals of a measurement build): retired here */
+    &ENG_RETIRED,                /* 23: (engines-b, OC_ENGINE_MODS) X0X303, a module (eng_module_slot) */
+    &ENG_RETIRED,                /* 24: FMBELL (a measurement build's): retired here */
+    &ENG_RETIRED,                /* 25: SUPERSAW, a module */
+    &ENG_RETIRED, &ENG_RETIRED,  /* 26, 27: DDDD, AETHER (a measurement build's): retired here */
+    &ENG_RETIRED, &ENG_RETIRED,  /* 28: BRASS, 29: MIXTUR, modules */
+#if OC_WAVE
+    &ENG_RETIRED, &ENG_RETIRED,  /* 30, 31: ARC, GRANULAR (a measurement build's): retired here */
+    &ENG_RETIRED,                /* 32: (wave-engine) WAVE, a module */
+#endif
 #endif
 };
 
@@ -319,7 +387,7 @@ static const preset_t *eng_preset(const engine_t *e, uint32_t k)
 /* the order the engines are shown in (PRESETS browsing and its ENG knob, the editor's list):
  * engine indices, never a retired one. The indices stay as they are (the
  * stores and the protocol hold them); only this table orders them */
-static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
+static const uint8_t ENGINE_ORDER[] = {   /* (engines-b) unsized: the count asserted below (a short list padded with 0s offered ANALOG) */
 #if MELODEE_P5
     ENGI_PROPHET,                /* Prophet replaces ANALOG in new-sound browsing */
 #endif
@@ -363,8 +431,16 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 #if OC_CANDIDATES
     ENGI_SEM, ENGI_HADES,        /* (0.14.0) the candidates of a measurement build: offered only while registered */
     ENGI_FMBELL, ENGI_SUPERSAW, ENGI_DDDD, ENGI_AETHER, ENGI_BRASS, ENGI_MIXTUR, ENGI_ARC, ENGI_GRANULAR,   /* (0.14.1) op1r's, the same */
+    ENGI_X0X303,                 /* (engines-b) X0X's TB-303: the same */
+#elif OC_ENGINE_MODS
+    ENGI_X0X303, ENGI_SUPERSAW, ENGI_BRASS, ENGI_MIXTUR,   /* (engines-b) the four a shipping build takes as modules: offered only while registered */
+#endif
+#if OC_WAVE
+    ENGI_WAVE,                   /* (wave-engine) WAVE, offered only while registered */
 #endif
 };
+
+_Static_assert(sizeof ENGINE_ORDER == NENG_SHOWN, "NENG_SHOWN is the length of ENGINE_ORDER (core.h; engines-b: counted from NENGINES_SHIPPED, the table OC_ENGINE_MODS and OC_CANDIDATES grow)");
 
 /* (0.14.1) one of op1r's proposed numbers (core.h ENGI_FMBELL .. ENGI_GRANULAR), a measurement build's */
 static inline int eng_op1r(uint32_t e) { return OC_CANDIDATES && e >= ENGI_FMBELL && e < ENGI_FMBELL + OP1R_NCAND; }
@@ -378,7 +454,8 @@ static int eng_extra_retired(uint32_t e)
 #endif
     return e == ENGI_DIGITAL || (!MELODEE_LEGACY_EXTRAS && (e == 2u || e == 5u || e == 6u || (e == ENGI_WHEEL && !eng_mod[ENGI_WHEEL]) || (e == 9u && !MELODEE_DRUMX) || e == 11u))
         || (!MELODEE_SID && e == 3u) || (!MELODEE_CZ && e == ENGI_CZ) || (!MELODEE_FM6 && e == ENGI_FM6) || (!MELODEE_SHAPES && e == ENGI_SHAPES && !eng_mod[ENGI_SHAPES]) /* (Release 3) SHAPES out of the build and its module not installed: the stored identity, preset and settings stay (found on the unit: a load clamped the preset to 0 and the next autosave wrote it back) */ || (!MELODEE_P5 && e == ENGI_PROPHET && !eng_mod[ENGI_PROPHET]) || (!MELODEE_DRUM && e == ENGI_DRUM)              /* (Orange Cat) an unhooked engine is retired: silent, identity kept */
-        || (OC_CANDIDATES && (e == 20u || e == ENGI_RHODES || ((e == ENGI_SEM || e == ENGI_HADES || eng_op1r(e)) && !eng_mod[e])));   /* (0.14.0) a candidate's slot without its module; (0.14.1) op1r's */
+        || ((OC_CANDIDATES && (e == 20u || e == ENGI_RHODES || ((e == ENGI_SEM || e == ENGI_HADES || eng_op1r(e) || e == ENGI_X0X303) && !eng_mod[e]) || (OC_CANDIDATES && e >= 32u && e < ENGI_RHODES)))
+        || ((OC_ENGINE_MODS || OC_WAVE) && !OC_CANDIDATES && e >= 20u && e < NENGINES && !(ENG_MODS_SHIP(e) && eng_mod[e])));   /* (engines-b) 20..29 of a shipping build: retired but the four, while registered */   /* (0.14.0) a candidate's slot without its module; (0.14.1) op1r's */
 }
 /* the engines one can pick, in ENGINE_ORDER: eng_ok(e), the n-th of them
  * eng_vis(n), e's place among them eng_rank(e), the next / previous one eng_step(e, dir) (wraps) */
@@ -492,11 +569,11 @@ static void eng_hot_boot(void)
     for (uint32_t e = 0; e < NENGINES; e++) {
         const engine_t *g = ENGINES[e];
         if (eng_mod[e] || !g || !g->nhot) continue;
-        if (eng_hot_take_own(e, g)) { eng_hs.refused |= 1u << e; ENGINES[e] = &ENG_RETIRED; }
+        if (eng_hot_take_own(e, g)) { eng_hs.refused |= (uint64_t)1 << e; ENGINES[e] = &ENG_RETIRED; }
     }
     oc_pack_changed = eng_hot_refresh;
 }
-static int eng_module_slot(uint32_t e) { return e == ENGI_SHAPES || e == ENGI_PROPHET || e == ENGI_WHEEL || (OC_CANDIDATES && (e == ENGI_SEM || e == ENGI_HADES || eng_op1r(e))); }   /* (0.14.0) WHEEL; the candidates; (0.14.1) op1r's */
+static int eng_module_slot(uint32_t e) { return e == ENGI_SHAPES || e == ENGI_PROPHET || e == ENGI_WHEEL || (OC_CANDIDATES && (e == ENGI_SEM || e == ENGI_HADES || eng_op1r(e) || e == ENGI_X0X303)) || ENG_MODS_SHIP(e); }   /* (0.14.0) WHEEL; the candidates; (0.14.1) op1r's; (engines-b) the TB-303; the four of OC_ENGINE_MODS */
 static const engine_t *eng_default(uint32_t e)     /* what the slot holds without a module */
 {
 #if MELODEE_SHAPES
@@ -542,11 +619,11 @@ static int eng_register_hot(const fw_mod_hdr_t *h, const engine_t *engine, const
         const void **wasat = s < ENG_HOT_SLOTS && eng_hs.at[s] != eng_hs.set[s] ? eng_hs.at[s] : 0;
         int rc = eng_hot_take(e, 0, hot, nhot);
         if (rc) {
-            if (eng_hot_take(e, wasat, was, wasn)) { eng_hs.refused |= 1u << e; ENGINES[e] = &ENG_RETIRED; }
+            if (eng_hot_take(e, wasat, was, wasn)) { eng_hs.refused |= (uint64_t)1 << e; ENGINES[e] = &ENG_RETIRED; }
             return rc;
         }
     }
-    eng_hs.refused &= ~(1u << e);
+    eng_hs.refused &= ~((uint64_t)1 << e);
     ENGINES[e] = engine;                            /* (0.11.1) the two stores are one step in a running session: oc_module.c's oc_mod_reg / oc_mod_unreg */
     eng_mod[e] = h;
     return EM_OK;
@@ -591,7 +668,7 @@ static void eng_unregister(uint32_t e)
         return;
     eng_mod[e] = 0;                                 /* (0.11.1) one step in a running session, as in eng_register */
     ENGINES[e] = eng_default(e);
-    if (eng_hot_take_own(e, ENGINES[e])) { eng_hs.refused |= 1u << e; ENGINES[e] = &ENG_RETIRED; }   /* (0.13.7) the module's set out, the built-in engine's in */
+    if (eng_hot_take_own(e, ENGINES[e])) { eng_hs.refused |= (uint64_t)1 << e; ENGINES[e] = &ENG_RETIRED; }   /* (0.13.7) the module's set out, the built-in engine's in */
 }
 
 /* the parts at power-on and in a new song (engine, preset; the steps empty): poly, bass, lead, drums. IT'S A

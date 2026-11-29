@@ -273,7 +273,7 @@ def app_flags():
                  "MELODEE_SID", "MELODEE_CZ", "MELODEE_FM6", "MELODEE_DRUM", "MELODEE_P5",
                  "MELODEE_MACRO", "MELODEE_SHAPES", "MELODEE_DRUMX",   # (Orange Cat 0.5.0, 0.5.1, 0.9.0) MACRO, SHAPES, DRUM-X
                  "MELODEE_MACRO_PICK",   # (Release 3, the model picker) 1: MACRO carries VA alone, the other models come from the MODELS module the installer page packs (eng_macro.c)
-                 "OC_MODULES", "OC_MODULE_WINS", "OC_SFC_PROBE", "OC_MOD_TAIL", "OC_HW_TEST", "OC_CANDIDATES", "OC_CORE_STATS", "OC_LATE_DIAG", "OC_DUB_SRAM", "OC_DUB_KSRAM", "OC_DUB_NOGOV", "OC_REV_RESIDENT", "OC_PERF_RESIDENT",    # (round 20: OC_FX_MODK is retired, fx_insert.h; OC_DUB_SRAM and OC_DUB_KSRAM place only the insert host now) (Orange Cat 0.10.0) loadable engine modules (core.h); (0.14.0) the candidates' build
+                 "OC_MODULES", "OC_MODULE_WINS", "OC_SFC_PROBE", "OC_MOD_TAIL", "OC_HW_TEST", "OC_CANDIDATES", "OC_ENGINE_MODS", "OC_WAVE", "OC_CORE_STATS", "OC_LATE_DIAG", "OC_DUB_SRAM", "OC_DUB_KSRAM", "OC_DUB_NOGOV", "OC_REV_RESIDENT", "OC_PERF_RESIDENT",    # (round 20: OC_FX_MODK is retired, fx_insert.h; OC_DUB_SRAM and OC_DUB_KSRAM place only the insert host now) (Orange Cat 0.10.0) loadable engine modules (core.h); (0.14.0) the candidates' build
                  "OC_CLIP",         # (the new interface 0.10: UI_BUILD.md step 10) copy and paste of a sound; (needs the mixer, always on since step 9); off by default
                  "OC_CLIP_SEL",     # (the new interface 0.11: UI_BUILD.md step 11) copy and paste of notes and of a step's feel; needs OC_CLIP=1; off by default
                  "OC_ONE_AUTH",     # (ui-fix 7: UI_BUILD.md "ui-fix 7") one authority for every note; off by default
@@ -544,8 +544,17 @@ MODULES = {"shapes": {"src": "tools/module/shapes_mod.c", "sectors": 6, "starts"
            "rhodes": {"src": "tools/module/rhodes_mod.c", "sectors": 12, "starts": [0], "name": "RHODES"},
            # (0.14.1, op1r-candidates) op1r's synth plugins through tools/module/op1r/op1_glue.h, proposed numbers 24.. (OC_CANDIDATES): WHEEL's geometry
            "fmbell": {"src": "tools/module/fmbell_mod.c", "sectors": 4, "starts": [0, 6], "name": "FMBELL", "inc": ["tools/module/op1r"]},
-           "supersaw": {"src": "tools/module/supersaw_mod.c", "sectors": 4, "starts": [0, 6], "name": "SUPERSAW", "inc": ["tools/module/op1r"]},
+           "supersaw": {"src": "tools/module/supersaw_mod.c", "sectors": 4, "starts": [0, 6], "name": "SUPERSAW", "inc": ["tools/module/op1r"], "tail": {"sectors": 1, "starts": list(range(-6, 12))}},
            "dddd": {"src": "tools/module/dddd_mod.c", "sectors": 4, "starts": [0, 6], "name": "DDDD", "inc": ["tools/module/op1r"]},
+           # (engines-b, from op1r-candidates 0.3) op1r's second four, and X0X's TB-303 (proposed 47): WHEEL's geometry. (engines-b) the four built as modules
+           # (SUPERSAW above, MIXTUR, BRASS, X0X303) are re-cut in a tail build as WHEEL is: the sectors they need (1, 2, 4, 3), every start of the area that holds them
+           "aether": {"src": "tools/module/aether_mod.c", "sectors": 4, "starts": [0, 6], "name": "AETHER", "inc": ["tools/module/op1r"]},
+           "brassophone": {"src": "tools/module/brassophone_mod.c", "sectors": 4, "starts": [0, 6], "name": "BRASS", "inc": ["tools/module/op1r"], "tail": {"sectors": 4, "starts": list(range(-6, 9))}},
+           "mixtur": {"src": "tools/module/mixtur_mod.c", "sectors": 4, "starts": [0, 6], "name": "MIXTUR", "inc": ["tools/module/op1r"], "tail": {"sectors": 2, "starts": list(range(-6, 11))}},
+           "arc": {"src": "tools/module/arc_mod.c", "sectors": 4, "starts": [0, 6], "name": "ARC", "inc": ["tools/module/op1r"]},
+           "x0x303": {"src": "tools/module/x0x303_mod.c", "sectors": 4, "starts": [0, 6], "name": "X0X303", "inc": ["firmware/src/x0x"], "tail": {"sectors": 3, "starts": list(range(-6, 10))}},
+           # (wave-engine) WAVE, Orange Cat's own wavetable engine (engine 32; OC_WAVE): its code and starter tables; any start of the area in a tail build
+           "wave": {"src": "tools/module/wave_mod.c", "sectors": 7, "starts": [0, 4], "name": "WAVE", "inc": ["tools/module"], "tail": {"sectors": 7, "starts": list(range(-6, 6))}},   # (wave-bank) 7: the stereo kernel and the bank reader took 6 to 24,572 of 24,576 B
            # (Release 3 step 6) DUB TAPE as an effect module (kind 1, FX_MODULES_PLAN.md 15): no geometry row; its span is ceil(length / 4096) sectors from any start of the area's grid
            "dub": {"src": "tools/module/dub_mod.c", "sectors": 3, "name": "DUB", "kind": 1},
            # (Release 3 step 8a) the reverb modes SPRING, SHIMMER and RESO as one effect module (kind 2, a bank of three; FX_MODULES_PLAN.md 16): one sector, any start of the grid
@@ -587,7 +596,8 @@ def module_cost(name):
     want = [w for w in want if w]
     # (0.14.1) "part N": the engine's cost is its part's, N voice budget units once a track (fw_api.h FW_MOD_COST_PART): bit 31 and N in 24..30
     part = [w for w in want if w.split()[0] == "part"]
-    want = [w for w in want if w.split()[0] != "part"]
+    stereo = any(w == "stereo" for w in want)            # (wave-engine) "stereo": the engine renders a right lane (fw_api.h FW_MOD_COST_STEREO, bit 23)
+    want = [w for w in want if w.split()[0] != "part" and w != "stereo"]
     pu = int(part[-1].split()[1]) if part and len(part[-1].split()) == 2 and part[-1].split()[1].isdigit() else (-1 if part else 0)
     budget = {}
     for ln in (SRC / "tests" / "target_budget.txt").read_text().splitlines():
@@ -600,6 +610,10 @@ def module_cost(name):
         if not 1 <= pu <= 127 or cost >= 1 << 24:
             return 0, missing + [f"part {pu if pu > 0 else '?'} (1..127 units; the measured cost under 2^24)"]
         cost = 0x80000000 | pu << 24 | cost
+    if stereo:
+        if cost >= 1 << 23 or pu:
+            return 0, missing + ["stereo (the measured cost under 2^23, not with part)"]
+        cost |= 0x00800000
     return cost, missing
 
 
