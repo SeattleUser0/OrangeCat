@@ -88,6 +88,9 @@ SLIDE_MS_OCT, SLIDE_TOL, SLOPE_MS, TARGET_ST, TARGET_BY_MS, PITCH_WIN_S = 46.0, 
 # ctl: (name, CC, 0-based step, onset in the step, length in steps)
 CTL = [("KICK", 18, 2, 0.3, 0.25), ("HOLD", 19, 6, 0.3, 0.6), ("DIVE", 20, 10, 0.3, 0.6), ("RISE", 21, 14, 0.3, 0.6)]
 CTL_DISARM = 15.6
+# (the owner, November 28, BUILD.md 7.37: fixed) the early call's margin over the baseline threshold: the step onset inside the early window measured
+# over both bench runs' 42 passes at most +0.01 dB over the threshold, sd 0.35 dB: +0.01 + 3 x 0.35, rounded up; the weakest real KICK 6.16 dB
+EARLY_MARGIN_DB = 1.1
 CTL_JUDGED = ("KICK",)                                   # (the owner, November 28, BUILD.md 7.37) ctl is accepted on KICK alone: a stated limit
 CTL_LIMIT = ("HOLD, DIVE and RISE are not judged by this gate (no detector proven for them): they are on the owner's hands-on list for his first "
              "session with Release 3, their detectors on the tools backlog (BUILD.md 7.37, the owner's decision of November 28)")
@@ -503,20 +506,24 @@ def capture_run(u, name, passes, take=None):
             **({} if take is None else {"take": info})}
 
 
-def detect(P, ref, thr, dt, places, first=1):
-    """P [pass, band, frame]; places {name: step}; per control: per judged pass heard / early / the offset in ms of the response from the step"""
+def detect(P, ref, thr, dt, places, first=1, early_margin=EARLY_MARGIN_DB):
+    """P [pass, band, frame]; places {name: step}; per control: per judged pass heard / early / the offset in ms of the response from the step.
+    Heard: three frames over thr starting within -0.2 .. +0.9 step; early: three frames over thr + early_margin within -1.0 .. -0.2 step
+    (the owner, November 28: the step onset in the early window is not a control)"""
     out = {}
     for name, a in places.items():
         rows = []
         for ps in range(first, len(P)):
             dev = np.abs(P[ps] - ref).max(axis=0)
-            over = dev > thr
-            run3 = over[:-2] & over[1:-1] & over[2:]
-            def first_in(lo, hi):
-                i0, i1 = max(0, int((a + lo) * STEP_S / dt)), min(len(run3), int((a + hi) * STEP_S / dt))
-                k = np.flatnonzero(run3[i0:i1])
+            def runs(t):
+                o = dev > t
+                return o[:-2] & o[1:-1] & o[2:]
+            run3, run3e = runs(thr), runs(thr + early_margin)
+            def first_in(lo, hi, r):
+                i0, i1 = max(0, int((a + lo) * STEP_S / dt)), min(len(r), int((a + hi) * STEP_S / dt))
+                k = np.flatnonzero(r[i0:i1])
                 return (i0 + int(k[0])) if len(k) else None
-            hit, early = first_in(-0.2, 0.9), first_in(-1.0, -0.2)
+            hit, early = first_in(-0.2, 0.9, run3), first_in(-1.0, -0.2, run3e)
             rows.append({"ps": ps, "heard": hit is not None, "early": early is not None,
                          "at_ms": round((hit * dt - a * STEP_S) * 1000, 1) if hit is not None else None,
                          "dev_max_db": round(float(dev[max(0, int((a - 0.2) * STEP_S / dt)):int((a + 0.9) * STEP_S / dt)].max()), 1)})
@@ -577,7 +584,7 @@ def cell_ctl(s, u, passes):
     ref = np.median(B, axis=0)
     noise = float(np.percentile(np.abs(B - ref).max(axis=1), 99))
     thr = max(3.0, noise + 2.0)
-    head = {"cell": "ctl", "baseline": {"passes": len(B), "noise_p99_db": round(noise, 2), "threshold_db": round(thr, 2), "late": base["late"], "worst_us": base["worst_us"]}}
+    head = {"cell": "ctl", "baseline": {"passes": len(B), "noise_p99_db": round(noise, 2), "threshold_db": round(thr, 2), "early_threshold_db": round(thr + EARLY_MARGIN_DB, 2), "late": base["late"], "worst_us": base["worst_us"]}}
     log(head)
     places0 = {n: a for n, _, a, _, _ in CTL}
     take = capture_run(u, "ctl-take", 3, take=take_fn(s, u))
