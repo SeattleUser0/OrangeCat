@@ -34,6 +34,7 @@ This is the list of changes a player can see or that touch the data on the unit,
 - One slow knob click no longer counts twice when a contact drops out mid-click (all knobs).
 - **SHIFT and REVERSE move everything** in the phrase together: steps, motion, recorded notes and DUB's recorded control notes; undo gives it all back.
 - DUB's KICK, HOLD, DIVE and RISE are recorded as control notes and play back. On the DUB page the DUB keys are DUB's even with another layer held (a KICK never mutes a track).
+- MACRO's VA model now starts the same way every time. Old projects whose MACRO tracks start on VA can sound slightly different than on 0.15.0, a little quieter with a slightly different tone.
 
 **Known limits of Release 3**
 - **The rising cap is not proven with DUB TAPE on the big track.** No run on the unit had a late half with it, but the test load could not hold DUB, with or without the cap.

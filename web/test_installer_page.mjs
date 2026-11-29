@@ -906,6 +906,69 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
             assert.ok(c.backAt - 150000 <= 5000, "the resume went on as the unit answered: " + c.backAt);
             assert.ok(f.sum && f.sum.module.every((m) => m === "installed" || m === "current"), "the modules after a resume: " + pg.element("status").textContent);
           }
+          // 1i. (Round 32, r32-ret, found on the unit: q4b a1-standard) 0.15.0 Standard over the Nightly from the live page (b00462b6). The kernel had the update loader
+          //     ("Orange Cat FM-1 Update") 3 s after the press and 0.15.0 ("Orange Cat FM-1", FM-1_900) 7 s after the write; the page saw neither: noloader at 30 s, and in
+          //     the driver's fresh browser the resume wrote the whole image, then looked 5 + 10 minutes and ended "did not come back". The browser as Chrome behaved there:
+          //     a MIDIAccess holds the ports present when it was granted (a port it holds goes disconnected and comes back, the same object); a USB MIDI device that
+          //     appears later is not added to it; a new requestMIDIAccess lists the ports present then. The real Updater's find and handshake on those ports, both
+          //     paths, the unit back as 0.15.0 7 s after the write. b00462b6: noloader (install), noreturn after 15 minutes (resume).
+          {
+            const OTA = await import("./fm1ota.js");
+            const HSQ = [0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7];
+            // hotplug: Chrome adds the new port to every access it granted and fires statechange (a browser whose MidiManager hears the device); without, the NUC's
+            const chrome = (update, backAfter, hotplug = false) => {
+              const c = {t: 0, phase: update ? "ota" : "running", wroteAt: null, accesses: 0, installs: 0, backAt: null, open: new Set(), opened: 0, all: []};
+              const PORTS = {app: {name: "Orange Cat FM-1 MIDI 1", identity: "FM-1_900"}, upd: {name: "Orange Cat FM-1 Update MIDI 1", identity: MELODEE_LOADER}};
+              const present = (k) => k === "upd" ? c.phase === "ota" : c.phase === "running" || (c.phase === "written" && c.t - c.wroteAt >= backAfter);
+              const reply = (text) => { const t = [...new TextEncoder().encode(text)]; return [0xF0, ...OTA.pack7([0, 0x59, 0x11, 0, 0, 0, ...t, ...new Array(28 - t.length).fill(0)]), 0xF7]; };
+              const port = (k, o) => { o.open = async () => { if (!c.open.has(o)) { c.open.add(o); c.opened++; } return o; }; o.close = async () => { c.open.delete(o); return o; }; return o; };
+              const add = (acc, k) => {
+                const input = port(k, {name: PORTS[k].name, type: "input", onmidimessage: null, get state() { return present(k) ? "connected" : "disconnected"; }});
+                const output = port(k, {name: PORTS[k].name, type: "output", get state() { return input.state; },
+                    send(d) {
+                      if (!present(k)) throw new Error("InvalidStateError");
+                      if (d.length === HSQ.length && d.every((b, i) => b === HSQ[i])) setTimeout(() => { if (present(k) && input.onmidimessage) input.onmidimessage({data: Uint8Array.from(reply(PORTS[k].identity))}); }, 1);
+                    }});
+                acc.inputs.set(k + "-in", input); acc.outputs.set(k + "-out", output);
+                for (const fn of acc.fns) fn({port: input});
+              };
+              const access = () => {                    // the ports present now; later ones only with hotplug
+                c.accesses++;
+                const acc = {inputs: new Map(), outputs: new Map(), fns: new Set(), addEventListener(k, fn) { if (k === "statechange") this.fns.add(fn); }, removeEventListener(k, fn) { this.fns.delete(fn); }};
+                for (const k of Object.keys(PORTS).filter(present)) add(acc, k);
+                c.all.push(acc);
+                return acc;
+              };
+              c.plug = () => { if (hotplug) for (const acc of c.all) for (const k of Object.keys(PORTS)) if (present(k) && !acc.inputs.has(k + "-in")) add(acc, k); };
+              class OnChrome extends OTA.Updater {
+                now() { return c.t; }
+                async pause(ms) { c.t += ms; c.plug(); }
+                async install(...a) { c.installs++; return super.install(...a); }
+                async serve(link, image, finishAddr, idle, progress) {
+                  if (finishAddr === 0xE0000000) { c.phase = "ota"; c.t += 3000; c.plug(); return {served: 1, finished: true}; }   // step 1: the loader staged (the port 3 s later)
+                  progress(1); c.phase = "written"; c.wroteAt = c.t; return {served: 1148, finished: true};                       // step 2: the whole image written
+                }
+                async find(filter) { const r = await super.find(filter); if (r && c.phase === "written" && c.backAt == null) c.backAt = c.t - c.wroteAt; return r; }
+              }
+              return {c, OnChrome, requestMIDIAccess: async () => access()};
+            };
+            for (const [update, hotplug] of [[false, false], [true, false], [false, true], [true, true]]) {
+              const {c, OnChrome, requestMIDIAccess} = chrome(update, 7000, hotplug);
+              const {pg, f} = await openFlow({extra: {Updater: OnChrome, navigator: {language: "en", requestMIDIAccess}}});
+              await goFlow(pg);
+              const what = (update ? "the resume (the press begun in update mode)" : "the install (the Nightly running at the press)") + (hotplug ? ", Chrome adding the port" : ", the port not added") + ": ";
+              assert.equal(c.installs, update ? 0 : 1, what + "the path");
+              assert.equal(c.phase, "written", what + "the image written: " + pg.element("status").textContent);
+              assert.ok(c.backAt != null && c.backAt >= 7000 && c.backAt <= (hotplug ? 9000 : 7000 + OTA.REACCESS_MS + 5000), what + "the page found 0.15.0 as it answered (7 s after the write), not after its waits: " + c.backAt + " | " + pg.element("status").textContent);
+              assert.ok(f.sum && f.fw === 1 && f.sum.firmware === "installed", what + "the press went on to the module stage: " + pg.element("status").textContent);
+              assert.match(pg.element("status").textContent, /^Result: Firmware: installed/, what + pg.element("status").textContent);
+              // the review of 3de43aca: a port a look opened and did not keep is closed again, and so are an access's ports when it is replaced
+              const left = [...c.open];
+              assert.ok(left.length <= 2 && left.every((x) => x.name === "Orange Cat FM-1 MIDI 1" && x.state === "connected"), what + "only the pair of the unit found at the end is open: " + left.map((x) => x.name + " " + x.type + " " + x.state).join(", "));
+              assert.ok(c.opened <= 12, what + "a handful of opens, not one a second: " + c.opened);
+              if (hotplug) assert.ok(c.accesses <= 4, what + "statechange is the signal: no fresh access asked for: " + c.accesses);
+            }
+          }
           // (3) a press that ended before the module stage (an older page, a lost link): the unit runs this package's image (MOD_INFO's fw), its modules as the new firmware
           //     left them. The next press leaves the firmware as it is, writes the missing modules and asks nothing; a press that lost the link part way through the modules,
           //     the same: the next press writes only the modules not yet there

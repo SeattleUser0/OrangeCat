@@ -56,6 +56,17 @@ _SYNC = np.array([0.125, 0.1875, 0.083333, 0.25, 0.375, 0.166667, 0.5, 0.75, 0.3
                  dtype=np.float32)
 
 
+
+def rq(u, cmd, args, timeout=2.0, tries=3):
+    """(Round 32, gate2/q4c) a READ-ONLY editor request asked again when its reply is lost on the USB path (a TimeoutError; seen once in a
+    long run): DESC 5, TRACK_PARAM 31, MOTION 64, STEP 30 and PATTERN's query 73 [t, 0] only; never a request that selects, loads or writes"""
+    for k in range(tries):
+        try:
+            return u.req(cmd, args, timeout=timeout)
+        except TimeoutError:
+            if k == tries - 1:
+                raise
+
 def _clamp(v, lo, hi):
     return lo if v < lo else hi if v > hi else v
 
@@ -113,7 +124,7 @@ def motion_reply(r):
 
 # ------------------------------------------------------------------------------------------------ reads
 def desc_full(u, scope, pid):
-    r = u.req(5, [scope, pid], timeout=2.0)
+    r = rq(u, 5, [scope, pid])
     return bytes(r[9:]).split(b"\0")[0].decode("latin-1"), r14(r[3:5]), r14(r[5:7]), r14(r[7:9])
 
 
@@ -136,7 +147,7 @@ def track_params(u, t, engine):
         if (engine, p) not in cache:
             cache[(engine, p)] = desc_full(u, 0, p)
         lab, lo, hi, d = cache[(engine, p)]
-        out.append({"id": p, "label": lab, "value": r14(u.req(31, [t, p], timeout=2.0)[2:4]), "def": d})
+        out.append({"id": p, "label": lab, "value": r14(rq(u, 31, [t, p])[2:4]), "def": d})
     return out
 
 
@@ -180,16 +191,16 @@ def music_view(u):
     for t, tr in enumerate(trs[:ntrk]):
         params = track_params(u, t, tr["engine"])
         ids = {x["label"]: x["id"] for x in params if x["label"] in BANK_PARAMS}
-        q = u.req(73, [t, 0], timeout=2.0)
+        q = rq(u, 73, [t, 0])
         active = q[3]
         banks = []
         for b in range(NBANK):
             r = u.req(73, [t, 1, b], timeout=2.0)
             if r[2] or r[3] != b:
                 raise UO.Refused(f"q4_views: track {t + 1}: bank {b + 1} not selected ({r[:4]})")
-            bp = {lab: r14(u.req(31, [t, p], timeout=2.0)[2:4]) for lab, p in ids.items()}
-            on, ev = motion_reply(u.req(64, [t], timeout=2.0))      # (the bank's motion as the load placed it, in RAM)
-            banks.append({"bank": b + 1, "params": bp, "steps": [u.req(30, [t, s], timeout=2.0)[2:] for s in range(nstep)], "motion": ev, "motion_on": on})
+            bp = {lab: r14(rq(u, 31, [t, p])[2:4]) for lab, p in ids.items()}
+            on, ev = motion_reply(rq(u, 64, [t]))      # (the bank's motion as the load placed it, in RAM)
+            banks.append({"bank": b + 1, "params": bp, "steps": [rq(u, 30, [t, s])[2:] for s in range(nstep)], "motion": ev, "motion_on": on})
         r = u.req(73, [t, 1, active], timeout=2.0)
         if r[3] != active:
             raise UO.Refused(f"q4_views: track {t + 1}: bank {active + 1} not selected back ({r[:4]})")
@@ -239,6 +250,7 @@ def pool_phrases(path):
                 nn = item[o] | item[o + 1] << 8; o += 2
                 notes = [item[o + OCP_NOTE * e:o + OCP_NOTE * (e + 1)].hex() for e in range(nn)]
                 out[str(pid)] = {"ver": item[0], "np": item[1], "flags": item[2], "timing": item[4:12].hex(), "steps": steps, "motion": mot,
+                                 "crc": (__import__("zlib").crc32(item) | 1),            # (as ARRANGE INFO gives it: oc_pool.c:303, ~crc | 1)
                                  "notes": notes, "len": ln}
             except IndexError:
                 out[str(pid)] = {"ver": item[0] if item else None, "unreadable": True, "bytes": item.hex()}
@@ -512,17 +524,26 @@ def keyed(params, p_e0, dub=True):
 
 
 class Cmp:
-    def __init__(self):
+    def __init__(self, hidden=None):
         self.differences, self.normalised, self.new_fields = [], [], []
+        self.hidden = hidden or {"phrases": {}, "slots": {}, "objects": {}}
+
+    def hid(self, where, field, before, after, why):
+        self.normalised.append({"where": where, "field": field, "before": before, "after": after, "source": HIDDEN_SRC + " " + why})
 
     def diff(self, where, b, a):
         self.differences.append(f"{where}: {b!r} -> {a!r}")
 
-    def params(self, where, pb, pa, e0b, e0a, skip=(), dub=True):
+    def params(self, where, pb, pa, e0b, e0a, skip=(), dub=True, clamp46=False):
         B, A = keyed(pb, e0b, dub), keyed(pa, e0a, dub)
         converted = False
         db = {int(k[4:]): x["value"] for k, x in B.items() if k.startswith("dub:")}
         da = {int(k[4:]): x["value"] for k, x in A.items() if k.startswith("dub:")}
+        if clamp46 and db != da and set(db) == set(da) == set(DUB_IDS) and db.get(46) == 0 and da.get(46) == 64 \
+                and all(db[i] == da[i] for i in DUB_IDS if i != 46):
+            self.normalised.append({"where": where, "field": "id 46 (MODE) 0 -> 64: the read view clamps a formerly reserved id", "before": 0, "after": 64,
+                                    "source": CLAMP_SRC})
+            db = da
         if db != da or len(db) != len(da):
             if len(db) == len(da) == len(DUB_IDS) and dub_explained(db, da):
                 self.normalised.append({"where": where, "field": "DUB's ten ids (the conversion of an all-zero DUB: ECHO 0, DUB stays off)", "before": db, "after": da,
@@ -609,6 +630,8 @@ class Cmp:
                 self.diff(f"stored pool phrase {pid}", bool(x), bool(y))
                 continue
             for k in sorted(set(x) | set(y)):
+                if k == "crc":
+                    continue                                  # (it follows the bytes compared here, the version among them)
                 if k == "ver" and x.get(k) == 1 and y.get(k) == 2:
                     self.normalised.append({"where": f"stored pool phrase {pid}", "field": "version 1 -> 2", "before": 1, "after": 2, "source": CAUSES["OCP_VER"]})
                 elif x.get(k) != y.get(k):
@@ -617,6 +640,10 @@ class Cmp:
     def pool(self, where, pb, pa, explained_phrases):
         for pid in sorted(set(pb) | set(pa), key=int):
             x, y = pb.get(pid), pa.get(pid)
+            h = self.hidden["phrases"].get(pid)
+            if h and y and (not x or (x["len"] == 0 and x["crc"] == y["crc"])) and y["crc"] == h["crc"]:
+                self.hid(where, f"pool phrase {pid} listed empty on 0.15.0 (LEN 0), LEN {y['len']} after", x and x["len"], y["len"], h["why"])
+                continue
             if not x or not y:
                 self.diff(f"{where} pool phrase {pid}", x, y)
                 continue
@@ -630,20 +657,61 @@ class Cmp:
                     self.diff(f"{where} pool phrase {pid} CRC (its bytes; no OCP_VER explanation in the stored diff)", x["crc"], y["crc"])
 
 
+CLAMP_SRC = ("the owner's decision of November 28: the read view clamps a formerly reserved id (upreset.c:418-420 up_values clamps every id into its "
+             "range; params.c:223 MODE 64..127; v0.15.0 core.h:269 ids 45..48 reserved, stored 0); the stored library record byte for byte the same")
+VA_SRC = ("the owner's decision of November 28: MACRO VA starts the same way every time (9fc31036; CHANGES.md Release 3): the unit's change across the "
+          "upgrade matches the host's (the render with the fix minus the 0.15.0 render, r32_render.c) within the object's tolerance plus the capture chain's")
+HOST_RENDERS = os.path.expanduser("~/oc-audition/macro-upgrade-2026-11-28")
+CHAIN = {"level_db": 0.2, "spectral_db": 1.2, "envelope_db": 0.0}   # (TOL_FLOOR level; capture.py TOL_DB: the AUDIO4c against a digital render;
+                                                          #  the envelope within the repeats' tolerance alone: the owner, November 28)
+
+
+def bank_obj(k):
+    """a shared library slot's backup object (web/EDITOR_PROTOCOL.md "Shared user library", the banks' table)"""
+    b = k // 18
+    return [6, 7, 17, 18][b] if b < 4 else [21, 22, 19, 20][b - 4] if b < 8 else 9 + b - 8 if b < 16 else 23 + b - 16 if b < 21 else 28
+
+
+def _modl0_macro(v):
+    """every playing track MACRO (engine 8) on model 0 (MODL 0)"""
+    trs = [t for t in v["tracks"] if not t["mute"]] if "tracks" in v else [v["track1"]]
+    return bool(trs) and all(t["engine"] == 8 and any(x["label"] == "MODL" and x["value"] == 0 for x in t["params"]) for t in trs)
+
+
+def host_change(key, host_dir):
+    """the host's render change for a patch: {key}-0.15.0.wav and the other {key}-*.wav (with the fix) in host_dir -> {level_db (signed), spectral_db,
+    envelope_db, files} or None"""
+    import glob
+    import capture
+    old = os.path.join(host_dir, f"{key}-0.15.0.wav")
+    new = [f for f in sorted(glob.glob(os.path.join(host_dir, f"{key}-*.wav"))) if f != old]
+    if not os.path.exists(old) or len(new) != 1:
+        return None
+    (x0, r0), (x1, r1) = capture.read_wav(old), capture.read_wav(new[0])
+    a, b = mono(x0), mono(x1)
+    d = render_distance(a, b, r0, -120.0)
+    return {"level_db": round(rms_db(b) - rms_db(a), 3), "spectral_db": d["spectral_db"], "envelope_db": d["envelope_db"], "files": [old, new[0]]}
+
+
 def engines_of(v, names=None):
     names = names or {}
     return [names.get(t["engine"], t["engine"]) for t in v["tracks"] if not t["mute"]] if "tracks" in v else [names.get(v["track1"]["engine"], v["track1"]["engine"])]
 
 
-def compare_views(before, after, tol=None, explained_phrases=(), pool_before=None, pool_after=None, engine_names=None):
+def compare_views(before, after, tol=None, explained_phrases=(), pool_before=None, pool_after=None, engine_names=None, hidden=None,
+                  presets_stored_same=None, host_renders=None):
     """the views of before and after -> {differences, normalised, new_fields, renders, not_rendered, ok}; tol: repeatability()'s result (None:
-    renders not judged); pool_before / pool_after: pool_phrases() of the backups before and after (the phrases' motion and recorded notes)"""
-    c = Cmp()
+    renders not judged); pool_before / pool_after: pool_phrases() of the backups before and after (the phrases' motion and recorded notes);
+    hidden: hidden_by_015()'s result (what 0.15.0 could not read and the Nightly shows as the unit held it before case a)"""
+    c = Cmp(hidden)
     ex = set(explained_phrases)
     pv = {k: x.get("ver") for k, x in (pool_before or {}).items()}
     c.music("the music loaded", before["music"], after["music"], ex, pv)
     for s in sorted(set(before["projects"]) | set(after["projects"]), key=int):
         b, a = before["projects"].get(s), after["projects"].get(s)
+        if not b and a and s in c.hidden["slots"]:
+            c.hid(f"project slot {s}", "a slot 0.15.0 lists empty (it names a phrase 0.15.0 refuses), held after", "empty", "held", c.hidden["slots"][s])
+            continue
         if not b or not a:
             c.diff(f"project slot {s}", "held" if b else "empty", "held" if a else "empty")
             continue
@@ -656,7 +724,8 @@ def compare_views(before, after, tol=None, explained_phrases=(), pool_before=Non
         for f in ("used", "engine", "name", "kind", "native"):
             if b["get"][f] != a["get"][f]:
                 c.diff(f"user preset U{k} {f}", b["get"][f], a["get"][f])
-        c.params(f"user preset U{k} (Get)", b["get"]["by_label"], a["get"]["by_label"], b["p_e0"], a["p_e0"])
+        c.params(f"user preset U{k} (Get)", b["get"]["by_label"], a["get"]["by_label"], b["p_e0"], a["p_e0"],
+                 clamp46=bool((presets_stored_same or {}).get(k)))
         for f in ("engine", "preset", "level", "mute"):
             if b["track1"][f] != a["track1"][f]:
                 c.diff(f"user preset U{k} loaded: track 1 {f}", b["track1"][f], a["track1"][f])
@@ -675,6 +744,10 @@ def compare_views(before, after, tol=None, explained_phrases=(), pool_before=Non
         if db and da:
             if db["len"] != da["len"] or [s[:STEP_COMMON] for s in db["steps"]] != [s[:STEP_COMMON] for s in da["steps"]]:
                 c.diff(f"pool phrase {pid} decoded (LEN, steps)", db["len"], da["len"])
+        elif da and not db and (pid in c.hidden["phrases"] or (da.get("held_by") and all(
+                h.split()[1] in c.hidden["slots"] for h in da["held_by"]))):
+            c.hid(f"pool phrase {pid}", "decoded after only: held by a bank of a slot 0.15.0 could not read", False, True,
+                  (c.hidden["phrases"].get(pid) or {}).get("why") or "held by " + ", ".join(da["held_by"]))
         elif db or da:
             c.diff(f"pool phrase {pid}: decoded on one side only", bool(db), bool(da))
     for k in sorted(set(before["scenes"]) | set(after["scenes"])):
@@ -707,9 +780,28 @@ def compare_views(before, after, tol=None, explained_phrases=(), pool_before=Non
             d = render_distance(xb, xa, rate, floor)
             bad = [m for m in TOL_FLOOR if d[m] > t["tol"][m]]
             r = {"what": what, "kind": kind, **eng, **d, "tol": t["tol"], "ok": not bad, "over": bad}
-            if bad:
+            if bad and host_renders and _modl0_macro(vb) and _modl0_macro(va):
+                hk = (f"U{key}" if kind == "preset" else f"project{key}")
+                h = host_change(hk, host_renders)
+                unit = {"level_db": round(ra["rms_dbfs"] - rb["rms_dbfs"], 3), "spectral_db": d["spectral_db"], "envelope_db": d["envelope_db"]}
+                if h is None:
+                    r["host"] = f"no host render {hk}-0.15.0.wav and {hk}-<fix>.wav in {host_renders}: render it with r32_render.c from both trees"
+                else:
+                    lim = {m: round(t["tol"][m] + CHAIN[m], 3) for m in CHAIN}
+                    gap = {m: round(abs(unit[m] - h[m]), 3) for m in CHAIN}
+                    r["host"] = {"unit_change": unit, "host_change": h, "gap": gap, "limit": lim}
+                    rest = [m for m in bad if m not in CHAIN]   # (review: a metric the cause does not judge, the envelope, stays a failure)
+                    r["host"]["not_covered"] = {m: {"unit": d[m], "tol": t["tol"][m], "host": h.get(m)} for m in rest}
+                    if all(gap[m] <= lim[m] for m in bad if m in CHAIN):   # (each metric over its tolerance matched; one within it needs no cause)
+                        r["explained"] = VA_SRC + " (level, spectral and envelope)"
+                        r["ok"], r["over"] = not rest, rest
+                        c.normalised.append({"where": what, "field": "the render's change across the upgrade (MACRO VA's start, 9fc31036)",
+                                             "before": unit, "after": {k2: h[k2] for k2 in CHAIN}, "source": VA_SRC + f"; gaps {gap}, limits {lim}"})
+            if not r["ok"]:
                 r["report"] = (f"{what} ({', '.join(map(str, eng['engines_before']))}) renders outside the session's tolerance: "
-                               + ", ".join(f"{m} {d[m]} dB (tolerance {t['tol'][m]})" for m in bad)
+                               + ", ".join(f"{m} {d[m]} dB (tolerance {t['tol'][m]})" for m in r["over"])
+                               + (f" (explained in part by MACRO VA's start; the host's own change: "
+                                  + ", ".join(f"{m} {x['host']} dB" for m, x in r["host"]["not_covered"].items()) + ")" if r.get("explained") else "")
                                + ". It may be a legitimate change of an engine between 0.15.0 and the Nightly: for the owner to rule on; not passed here")
             renders.append(r)
     not_rendered = [f"scene {k} (slot:scene): no editor command launches a scene; its decoded view is judged" for k in sorted(before["scenes"])]
@@ -735,8 +827,54 @@ CAUSES = {
     "bank_checksum": "bank_checksum (pattern_store.c:25-29: FNV of the first 27,900 bytes): bytes 27900..27903 of a 27,904-byte object, beside another explained byte",
     "OCP_VER": "a pool phrase's version 1 -> 2 (oc_pool.c:38 OCP_VER, :153; rewritten by the keep, project.c:1042): its first byte, the chunk's table "
                "(four 16-bit lengths, oc_pool.c:56, :266-281) unchanged",
+    "hidden by 0.15.0": "an object 0.15.0 gives as empty (a slot naming a phrase of version 2) that holds after exactly the pre-a1 backup's bytes",
     "module moves": "no stored record holds a module's start (a track stores its engine id, project.c:501; oc_module.c places the modules): explains no byte",
 }
+
+
+HIDDEN_SRC = ("hidden by 0.15.0: 0.15.0 reads only version 1 phrases (v0.15.0 oc_pool.c:38 OCP_VER 1; :266 ocp_len_of lists another version empty, "
+              "LEN 0; :415 ocp_parse refuses it), and a slot whose record names such a phrase does not read (v0.15.0 oc_project.c:391 ocj_read, :438 "
+              "ocp_check -> -1; editor_backup.c:197 gives its object 0 bytes); the Nightly reads it as the unit held it before case a's Standard install:")
+
+
+def hidden_by_015(pre_a1_path, on015_path, after_path, views_after):
+    """(the owner's decision, q4c) what 0.15.0 could not read: the phrases stored (on 0.15.0, on015_path) with a version other than 1, whose decoded
+    content (steps, motion, recorded notes, LEN, version, CRC) after (after_path) equals the backup taken before case a's Standard install
+    (pre_a1_path: the Nightly-era unit); the slots 2..5 empty on 0.15.0 whose record (64 + slot) is there and unchanged, whose object after is
+    byte for byte the pre-a1 one, and whose banks (views_after) name such a phrase, every phrase of another version they name being one of them.
+    Anything else that appears is not explained here -> {"phrases": {n: {...}}, "slots": {n: why}, "objects": {id: {"bytes", "why"}}, "refused": [...]}"""
+    P, S, A = pool_phrases(pre_a1_path), pool_phrases(on015_path), pool_phrases(after_path)
+    pre, on, af = b64objects(pre_a1_path), b64objects(on015_path), b64objects(after_path)
+    out = {"phrases": {}, "slots": {}, "objects": {}, "refused": []}
+    for pid, x in sorted(S.items(), key=lambda kv: int(kv[0])):
+        if x.get("ver") == 1:
+            continue
+        if P.get(pid) == A.get(pid) and A.get(pid):
+            out["phrases"][pid] = {"crc": A[pid]["crc"], "why": f"phrase {pid} stored at version {x.get('ver')}, its decoded content after equal to the pre-a1 backup's"}
+        else:
+            out["refused"].append(f"phrase {pid} (version {x.get('ver')}): its content after is not the pre-a1 backup's")
+    for s, v in (views_after.get("projects") or {}).items():
+        oid, rec = 1 + int(s), 63 + int(s)
+        if on.get(oid) or not af.get(oid):
+            continue
+        names = sorted({str(b["phrase"]) for t in v["tracks"] for b in t["banks"] if b.get("phrase")}, key=int)
+        other = [p for p in names if (S.get(p) or {}).get("ver") not in (None, 1)]
+        why = None
+        if af.get(oid) != pre.get(oid):
+            why = "its object after is not the pre-a1 backup's"
+        elif not on.get(rec) or on.get(rec) != af.get(rec):
+            why = f"its record (object {rec}) is not there on 0.15.0 or changed"
+        elif not other:
+            why = "it names no phrase 0.15.0 refuses"
+        elif any(p not in out["phrases"] for p in other):
+            why = f"phrases {[p for p in other if p not in out['phrases']]} are not explained"
+        if why:
+            out["refused"].append(f"slot {s} (object {oid}): {why}")
+            continue
+        w = f"slot {s} names phrases {other} of another version; object {oid} equal to the pre-a1 backup's, byte for byte"
+        out["slots"][s] = w
+        out["objects"][oid] = {"bytes": af[oid], "why": w}
+    return out
 
 
 def b64objects(path):
@@ -799,8 +937,10 @@ def explain_object(oid, b, a):
     return out
 
 
-def diff_backups(before_path, after_path, ids=None, what=""):
-    """two backup files -> every object's differing byte ranges with their causes; ok when every range is explained -> dict"""
+def diff_backups(before_path, after_path, ids=None, what="", hidden=None):
+    """two backup files -> every object's differing byte ranges with their causes; ok when every range is explained -> dict. hidden:
+    hidden_by_015()'s objects: an object empty before that holds after exactly what the backup before case a held (cause "hidden by 0.15.0")"""
+    hidden = (hidden or {}).get("objects") or {}
     B, A = b64objects(before_path), b64objects(after_path)
     sel = sorted((set(B) | set(A)) if ids is None else (set(B) | set(A)) & set(ids))
     objs, unexplained, new, explained_phrases = {}, [], [], set()
@@ -812,6 +952,9 @@ def diff_backups(before_path, after_path, ids=None, what=""):
             unexplained.append(f"object {k}: not listed after (it held {len(B[k])} B)")
             continue
         rs = explain_object(k, B[k], A[k])
+        if rs and not B[k] and k in hidden and A[k] == hidden[k]["bytes"]:
+            rs = [{"from": 0, "to": len(A[k]), "before": "0 B", "after": f"{len(A[k])} B", "cause": "hidden by 0.15.0",
+                   "source": HIDDEN_SRC + " " + hidden[k]["why"]}]
         if rs:
             objs[str(k)] = rs
             for r in rs:

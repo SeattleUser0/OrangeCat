@@ -41,16 +41,28 @@
 //        [--retry-wait 10] [--return-wait 20] [--probe-wait 90]   (seconds before the fresh browser that reads the unit; the second after "did not come back")
 //        [--remove fxlayer] [--ticks +reverbmodes,-fxlayer]
 //   node tools/hw/cdp_install.mjs --url URL --stock FM-1.fwsc [--out DIR] [--minutes 25]
+//  - (Round 32, r32-ret) --midi-probe: every browser of the run records, once a second, the page's MIDIAccess ports, a fresh requestMIDIAccess's, their statechange
+//    events and the kernel's ALSA clients into OUT/midi-probe.jsonl (tools/hw/midi_probe.mjs); read only, the page's own work unchanged; the bytes the page's
+//    handlers get and its sends, the sequencer's subscriptions
+//  - (Round 32, q2bench) --probe-reload: when the page ends "update mode was not found" / "did not come back", the SAME page is reloaded in the SAME browser
+//    (a new document, the same Chrome and MidiManager) and read as probeUnit reads (read only), before any fresh browser: the attempt's `reloadProbe`
+//    says whether the unit answers then (a reload enough on this Chrome) or only a new browser process sees it.
+//  - (Round 32, q2bench) the module stage: after "did not come back" (the page's own text: the firmware written, only the modules left) and the fresh
+//    browser's read, when the FM-1 answers RUNNING the build just installed (INFO's version against --expect / the label), Install is pressed once in that
+//    fresh browser with the firmware box unticked (the page cannot write firmware then), so the planned rest (pack, modules) goes in: logged "attempt N:
+//    module stage finished in a fresh browser". Never for the unit in update mode, another version, an unknown version, --stock, or a second time.
+//    --expect-info VERSION (q4c): the INFO version, with its hash, that stage needs (default --expect; refused without a hash); --expect still matches the label.
 // The last line printed is one JSON object: {attempts: [...], final, ok}. Close every other program on the FM-1's port first.
 import { spawn } from "child_process";
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync, readdirSync, readFileSync } from "fs";
 import { tmpdir } from "os";
 import { resolve } from "path";
+import { PAGE_SCRIPT, startProbe } from "./midi_probe.mjs";
 
 const args = process.argv.slice(2), opt = {};
 for (let i = 0; i < args.length; i++) {
   const k = args[i].replace(/^--/, "");
-  if (["decline", "ask"].includes(k)) opt[k] = true; else opt[k] = args[++i];
+  if (["decline", "ask", "midi-probe", "probe-reload"].includes(k)) opt[k] = true; else opt[k] = args[++i];
 }
 if (opt.ask) { console.error("cdp_install: --ask is gone (Round 32: no prompt; every run is unattended): give --answers FILE (tools/hw/q4_answers_example.json)"); process.exit(2); }
 // (Round 32, the owner's hard limit: one install attempt per build, SPEC.md 13.1) --retries other than 1 is refused: there is no second attempt
@@ -100,10 +112,18 @@ const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 // loaded; closeBrowser ends the old one first (its exit awaited: it lets go of the port). A fresh browser starts only once nothing answers on the
 // debugging port, so a browser that lingers is never the one talked to.
 let chrome = null, ws = null, id = 0, pending = new Map(), dialogs = [];
+// (Round 32, q4c: the driver exited mid-resume with "unsettled top-level await" and no result line: a CDP request left with no answer, no timer, the
+// connection gone) every CDP request has a timeout and is refused when the connection closes; the run holds a keep-alive timer; any end prints the result
+const CDP_MS = Number(opt["cdp-timeout"] ?? 30) * 1000;
+let lostWhy = null, closing = false, where = "start";
+let stopProbe = null, browsers = 0;                                   // (r32-ret) --midi-probe: the probe of the browser now open
 const closeBrowser = async () => {
+  if (stopProbe) { const s = stopProbe; stopProbe = null; await s(); }
+  closing = true;
   try { ws && ws.close(); } catch (_) {}
   ws = null;
   const c = chrome; chrome = null;
+  dropPending("the driver closed the browser");
   if (!c || c.exitCode !== null || c.signalCode !== null) return;
   const gone = new Promise((r) => c.once("exit", r));
   c.kill();
@@ -116,23 +136,37 @@ const openBrowser = async () => {
   if (await answers()) throw new Error(`another program answers on the debugging port ${port}: not the fresh browser`);
   const dir = mkdtempSync(tmpdir() + "/oc-chrome-");
   chrome = spawn(process.env.CHROME || "/usr/bin/google-chrome", ["--headless=new", "--no-first-run", `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, "about:blank"], { stdio: "ignore" });
+  closing = false; lostWhy = null;
+  chrome.once("exit", (code, sig) => { if (!closing) { lostWhy = `Chrome exited (code ${code}, signal ${sig})`; say("BROWSER LOST:", lostWhy); dropPending(lostWhy); } });
   let targets;
   for (let i = 0; i < 75 && !(targets && targets.length); i++) { await sleep(200); try { targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); } catch (_) {} }
   if (!targets || !targets.length) throw new Error("Chrome did not open its debugging port");
   ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
-  await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error("Chrome's page did not take the debugging connection")); });
+  await new Promise((r, j) => { const tm = setTimeout(() => j(new Error("Chrome's page did not take the debugging connection in 15 s")), 15000);
+    ws.onopen = () => { clearTimeout(tm); r(); }; ws.onerror = () => { clearTimeout(tm); j(new Error("Chrome's page did not take the debugging connection")); }; });
   pending = new Map();
   ws.onmessage = onMessage;
+  const mine = ws;
+  ws.onclose = () => { if (mine !== ws || closing) return; lostWhy = lostWhy || "the browser's debugging connection closed"; say("BROWSER LOST:", lostWhy); dropPending(lostWhy); };
   await send("Browser.grantPermissions", { origin: new URL(url).origin, permissions: ["midi", "midiSysex"] });
   await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
   await send("Page.enable"); await send("Runtime.enable"); await send("DOM.enable");
+  browsers++;
+  if (opt["midi-probe"]) await send("Page.addScriptToEvaluateOnNewDocument", { source: PAGE_SCRIPT });
   await send("Page.navigate", { url });
   await sleep(4000);
+  if (opt["midi-probe"]) { stopProbe = startProbe({ ev, file: resolve(out, "midi-probe.jsonl"), browser: browsers }); say(`--midi-probe: browser ${browsers} recorded into ${resolve(out, "midi-probe.jsonl")}`); }
 };
-const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const dropPending = (why) => { const ps = [...pending.values()]; pending.clear(); for (const p of ps) p.j(new Error(`${why}: no answer to ${p.method}`)); };
+const send = (method, params = {}) => new Promise((r, j) => {
+  if (!ws || ws.readyState !== 1) return j(new Error(`the browser's debugging connection is gone (${lostWhy || "closed"}): ${method}`));
+  const i = ++id, tm = setTimeout(() => { if (pending.delete(i)) j(new Error(`the browser did not answer ${method} in ${CDP_MS / 1000} s`)); }, CDP_MS);
+  pending.set(i, { method, r: (d) => { clearTimeout(tm); r(d); }, j: (e) => { clearTimeout(tm); j(e); } });
+  try { ws.send(JSON.stringify({ id: i, method, params })); } catch (e) { pending.delete(i); clearTimeout(tm); j(e); }
+});
 const onMessage = async (m) => {
   const d = JSON.parse(m.data);
-  if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); }
+  if (d.id && pending.has(d.id)) { const p = pending.get(d.id); pending.delete(d.id); p.r(d); }
   if (d.method === "Page.javascriptDialogOpening") {
     let accept, by, rule = null;
     if (rules) {
@@ -147,7 +181,7 @@ const onMessage = async (m) => {
     else { accept = !opt.decline; by = "driver"; }
     dialogs.push({ at: new Date().toISOString(), type: d.params.type, text: d.params.message, answered: accept ? "yes" : "no", by, rule: rule && rule.starts });
     say(`DIALOG (${d.params.type}, answered ${accept ? "yes" : "no"}):`, d.params.message.slice(0, 300));
-    send("Page.handleJavaScriptDialog", { accept });
+    send("Page.handleJavaScriptDialog", { accept }).catch((e) => say("the dialog's answer was not delivered:", String(e && e.message || e)));
   }
 };
 const ev = async (e) => (await send("Runtime.evaluate", { expression: e, awaitPromise: true, returnByValue: true })).result?.result?.value;
@@ -184,10 +218,16 @@ const probeUnit = () => ev(`(async () => {
 // a running FM-1 against the build: its INFO version's X.Y.Z(-hash) and the build's (--expect, else the label the page offered), the hashes the shorter a
 // prefix of the longer, 5 digits at least; no hash on either side (q4_install.py version_matches)
 const verOf = (x) => { const m = /(\d+\.\d+\.\d+)(?:-([0-9a-f]+))?/i.exec(x || ""); return m ? { xyz: m[1], hash: (m[2] || "").toLowerCase() } : null; };
-const judgeUnit = (unit) => {
-  const want = verOf(opt.expect) || verOf(result.chosen && result.chosen.label), got = verOf(unit.version);
+// (q4c) --expect-info VERSION: the running unit's INFO version the module stage needs (with its hash: the live page's Standard label carries none);
+// default --expect. The page's label is still matched by --expect
+const infoWant = () => opt["expect-info"] || opt.expect;
+const sameBuild = (unit, forInfo = false) => {
+  const want = (forInfo ? verOf(opt["expect-info"]) : null) || verOf(opt.expect) || verOf(result.chosen && result.chosen.label), got = verOf(unit.version);
   const h1 = got && got.hash, h2 = want && want.hash;
-  const same = !!(want && got && want.xyz === got.xyz && ((!h1 && !h2) || (h1 && h2 && Math.min(h1.length, h2.length) >= 5 && (h1.startsWith(h2) || h2.startsWith(h1)))));
+  return { want, got, same: !!(want && got && want.xyz === got.xyz && ((!h1 && !h2) || (h1 && h2 && Math.min(h1.length, h2.length) >= 5 && (h1.startsWith(h2) || h2.startsWith(h1))))) };
+};
+const judgeUnit = (unit) => {
+  const { want, got, same } = sameBuild(unit);
   return `the FM-1 answers running (${unit.identity}, INFO ${JSON.stringify(unit.version)}): ${!got ? "its version unknown" : !want ? "the build's version unknown" : same ? "the build's version (" + (opt.expect || result.chosen.label) + ")" : "NOT the build's version (" + (opt.expect || result.chosen.label) + ")"}; the rest of the set was not installed by this attempt; Install not pressed`;
 };
 // (Round 31) the page's own ends of an Install: TEXT.sumTitle and the summary ("Result: ...", ja "結果: "), or TEXT.done alone ("Done", ja "完了しました"; transitDone)
@@ -305,6 +345,13 @@ const setBoxes = async (rec, resume = false) => {
   // the end state, judged token by token
   const end = rec.ticks.after = await boxesNow();
   say("the boxes before Install:", JSON.stringify(end));
+  rec.ticks.plan = plan;
+  const bad = ticksBad(plan, end);
+  rec.ticks.ok = !bad.length;
+  if (bad.length) throw new Error(`--ticks ${opt.ticks}: the page's boxes ended in another state: ${bad.join(" | ")}: Install not pressed`);
+};
+// --ticks' tokens against a state of the page's boxes: the ones that do not hold ([] when all do)
+const ticksBad = (plan, end) => {
   const bad = [];
   for (const x of plan) {
     const b = end.boxes.find((y) => y.id === x.on.box);
@@ -314,9 +361,11 @@ const setBoxes = async (rec, resume = false) => {
     } else if (!b || b.checked !== x.want || (x.want && b.disabled)) bad.push(`${x.token}: ${x.on.box} is ${b ? (b.checked ? "ticked" : "unticked") + (b.disabled ? ", disabled" : "") : "gone"}`);
     else if (x.on.kind === "module" && x.want && (end.installWhat.includes(x.on.module + " gives way") || (radioFor(end, x.on.module) || {}).checked)) bad.push(`${x.token}: ${x.on.module} is the module that gives way`);
   }
-  rec.ticks.ok = !bad.length;
-  if (bad.length) throw new Error(`--ticks ${opt.ticks}: the page's boxes ended in another state: ${bad.join(" | ")}: Install not pressed`);
+  return bad;
 };
+// (review of a0dae465) what the module stage's firmware untick may not change: every other box, the give-way choice, whether it is offered, the meter's text
+const boxesKey = (st) => JSON.stringify({ boxes: st.boxes.filter((b) => b.id !== "stage-fw").map((b) => [b.id, b.checked, b.disabled]),
+  giveWay: st.giveWay.map((r) => [r.id, r.checked, r.disabled]), shown: st.giveWayShown });
 // the page as loaded in a (fresh) browser, made ready to press: its versions, the stock file or the build chosen, --expect; into `rec` (the result for
 // the first browser, the attempt's own record for a retry's); the button to press
 const preparePage = async (rec, resume = false) => {
@@ -349,25 +398,35 @@ const preparePage = async (rec, resume = false) => {
   return button;
 };
 // one press of the page's button and its end (#release enabled again), the page's log lines of it
+// (q4c) the browser lost during a press (Chrome gone, the connection closed, a request unanswered): the press ends with p.lost, its status and log as last
+// read (every poll keeps them), never a promise left hanging
 const press = async (k, button) => {
-  const p = {};
+  const p = { status: "", log: [], dialogs: [] };
   dialogs = [];
-  const logStart = (await txt("log") || "").split("\n").length;
-  await ev(`document.getElementById('${button}').click()`);
-  p.started = new Date().toISOString();
-  let started = false, last = "";
-  for (let i = 0; i < 30 && !started; i++) { await sleep(500); started = (await ev("document.getElementById('release').disabled")) === true; }
-  while (Date.now() < end) {
-    await sleep(3000);
-    const st = await txt("status"), bar = await ev("document.getElementById('bar').value");
-    if (st !== last) { say(`attempt ${k} bar ${Math.round(bar)} | ${st}`); last = st; }
-    if ((await ev("document.getElementById('release').disabled")) === false) break;
+  let logStart = 1;
+  const readLog = async () => { p.log = (await txt("log") || "").split("\n").slice(logStart - 1); };
+  try {
+    logStart = (await txt("log") || "").split("\n").length;
+    await ev(`document.getElementById('${button}').click()`);
+    p.started = new Date().toISOString();
+    let started = false, last = "";
+    for (let i = 0; i < 30 && !started; i++) { await sleep(500); started = (await ev("document.getElementById('release').disabled")) === true; }
+    while (Date.now() < end) {
+      await sleep(3000);
+      const st = await txt("status"), bar = await ev("document.getElementById('bar').value");
+      p.status = st; await readLog();
+      if (st !== last) { say(`attempt ${k} bar ${Math.round(bar)} | ${st}`); last = st; }
+      if ((await ev("document.getElementById('release').disabled")) === false) break;
+    }
+    p.status = await txt("status");
+    p.timedOut = (await ev("document.getElementById('release').disabled")) === true;
+    await readLog();
+  } catch (e) {
+    p.lost = String(e && e.message || e); p.timedOut = false;
+    say(`attempt ${k}: THE BROWSER WAS LOST during the press: ${p.lost} | the page's last status: ${JSON.stringify(p.status)}`);
   }
   p.ended = new Date().toISOString();
-  p.status = await txt("status");
-  p.timedOut = (await ev("document.getElementById('release').disabled")) === true;
   p.dialogs = dialogs;
-  p.log = (await txt("log") || "").split("\n").slice(logStart - 1);
   return p;
 };
 // an attempt's counts from its log lines (both presses when it resumed)
@@ -378,14 +437,108 @@ const derive = (a) => {
   a.summary = lines.filter((l) => /^(Firmware|Pack|Module|Effect|Models|Result)/i.test(l));
   a.plan = planOf(lines);
 };
+// (Round 32, q2bench) the page's own "the firmware is written, only the modules are left" (TEXT.noreturnMods, en and ja), or a plan line with something to
+// write and no Result after it: the modules the press did not get to
+const NORETURN = /did not come back|did not return|戻ってきません/;
+const modulesLeft = (lines, status, lost = false) => {
+  if (/only the modules are left|残りはモジュールだけです/.test(status || "")) return true;
+  // (q4c) the browser lost after the write: the page never reached its result; no plan line and no Result in its log: the modules are what is left
+  if (lost && !(lines || []).some((l) => /^(plan: |Result|結果)/.test(l))) return true;
+  const plan = planOf(lines);
+  return !!(plan && plan.some((x) => !x.kept) && !finishedText(status));
+};
+// --probe-reload: the same browser, the same page reloaded, read only
+const reloadProbe = async (k, rec, why) => {
+  if (!opt["probe-reload"]) return;
+  const r = { why, at: new Date().toISOString() };
+  try {
+    await send("Page.reload", {});
+    await sleep(4000);
+    r.look = await probeUnit();
+    r.answered = (r.look && r.look.ports || []).filter((x) => x.identity);
+    r.verdict = r.answered.length ? "the reloaded page (same browser) reads " + r.answered.map((x) => x.identity).join(", ") : "the reloaded page (same browser) reads nothing";
+  } catch (e) { r.error = String(e && e.message || e); r.verdict = "the reload's read failed: " + r.error; }
+  rec.reloadProbe = rec.reloadProbe || [];
+  rec.reloadProbe.push(r);
+  say(`attempt ${k}: --probe-reload (${why}): ${r.verdict}`);
+};
+// fresh browsers read the unit (up to --probe-wait), the last one left open; the looks into rec.looks
+const readFresh = async (k, rec) => {
+  where = "a fresh browser's read";
+  const until = Date.now() + probeWait * 1000;
+  for (;;) {
+    await openBrowser();
+    const look = await probeUnit();
+    rec.looks.push({ at: new Date().toISOString(), ...look });
+    say(`attempt ${k}: fresh browser reads the unit: ${JSON.stringify(look)}`);
+    const unit = (look.ports || []).find((x) => x.identity) || null;
+    if (unit || Date.now() >= until) return unit;
+    await closeBrowser();
+    await sleep(5000);
+  }
+};
+let moduleStageDone = false;
+// the module stage in the fresh browser now open: null when its conditions do not hold (the reason in a.moduleStage.verdict), else the press
+const moduleStage = async (k, a, unit, lines, status, lost = false) => {
+  const ms = a.moduleStage = { unit, pressed: false };
+  const v = unit && sameBuild(unit, true);
+  ms.verdict = moduleStageDone ? "once only: not pressed again" : opt.stock ? "--stock: no module stage" : !unit ? "nothing answered" : /^ota-/i.test(unit.model || "") ? `${unit.identity} answers (update mode): not pressed`
+    : opt["expect-info"] && !(verOf(opt["expect-info"]) || {}).hash ? `--expect-info ${JSON.stringify(opt["expect-info"])} has no build hash: not pressed`
+    : !v.got || !v.want ? "the version unknown: not pressed" : !v.same ? `NOT the build's version (INFO ${JSON.stringify(unit.version)}, want ${JSON.stringify(infoWant() || result.chosen.label)}): not pressed`
+    : !v.got.hash || !v.want.hash ? `no build hash on both sides (--expect-info / --expect / the label ${JSON.stringify(infoWant() || result.chosen.label)}, INFO ${JSON.stringify(unit.version)}): an X.Y.Z match is not enough: not pressed` : !modulesLeft(lines, status, lost) ? "no module left by the page's own words or plan: not pressed" : null;
+  if (ms.verdict) { say(`attempt ${k}: module stage: ${ms.verdict}`); return null; }
+  moduleStageDone = true;
+  const button = await preparePage(ms, true);
+  const before = await boxesNow();
+  ms.firmwareBox = await ev(`(()=>{const c=document.getElementById('stage-fw'); if(!c) return "none"; if(c.checked && !c.disabled) c.click(); return c.checked ? "on" : "off";})()`);
+  await sleep(400);
+  if (ms.firmwareBox !== "off") { ms.verdict = `the firmware box stayed ${ms.firmwareBox}: not pressed`; say(`attempt ${k}: module stage: ${ms.verdict}`); return null; }
+  // (review of a0dae465) the untick reruns the page's meter and give-way choice: the boxes judged again, --ticks' tokens too; any change refuses the press
+  const after = ms.boxesAfterUntick = await boxesNow();
+  const bad = ms.ticks && ms.ticks.plan ? ticksBad(ms.ticks.plan, after) : [];
+  if (boxesKey(after) !== boxesKey(before) || bad.length) {
+    ms.verdict = `unticking the firmware changed the page's boxes or choice (${bad.length ? bad.join(" | ") : boxesKey(before) + " -> " + boxesKey(after)}): not pressed`;
+    say(`attempt ${k}: module stage: ${ms.verdict}`); return null;
+  }
+  if (await ev(`document.getElementById('${button}').disabled`)) { ms.verdict = "Install disabled with the firmware unticked: not pressed"; say(`attempt ${k}: module stage: ${ms.verdict}`); return null; }
+  ms.what = await txt("install-what");
+  ms.pressed = true;
+  say(`attempt ${k}: module stage in a fresh browser: ${unit.identity}, INFO ${JSON.stringify(unit.version)} is the build's; Install pressed with the firmware unticked`);
+  where = "the module stage's press";
+  const p = await press(k, button);
+  Object.assign(ms, { started: p.started, ended: p.ended, status: p.status, timedOut: p.timedOut, log: p.log });
+  ms.verdict = finishedText(p.status) ? "module stage finished in a fresh browser" : "module stage ended: " + p.status;
+  say(`attempt ${k}: ${ms.verdict}`);
+  return p;
+};
 let end = 0;
+// (q4c) the run never drains its event loop while it works (a timer held), and any end, even one nothing caught, prints the result with what happened
+const keepAlive = setInterval(() => {}, 5000);
+let printed = false;
+const emit = () => {
+  if (printed) return; printed = true;
+  clearInterval(keepAlive);
+  try { writeFileSync(resolve(out, "cdp-result.json"), JSON.stringify(result, null, 1)); } catch (_) {}
+  console.log(JSON.stringify(result));
+};
+process.on("unhandledRejection", (e) => say("UNHANDLED (logged, the run goes on):", String(e && e.message || e)));
+process.on("exit", () => {
+  if (printed) return;
+  result.ok = false;
+  result.error = `the driver ended without finishing (at: ${where}; nothing left to wait on)` + (result.error ? " | " + result.error : "");
+  for (const a of result.attempts) if (a.log) try { writeFileSync(resolve(out, `page-log-attempt${a.attempt}.txt`), a.log.join("\n")); } catch (_) {}
+  emit();
+  process.exitCode = 1;
+});
 try {
   await openBrowser();
   let button = await preparePage(result);
   end = Date.now() + minutes * 60000;
   {                                                      // (Round 32, the owner's hard limit) ONE attempt: no second press of Install outside the read-checked resume below
     const k = 1, a = { attempt: k };
+    where = "the first press";
     const p1 = await press(k, button);
+    if (p1.lost) a.lost = p1.lost;
     Object.assign(a, p1);
     derive(a);
     result.attempts.push(a);
@@ -404,42 +557,64 @@ try {
       const wait = wrote || /did not come back|did not return|戻ってきません/.test(p1.status) ? returnWait : retryWait;
       say(`attempt ${k}: the page says ${JSON.stringify(p1.status.slice(0, 90))}${wrote ? " after a finished write" : ""}: the browser closed, a fresh browser reads the unit in ${wait} s`);
       a.resume = { after: p1.status, wroteAll: wrote, freshBrowser: true, wait, looks: [] };
+      await reloadProbe(k, a, "after the first press");
       await closeBrowser();
       await sleep(wait * 1000);
       let unit = null;
-      try {
-        const until = Date.now() + probeWait * 1000;
-        for (;;) {
-          await openBrowser();
-          const look = await probeUnit();
-          a.resume.looks.push({ at: new Date().toISOString(), ...look });
-          say(`attempt ${k}: fresh browser reads the unit: ${JSON.stringify(look)}`);
-          unit = (look.ports || []).find((x) => x.identity) || null;
-          if (unit || Date.now() >= until) break;
-          await closeBrowser();
-          await sleep(5000);
-        }
-      } catch (e) { a.resume.error = String(e && e.message || e); throw e; }
+      try { unit = await readFresh(k, a.resume); }
+      catch (e) { a.resume.error = String(e && e.message || e); throw e; }
       a.resume.unit = unit;
       const isLoader = unit && /^ota-/i.test(unit.model || "");
+      let lastLog = p1.log, lastStatus = p1.status, lastWrote = wrote, logs = [...p1.log], resumeLost = false;
       if (!wrote && isLoader && unit.identity === ownLoader) {
         say(`attempt ${k}: fresh browser to resume (${unit.identity} answers: the page's resume path)`);
         a.resume.pressed = true;
         let p2;
+        where = "the resume's press";
         try { p2 = await press(k, await preparePage(a.resume, true)); }
         catch (e) { a.resume.error = String(e && e.message || e); throw e; }   // (the attempt as it ended before, the resume's error named)
-        Object.assign(a.resume, { started: p2.started, ended: p2.ended, status: p2.status, timedOut: p2.timedOut });
+        Object.assign(a.resume, { started: p2.started, ended: p2.ended, status: p2.status, timedOut: p2.timedOut, ...(p2.lost ? { lost: p2.lost } : {}) });
         a.ended = p2.ended; a.status = p2.status; a.timedOut = p2.timedOut;
         a.dialogs = [...p1.dialogs, ...p2.dialogs];
-        a.log = [...p1.log, `--- attempt ${k}: fresh browser to resume ---`, ...p2.log];
+        logs = [...logs, `--- attempt ${k}: fresh browser to resume ---`, ...p2.log];
+        lastLog = p2.log; lastStatus = p2.status; lastWrote = p2.log.some((l) => /^reboot\b/.test(l));
+        if (p2.lost) {
+          resumeLost = true;
+          a.resume.judged = lastWrote ? "the firmware finished by the resume; the page's own result not seen: the module stage per the rules"
+            : "the browser was lost before the resume's write finished (no \"reboot\" in the page's log): nothing more pressed";
+          say(`attempt ${k}: ${a.resume.judged}`);
+          logs.push(`--- attempt ${k}: the browser was lost (${p2.lost}): ${a.resume.judged} ---`);
+        }
+        // (q2bench) the resume wrote everything and the page did not see the unit come back: the reload probe in this browser, then a fresh one reads it;
+        // (q4c) the same after a browser lost once the write had finished (no reload: that browser is gone)
+        if (!p2.timedOut && !unmatched.length && lastWrote && (NORETURN.test(p2.status || "") || p2.lost)) {
+          if (!p2.lost) await reloadProbe(k, a, "after the resume");
+          await closeBrowser();
+          await sleep(returnWait * 1000);
+          a.resume.after2 = { looks: [] };
+          unit = await readFresh(k, a.resume.after2);
+          a.resume.after2.unit = unit;
+        } else lastWrote = false;
       } else {
         a.resume.pressed = false;
         a.resume.verdict = !unit ? `nothing answered in ${probeWait} s: Install not pressed`
           : isLoader ? `${unit.identity} answers (${wrote ? "after a finished write" : unit.identity === ownLoader ? "" : "not this package's loader " + ownLoader}): Install not pressed`
           : judgeUnit(unit);
-        say(`attempt ${k}: the attempt is over, no Install pressed: ${a.resume.verdict}`);
-        a.log = [...p1.log, `--- attempt ${k}: fresh browser read the unit, no Install pressed: ${a.resume.verdict} ---`];
+        say(`attempt ${k}: no resume pressed: ${a.resume.verdict}`);
+        logs = [...logs, `--- attempt ${k}: fresh browser read the unit, no Install pressed: ${a.resume.verdict} ---`];
+        if (!NORETURN.test(p1.status || "")) lastWrote = false;   // the module stage only after a finished write the page did not see come back
       }
+      // (q2bench) the module stage, once, in the fresh browser open now (after a finished write the page did not see come back, and the fresh read)
+      if (lastWrote && (NORETURN.test(lastStatus || "") || resumeLost) && !unmatched.length) {
+        const p3 = await moduleStage(k, a, unit, lastLog, lastStatus, resumeLost);
+        if (p3) {
+          a.ended = p3.ended; a.status = p3.status; a.timedOut = p3.timedOut;
+          a.dialogs = [...(a.dialogs || p1.dialogs), ...p3.dialogs];
+          logs = [...logs, `--- attempt ${k}: ${a.moduleStage.verdict} ---`, ...p3.log];
+          if (a.resume.verdict) a.resume.verdict = null;   // (the attempt went on: judged by the module stage's end)
+        } else logs = [...logs, `--- attempt ${k}: module stage: ${a.moduleStage.verdict} ---`];
+      }
+      a.log = logs;
       derive(a);
     }
     writeFileSync(resolve(out, `page-log-attempt${k}.txt`), a.log.join("\n"));
@@ -460,6 +635,10 @@ try {
   const rv = result.attempts.length && result.attempts[result.attempts.length - 1].resume;
   if (rv && rv.verdict) { result.unitAfter = rv.unit; result.error = (result.error || "not ok") + " | the fresh browser read the unit: " + rv.verdict; }
   else if (!result.ok && result.problems.length) result.error = "the page's result has parts that did not install: " + result.problems.join(" | ");
+  const la = result.attempts.length && result.attempts[result.attempts.length - 1];
+  if (la && (la.lost || (la.resume && la.resume.lost))) result.error = (result.error || (result.ok ? "" : "not ok")) + (result.error || !result.ok ? " | " : "") + "the browser was lost: " + (la.lost || la.resume.lost) + (la.resume && la.resume.judged ? " (" + la.resume.judged + ")" : "");
+  const ms = result.attempts.length && result.attempts[result.attempts.length - 1].moduleStage;
+  if (ms && !ms.pressed && !result.ok) result.error = (result.error || "not ok") + " | module stage: " + ms.verdict;
 } catch (e) {
   result.error = String(e && e.message || e);
   result.ok = false;
@@ -475,6 +654,5 @@ if (!result.ok && (removedName || removePressed)) {
   result.error = (result.error || result.final || "not ok") + ` | ${nm} ${removedName ? "is off the unit" : "may be off the unit (Remove was pressed, its end not confirmed)"}: the page's Remove took it before this run ended. The way back: the page's Install with the default ticks (q4_install.py OUT LABEL fx-set --expect V), or restore the backup taken before this step`;
   say("NOTE:", result.error);
 }
-writeFileSync(resolve(out, "cdp-result.json"), JSON.stringify(result, null, 1));
-console.log(JSON.stringify(result));
+emit();
 process.exitCode = result.ok ? 0 : 1;

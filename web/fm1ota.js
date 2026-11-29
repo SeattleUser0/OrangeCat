@@ -126,10 +126,30 @@ async function handshake(link, tries = 3) {
 // and nothing is written to a unit that appears later until Install is pressed again.
 export const FIRST_START_MS = 300000;
 export const LATE_BACK_MS = 10 * 60000;
+// (Round 32, r32-ret, found on the unit: q4b a1-standard) a press keeps the MIDIAccess it was granted, and Chrome did not add a port a device brought after that: the
+// resume (begun with the update loader's port "Orange Cat FM-1 Update") wrote the whole image, the kernel had 0.15.0's "Orange Cat FM-1" 7 s after the write, and the
+// page looked at the old access's ports for 15 minutes (the same in 3 of 3 resumes; the "132 s" of the 7.51 addendum was the driver's fresh browser, the unit was back in
+// 7 s). Whether a second requestMIDIAccess in the same page lists such a port is not measured yet (tools/hw/cdp_install.mjs --midi-probe records it). A wait
+// looks again on every statechange of its access (Chrome's own signal: a port added or back) and once a second; only after REACCESS_MS of looks that matched
+// nothing and no port connecting does it ask for a fresh access (reaccess: the page's navigator.requestMIDIAccess), the fallback; later steps use that access.
+// Every port a look opened and did not keep is closed again, and so are those of an access that is replaced (Link.close only drops the handler).
+export const REACCESS_MS = 10000;
+const closePort = async (p) => { try { if (p && typeof p.close === "function") await p.close(); } catch (_) { /* gone already */ } };
 export class Updater {
-  constructor(access, log) {
+  constructor(access, log, reaccess = null) {
     this.access = access;
     this.log = log || (() => {});
+    this.reaccess = reaccess;
+  }
+  // a fresh MIDIAccess (the ports present now) when the page gave a way to get one; the old one is kept if it fails
+  async refresh() {
+    if (!this.reaccess) return false;
+    let a = null;
+    try { a = await this.reaccess(); } catch (_) { /* the access as it was */ }
+    if (!a || !a.inputs || !a.outputs || a === this.access) return false;
+    for (const p of [...this.access.inputs.values(), ...this.access.outputs.values()]) await closePort(p);
+    this.access = a;
+    return true;
   }
   now() { return Date.now(); }          // (the tests run the waits on a clock of their own)
   pause(ms) { return sleep(ms); }
@@ -154,18 +174,36 @@ export class Updater {
       const id = await handshake(link, 2);
       if (id && (!filter || filter(id))) return { link, id, name: input.name };
       link.close();
+      await closePort(input); await closePort(output);   // (r32-ret) not kept: not left open for the next look to open again
     }
     return null;
   }
 
+  // statechange is the main signal (a look at once, and no fresh access while ports connect); a fresh access only after REACCESS_MS of empty looks without one
   async waitFor(filter, ms) {
     const end = this.now() + ms;
-    while (this.now() < end) {
-      const dev = await this.find(filter);
-      if (dev) return dev;
-      await this.pause(1000);
-    }
-    return null;
+    let since = this.now(), connected = false, wake = null, on = null;
+    const listen = (a) => {
+      on = (e) => { if (e && e.port && e.port.state === "connected") connected = true; if (wake) { const w = wake; wake = null; w(); } };
+      try { if (a.addEventListener) a.addEventListener("statechange", on); else on = null; } catch (_) { on = null; }
+    };
+    const unlisten = (a) => { try { if (on && a.removeEventListener) a.removeEventListener("statechange", on); } catch (_) { /* */ } on = null; };
+    listen(this.access);
+    try {
+      while (this.now() < end) {
+        const dev = await this.find(filter);
+        if (dev) return dev;
+        await Promise.race([this.pause(1000), new Promise((r) => { wake = r; })]);
+        wake = null;
+        if (connected) { connected = false; since = this.now(); continue; }
+        if (this.now() - since >= REACCESS_MS) {
+          const old = this.access;
+          if (await this.refresh()) { unlisten(old); listen(this.access); }
+          since = this.now();
+        }
+      }
+      return null;
+    } finally { unlisten(this.access); }
   }
 
   // serve read requests until the device asks for one of the finish addresses; stops early
@@ -246,6 +284,7 @@ export class Updater {
     await this.pause(2000);
     const s2 = await this.serve(ota.link, image, 0xF0000000, 180000, (n) => step("write", n));
     ota.link.close();
+    await closePort(ota.link.input); await closePort(ota.link.output);   // (r32-ret) the loader's pair: it is gone after the write
     return s2;
   }
 

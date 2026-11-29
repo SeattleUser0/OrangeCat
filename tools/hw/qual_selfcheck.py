@@ -116,7 +116,7 @@ MOCK_PAGE = r"""<!doctype html><meta charset="utf-8"><title>mock installer</titl
 <div id="status">Looking for the FM-1</div><span id="dual-version">0.15.0</span><span id="nightly-version">0.16.0-abcde12</span>
 <select id="release"><option value="nightly">nightly</option></select>
 <label><input type="radio" name="b" id="build-dual"> Standard 0.15.0</label>
-<label><input type="radio" name="b" id="build-nightly-dual"> Nightly 0.16.0-abcde12</label><div id="install-what"></div><div id="stages"></div>
+<label><input type="radio" name="b" id="build-nightly-dual"> Nightly 0.16.0-abcde12</label><div id="install-what"></div><div id="stages"><input type="checkbox" id="stage-fw" checked><input type="checkbox" id="stage-mod" checked></div>
 <progress id="bar" max="100" value="0"></progress><button id="go" disabled>Install</button><pre id="log"></pre>
 <script>
 let bid = localStorage.getItem("bid");                   // one id per browser profile: a fresh browser has none
@@ -136,14 +136,18 @@ navigator.requestMIDIAccess = async () => {
   return { inputs: ins, outputs: outs };
 };
 const $ = (x) => document.getElementById(x);
+// (review of a0dae465) ?meddle=1: unticking the firmware also unticks the module box (a page whose meter reruns on the untick)
+$("stage-fw").addEventListener("change", () => { if (/meddle=1/.test(location.search) && !$("stage-fw").checked) $("stage-mod").checked = false; });
 for (const b of ["build-dual", "build-nightly-dual"]) $(b).addEventListener("change", () => { $("go").disabled = false; $("status").textContent = "FM-1 found"; });
 $("go").onclick = async () => {
   $("release").disabled = true; $("go").disabled = true; $("bar").value = 10;
   const b = [...document.querySelectorAll("input[name=b]")].find((x) => x.checked);
-  const r = await (await fetch("/install?bid=" + bid + "&build=" + (b ? b.id : ""))).json();
+  const r = await (await fetch("/install?bid=" + bid + "&build=" + (b ? b.id : "") + "&fw=" + ($("stage-fw").checked ? 1 : 0))).json();
   await new Promise((ok) => setTimeout(ok, 1500));
   $("log").textContent += r.log.map((l) => l + "\n").join("");
-  $("status").textContent = r.status; $("release").disabled = false; $("go").disabled = false;
+  $("status").textContent = r.status;
+  if (r.hold) return;                                    // (q4c) the page still waiting for the unit when its browser goes
+  $("release").disabled = false; $("go").disabled = false;
 };
 </script>"""
 
@@ -181,9 +185,11 @@ class MockUnit:
             "notfound": "FM-1 not found. Check the USB cable (a data cable), close other apps that use MIDI, and press Install again."}
     PORT = {"normal": "Orange Cat FM-1", "ota": "Orange Cat FM-1 Update"}
 
-    def __init__(self, mode, settle=0.0, version="ORANGE CAT v0.16.0-abcde"):
+    def __init__(self, mode, settle=0.0, version="ORANGE CAT v0.16.0-abcde", reload_blind=False):
         self.mode, self.settle, self.version, self.seen, self.installs, self.pressed = mode, settle, version, {}, [], 0
         self.timeline = [(0.0, "normal")]
+        self.reload_blind = reload_blind
+        self.browser = None                   # (q4c) (debugging port, TMPDIR) of the driver's Chrome: kill_browser ends that Chrome as a crash would      # (q2bench, --probe-reload) a browser that loaded the page before the unit's last change never hears it again (reloaded or not)
 
     def state_at(self, t):
         return [st for t0, st in self.timeline if t0 <= t][-1]
@@ -199,18 +205,47 @@ class MockUnit:
         st = self.seen_state(bid)
         if self.PORT.get(st) != name or self.state_at(time.time()) != st:      # (that port is gone now: nothing answers)
             return []
+        if self.reload_blind and self.seen.get(bid, 0.0) < max(t0 for t0, _ in self.timeline if t0 <= time.time()):
+            return []
         if b == HS_QUERY:
             return [identity_reply("FM-1_900" if st == "normal" else "ota-FM-1_900")]
         if b == [240, 125, 70, 76, 1, 247] and st == "normal":
             return [[240, 125, 70, 76, 1, *self.version.encode(), 0, 0, 247]]
         return []
 
-    def install(self, bid, build):
+    def kill_browser(self):
+        if not self.browser:
+            return
+        port, tmp = self.browser
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    cmd = f.read().replace(b"\0", b" ") + b" "    # (Chrome rewrites its title: the arguments may be one space-separated string)
+            except OSError:
+                continue
+            if f" --remote-debugging-port={port} ".encode() in cmd and f" --user-data-dir={tmp}/".encode() in cmd:
+                try:
+                    os.kill(int(pid), 9)
+                except OSError:
+                    pass
+
+    NORETURN_MODS = "The FM-1 did not come back after the write. When it runs again, press Install again: the firmware is written, only the modules are left."
+
+    def install(self, bid, build, fw="1"):
         now, st = time.time(), self.seen_state(bid)
         self.pressed += 1
+        if fw == "0":                                     # (q2bench) the firmware box unticked: the pack and the modules only, on the running unit
+            if st == "normal" and self.state_at(now) == "normal":
+                out, log = "Result: Firmware: not chosen | Pack: installed | Module: installed", ["plan: SHAPES at start 1 | kept: ", "Result: done"]
+            else:
+                out, log = self.TEXT["notfound"], []
+            self.installs.append((bid, build, st + "/modules", out))
+            return {"status": out, "log": log}
         if self.pressed == 1:
             m = self.mode
-            if m in ("update", "update-back"):
+            if m in ("update", "update-back", "update-noreturn", "update-lost"):
                 self.timeline.append((now, "ota"))
                 if m == "update-back":
                     self.timeline.append((now + 0.5, "normal"))
@@ -220,6 +255,15 @@ class MockUnit:
                 out, log = self.TEXT[m], [f"write {i}" for i in range(1, 6)] + ["reboot "]
             else:
                 out, log = self.TEXT[m], []
+        elif st == "ota" and self.state_at(now) == "ota" and self.mode == "update-lost":   # (q4c) the resume writes all; its browser is gone while the page waits
+            self.timeline += [(now, "gone"), (now + self.settle, "normal")]
+            threading.Timer(5.0, self.kill_browser).start()   # (after the driver read the page once: on the unit it was minutes)
+            self.installs.append((bid, build, st, "lost"))
+            return {"status": "The write finished; the FM-1 is starting the new firmware (its first start after 0.15.0 can take a few minutes): keep it connected.",
+                    "log": ["write 1", "write 2", "reboot "], "hold": True}
+        elif st == "ota" and self.state_at(now) == "ota" and self.mode == "update-noreturn":   # (q2bench) the resume writes all, the page does not see it come back
+            self.timeline += [(now, "gone"), (now + self.settle, "normal")]
+            out, log = self.NORETURN_MODS, ["write 1", "write 2", "reboot ", "late 5"]
         elif st == "ota" and self.state_at(now) == "ota":
             self.timeline.append((now + 1.0, "normal"))
             out, log = "Result: Firmware: installed | Pack: already current, left as it is | Module: installed", ["write 1", "write 2", "write 3", "reboot ", "Result: done"]
@@ -247,7 +291,7 @@ def mock_site(unit):
                 b = [int(x) for x in (q.get("b") or [""])[0].split(",") if x]
                 body, ct = json.dumps(unit.midi(bid, (q.get("name") or [""])[0], b)).encode(), "application/json"
             elif u.path == "/install":
-                body, ct = json.dumps(unit.install(bid, (q.get("build") or [""])[0])).encode(), "application/json"
+                body, ct = json.dumps(unit.install(bid, (q.get("build") or [""])[0], (q.get("fw") or ["1"])[0])).encode(), "application/json"
             else:
                 body, ct = MOCK_PAGE.encode(), "text/html"
             self.send_response(200); self.send_header("Content-Type", ct); self.send_header("Content-Length", str(len(body))); self.end_headers()
@@ -521,7 +565,8 @@ def ticks_checks():
                 rv = go("rev-set")
                 cmd = next(c for k, c in order if k == "driver")
                 return (rv == 0 and order[0] == ("state", "rev-set: before (the check)") and order[1] == ("backup", "before-rev-set") and kinds().index("backup") < kinds().index("driver")
-                        and cmd[cmd.index("--ticks") + 1] == "+reverbmodes,-fxlayer" and cmd[cmd.index("--remove") + 1] == "fxlayer" and cmd[cmd.index("--expect") + 1] == "0.16.0-e2696a")
+                        and cmd[cmd.index("--ticks") + 1] == "+reverbmodes,-fxlayer" and cmd[cmd.index("--remove") + 1] == "fxlayer" and cmd[cmd.index("--expect") + 1] == "0.16.0-e2696a"
+                        and cmd[cmd.index("--expect-info") + 1] == "0.16.0-e2696a")   # (q4c) the Nightly's own --expect for the module stage's INFO match
             attempt("ticks: q4_install rev-set: the unit checked, a backup, then the driver with --remove fxlayer --ticks +reverbmodes,-fxlayer --expect; REVERB MODES 7, FX LAYER absent: ok", rev)
 
             def fx():
@@ -558,14 +603,15 @@ def free_port():
         s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
 
 
-def run_driver(driver, mode, settle=0.0, extra=(), **kw):
+def run_driver(driver, mode, settle=0.0, extra=(), query="", build="build-nightly-dual", **kw):
     """cdp_install.mjs (`driver`) against a mock site of `mode`, one attempt (its default); (the result line, the unit)"""
     unit = MockUnit(mode, settle, **kw)
     srv = mock_site(unit)
     try:
         with tempfile.TemporaryDirectory() as d:
-            cmd = ["node", driver, "--url", f"http://127.0.0.1:{srv.server_address[1]}/", "--build", "build-nightly-dual", "--out", d,
-                   "--minutes", "2", "--port", str(free_port()), "--retry-wait", "1", "--return-wait", "1", "--probe-wait", "30", *extra]
+            dport = free_port(); unit.browser = (dport, d)
+            cmd = ["node", driver, "--url", f"http://127.0.0.1:{srv.server_address[1]}/{query}", "--build", build, "--out", d,
+                   "--minutes", "2", "--port", str(dport), "--retry-wait", "1", "--return-wait", "1", "--probe-wait", "30", *extra]
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=dict(os.environ, TMPDIR=d))
             try:
                 res = json.loads(p.stdout.strip().splitlines()[-1])
@@ -593,13 +639,58 @@ def cdp_retry_checks(driver=os.path.join(HERE, "cdp_install.mjs")):
     check(r.get("ok") is False and len(a) == 1 and len(u.installs) == 1 and rv.get("pressed") is False and rv.get("wroteAll") is True
           and len(rv.get("looks", [])) >= 2 and "the build's version" in (r.get("error") or "") and "NOT the build" not in (r.get("error") or "") and "Install not pressed" in (r.get("error") or ""),
           f"cdp_install.mjs: 'did not return after resuming' after a finished write, the unit back 8 s later: read and judged, no Install pressed: {short(u)} {r.get('error')}")
+    # (q2bench) 'did not come back' after a finished write, the FM-1 back running the build: the module stage once in the fresh browser, the firmware unticked
     r, u = run_driver(driver, "noreturn", settle=2.0)
-    a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}
-    check(r.get("ok") is False and len(u.installs) == 1 and rv.get("pressed") is False and "the FM-1 answers running" in (r.get("error") or ""),
-          f"cdp_install.mjs: 'did not come back' after a finished write: read and judged, no Install pressed: {short(u)} {r.get('error')}")
+    a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}; ms = (a[0].get("moduleStage") or {}) if a else {}
+    check(r.get("ok") is True and len(u.installs) == 2 and u.installs[1][2] == "normal/modules" and rv.get("pressed") is False and ms.get("pressed") is True
+          and ms.get("firmwareBox") == "off" and "attempt 1: module stage finished in a fresh browser" in r["_stdout"] and r.get("final", "").startswith("Result: Firmware: not chosen"),
+          f"cdp_install.mjs: 'did not come back' after a finished write, the build running: the module stage once, firmware unticked: {short(u)} {r.get('error')}")
     r, u = run_driver(driver, "noreturn", settle=2.0, version="ORANGE CAT v0.15.0")
-    check(r.get("ok") is False and len(u.installs) == 1 and "NOT the build's version" in (r.get("error") or ""),
-          f"cdp_install.mjs: the FM-1 back running another version: judged NOT the build's, no Install pressed: {short(u)} {r.get('error')}")
+    check(r.get("ok") is False and len(u.installs) == 1 and "NOT the build's version" in (r.get("error") or "") and "module stage: NOT the build's version" in (r.get("error") or ""),
+          f"cdp_install.mjs: the FM-1 back running another version: judged NOT the build's, no Install pressed (no module stage): {short(u)} {r.get('error')}")
+    r, u = run_driver(driver, "noreturn", settle=2.0, version="ORANGE CAT")
+    check(r.get("ok") is False and len(u.installs) == 1 and "module stage: the version unknown" in (r.get("error") or ""),
+          f"cdp_install.mjs: the FM-1 back with no version in INFO: no module stage: {short(u)} {r.get('error')}")
+    # (review of a0dae465) an X.Y.Z-only match is not enough: no hash in INFO, or none in --expect
+    # (no hash on either side: the X.Y.Z match the judge accepts, refused here; a hash on one side only: not the build's)
+    for ver, ex, why in (("ORANGE CAT v0.16.0", ("--expect", "0.16.0"), "module stage: no build hash on both sides"),
+                         ("ORANGE CAT v0.16.0", (), "module stage: NOT the build's version"), ("ORANGE CAT v0.16.0-abcde", ("--expect", "0.16.0"), "module stage: NOT the build's version")):
+        r, u = run_driver(driver, "noreturn", settle=2.0, version=ver, extra=ex)
+        check(r.get("ok") is False and len(u.installs) == 1 and why in (r.get("error") or ""),
+              f"cdp_install.mjs: INFO {ver!r} {' '.join(ex)}: no hash on one side, no module stage: {short(u)} {r.get('error')}")
+    # (q4c, on the unit) case a: the page's Standard label "0.15.0" has no hash, the unit back as "ORANGE CAT v0.15.0-d6134": --expect-info (with its hash)
+    # is the module stage's INFO match (9b15d68a: "NOT the build's version", not pressed); without a hash, or another hash: refused
+    for info, pressed, why in (("v0.15.0-d6134", True, ""), ("0.15.0", False, "--expect-info \"0.15.0\" has no build hash"), ("v0.15.0-e1234", False, "module stage: NOT the build's version")):
+        r, u = run_driver(driver, "noreturn", settle=2.0, version="ORANGE CAT v0.15.0-d6134", build="build-dual", extra=("--expect", "0.15.0", "--expect-info", info))
+        ms = (r.get("attempts") or [{}])[0].get("moduleStage") or {}
+        check((ms.get("pressed") is True and r.get("ok") is True and len(u.installs) == 2) if pressed else (ms.get("pressed") is False and len(u.installs) == 1 and why in (r.get("error") or "")),
+              f"cdp_install.mjs --expect 0.15.0 --expect-info {info}: module stage {'pressed' if pressed else 'refused'}: {short(u)} {(r.get('error') or '')[:240]}")
+    # (review of a0dae465) the firmware untick changes another box: the module stage refuses
+    r, u = run_driver(driver, "noreturn", settle=2.0, query="?meddle=1")
+    check(r.get("ok") is False and len(u.installs) == 1 and "unticking the firmware changed the page's boxes" in (r.get("error") or ""),
+          f"cdp_install.mjs: the untick changes the module box: no module stage: {short(u)} {r.get('error')}")
+    # (q4c, on the unit) noloader, the fresh browser reads the loader, the resume writes all, and its Chrome is gone while the page waits: the driver
+    # printed no result (an unsettled await). Now: the press ends lost, judged "the firmware finished by the resume", a fresh read, the module stage
+    r, u = run_driver(driver, "update-lost", settle=2.0)
+    a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}; ms = (a[0].get("moduleStage") or {}) if a else {}
+    check("no result line" not in (r.get("error") or "") and len(a) == 1 and rv.get("lost") and "the firmware finished by the resume" in (rv.get("judged") or "")
+          and [x[2] for x in u.installs] == ["normal", "ota", "normal/modules"] and ms.get("pressed") is True and r.get("ok") is True,
+          f"cdp_install.mjs: the resume's browser lost after the write: a result, judged, the module stage once: {short(u)} {(r.get('error') or '')[:300]}")
+    # the resume writes all and ends 'did not come back': a fresh browser reads the build running, the module stage once (three presses: install, resume, modules)
+    r, u = run_driver(driver, "update-noreturn", settle=2.0)
+    a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}; ms = (a[0].get("moduleStage") or {}) if a else {}
+    check(r.get("ok") is True and [x[2] for x in u.installs] == ["normal", "ota", "normal/modules"] and rv.get("pressed") is True and ms.get("pressed") is True
+          and (rv.get("after2") or {}).get("unit", {}).get("identity") == "FM-1_900" and r["_stdout"].count("module stage in a fresh browser") == 1,
+          f"cdp_install.mjs: noloader, the resume, 'did not come back', the module stage once: {short(u)} {r.get('error')}")
+    # --probe-reload: the same browser's reloaded page reads the unit before any fresh browser; a Chrome where only a new process hears it, and one where a reload does
+    for blind, want in ((True, "reads nothing"), (False, "reads FM-1_900")):
+        r, u = run_driver(driver, "noreturn", settle=2.0, extra=("--probe-reload",), reload_blind=blind)
+        a = r.get("attempts", []); rp = (a[0].get("reloadProbe") or []) if a else []
+        out = r["_stdout"]
+        check(len(rp) == 1 and want in (rp[0].get("verdict") or "") and 0 <= out.find("attempt 1: --probe-reload") < out.find("attempt 1: fresh browser reads the unit: ") and len(u.installs) == 2,
+              f"cdp_install.mjs --probe-reload ({'blind' if blind else 'a reload hears it'}): {rp and rp[0].get('verdict')} before the fresh browser: {short(u)} {r.get('error')}")
+    r, u = run_driver(driver, "noreturn", settle=2.0)
+    check(not (r["attempts"][0].get("reloadProbe")) and "--probe-reload" not in r["_stdout"], "cdp_install.mjs: no reload without --probe-reload")
     r, u = run_driver(driver, "update-back")
     a = r.get("attempts", []); rv = (a[0].get("resume") or {}) if a else {}
     check(r.get("ok") is False and len(u.installs) == 1 and rv.get("pressed") is False and (rv.get("unit") or {}).get("identity") == "FM-1_900",
@@ -1793,6 +1884,164 @@ def q4a_noseed_checks(Q4, UO, EM):
         F.Unit = unit0
 
 
+Q4C = os.path.expanduser("~/fm1-hw/captures/r32/gate2/q4c")
+
+
+def q4a_hidden_checks(Q4, UO, EM):
+    """(q4c) hidden by 0.15.0: a Nightly-era slot naming a version 2 phrase, empty on 0.15.0 (v0.15.0 oc_pool.c:266/415, oc_project.c:391), shown
+    after the upgrade: explained only when it equals the backup taken before case a's Standard install; the q4c files judged again (a-judge)"""
+    import argparse as AP
+    import copy
+    import fm1hw as F
+    keep = {k: getattr(Q4, k) for k in ("backup", "page", "nightly", "CAPTURE", "A")}
+    unit0 = F.Unit
+
+    def run(on_install=None, fault=None):
+        d = tempfile.mkdtemp(prefix="q4h-")
+        u = EM.EditorMock("nightly")                         # (the Nightly-era unit: slot B saved on it, its phrase at version 2)
+        m = copy.deepcopy(u.music)
+        m["tracks"][0]["banks"][0][0] = (1, 62, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100)
+        m["tracks"][0]["lens"][0] = 16
+        u.music = m
+        u._req(9, [1, 1])
+        if fault:
+            fault(u)
+        n = {"k": 0}
+        Q4.A = AP.Namespace(out=d, label="A", case="a", expect="0.16.0", layout=None, yes=True, confirm=["SEED"], url="x", nightly_build="b",
+                            backup=None, answers=None, minutes=1.0, standard="0.15.0", no_seed=False, no_pause=False)
+        Q4.backup = lambda tag, u=u, d=d, n=n: (n.__setitem__("k", n["k"] + 1), mock_backup(u, os.path.join(d, f"backup-A-{tag}-2026{n['k']:04d}.json")))[1]
+        Q4.page = lambda step, u=u, **k: (u.set_fw("0.15.0") if step == "a1-standard" else None, {"ok": True})[1]
+        Q4.nightly = lambda step, take_backup=True, u=u: (u.set_fw("nightly"), on_install and on_install(u), {"ok": True})[2]
+        Q4.CAPTURE = lambda out, u=u: EM.MockCapture(u, out)
+        F.Unit = lambda u=u: u
+        try:
+            hushed(Q4.case_a); ex = None
+        except SystemExit as e:
+            ex = str(e)
+        return _last_a_line(d), ex, d, u
+    try:
+        ln, ex, d, u = run()
+        attempt("q4a hidden: a Nightly-era slot (B) naming a version 2 phrase, empty on 0.15.0 and shown after the upgrade equal to the pre-a1 backup, "
+                "is explained (hidden by 0.15.0: the slot, its object 3, the phrase), case a kept",
+                lambda: ln["ok"] and ex is None and ln["hidden_by_015"]["slots"] and list(ln["hidden_by_015"]["slots"]) == ["2"]
+                and any(r["cause"] == "hidden by 0.15.0" for x in ln["stored"] for rs in x["objects"].values() for r in rs)
+                and any("v0.15.0 oc_pool.c:38" in x["source"] for x in ln["normalised"]))
+        saved = sorted(f for f in os.listdir(d) if f.startswith("backup-A-"))
+        attempt("q4a hidden: a-judge on the run's own files (no unit) gives the same verdict, exit 0",
+                lambda: _a_judge(Q4, d) == 0)
+
+        def step(u):
+            u.projects[1]["tracks"][0]["banks"][0][0] = (1, 63, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100)
+        ln, ex, d, u = run(on_install=step)
+        attempt("q4a hidden: a slot that appears after the upgrade but differs from the pre-a1 backup (a note changed) is not explained: case a fails",
+                lambda: not ln["ok"] and any("slot 2" in x for x in ln["hidden_by_015"]["refused"])
+                and any(y.startswith("object 3 ") for x in ln["stored"] for y in x["unexplained"]))
+
+        def v1(u):
+            u.hide_v1 = {0}                                  # (phrase 1: the Nightly-era slot's, made version 1, listed empty on 0.15.0 anyway)
+            u.pool_ver[0] = 1
+        ln, ex, d, u = run(fault=v1, on_install=lambda u: setattr(u, "hide_v1", set()))
+        attempt("q4a hidden: a version 1 phrase that appears after the upgrade (0.15.0 reads version 1: not a kind it refuses) is not explained: case a fails",
+                lambda: not ln["ok"] and "1" not in ln["hidden_by_015"]["phrases"] and any("pool phrase 1" in x for x in ln["views_differing"]))
+    finally:
+        for k, v in keep.items():
+            setattr(Q4, k, v)
+        F.Unit = unit0
+    if os.path.isdir(Q4C) and os.path.exists(os.path.join(Q4C, "q4-views-Q4-1-a-after.json")):
+        import q4_views as QV
+        import glob
+        lat = lambda t: sorted(glob.glob(os.path.join(Q4C, f"backup-Q4-1-a-{t}-*.json")))[-1]
+        va = json.load(open(os.path.join(Q4C, "q4-views-Q4-1-a-after.json")))["views"]
+        h = QV.hidden_by_015(lat("before-a1-standard"), lat("a-before-nightly"), lat("a-after-views"), va)
+        r = QV.diff_backups(lat("a-before-nightly"), lat("a-after"), hidden=h)
+        attempt("q4a hidden: the q4c files (read only): objects 3 and 5 and the version 2 phrases are hidden by 0.15.0, equal to the pre-a1 backup; "
+                "the upgrade's stored diff has no unexplained range",
+                lambda: sorted(h["slots"]) == ["2", "4"] and {"2", "9", "21", "22"} <= set(h["phrases"]) and r["ok"] and not h["refused"])
+        host = os.path.expanduser("~/oc-audition/macro-upgrade-2026-11-28")
+        if os.path.isdir(host):
+            attempt("q4a nov28: the q4c case a judged again (a-judge, no unit) with the owner's decisions of November 28 (U71's envelope 0.6 dB against "
+                    "the host's 0.557, within its repeats' 0.5): KEPT", lambda: _a_judge(Q4, Q4C, "Q4-1-a", host) == 0)
+    q4a_nov28_checks()
+
+
+def _host(d, before, after, rate):
+    import capture
+    hd = tempfile.mkdtemp(prefix="host-", dir=d)
+    capture.write_wav(os.path.join(hd, "U5-0.15.0.wav"), np.stack([before] * 2, axis=1), rate)
+    capture.write_wav(os.path.join(hd, "U5-fix.wav"), np.stack([after] * 2, axis=1), rate)
+    return hd
+
+
+def q4a_nov28_checks():
+    """(the owner's decisions of November 28) the read view's clamp of id 46 and MACRO VA's start, each explained only as he said; else a fail"""
+    import q4_views as QV
+    import capture
+    z = {i: 0 for i in QV.DUB_IDS}
+    P = lambda vals: [{"id": i, "label": "", "value": v} for i, v in vals.items()]
+
+    def clamp(before, after, same):
+        c = QV.Cmp()
+        c.params("user preset U71 (Get)", P(before), P(after), 116, 116, clamp46=same)
+        return c
+    ok = clamp(z, {**z, 46: 64}, True)
+    attempt("q4a nov28: a preset's Get differing only in id 46, 0 -> 64, its stored record the same: explained (the read view clamps a formerly reserved id, upreset.c:418-420)",
+            lambda: not ok.differences and any("upreset.c:418-420" in x["source"] for x in ok.normalised))
+    attempt("q4a nov28: the clamp is not explained when the stored record differs, when 46 goes 0 -> 65, or when id 45 differs too",
+            lambda: clamp(z, {**z, 46: 64}, False).differences and clamp(z, {**z, 46: 65}, True).differences
+            and clamp(z, {**z, 46: 64, 45: 1}, True).differences)
+    d = tempfile.mkdtemp(prefix="q4va-")
+    rate = 8000
+    t = np.arange(int(2.5 * rate)) / rate
+    env = np.minimum(1, t / 0.01) * np.exp(-t / 1.0)
+
+    def tone(g, h2):
+        return g * 0.1 * env * (np.sin(2 * np.pi * 261.6 * t) + h2 * np.sin(4 * np.pi * 261.6 * t))
+
+    def wav(name, x):
+        f = os.path.join(d, name)
+        capture.write_wav(f, np.stack([x, x], axis=1), rate)
+        return {"file": f, "rate": rate, "rms_dbfs": QV.rms_db(QV.mono(capture.read_wav(f)[0]))}
+    lists = {k: [] for k in ("chains", "song", "scenes", "tchain", "cur", "row", "mode", "launch", "groove", "gamt")}
+    mus = {"globals": [], "tracks": [], "p_e0": 116, "lists": lists, "pool": {}}
+
+    def view(render, modl=0):
+        return {"tag": "t", "music": mus, "projects": {}, "phrases": {}, "scenes": {}, "idle": {"rms_dbfs": -80.0},
+                "presets": {"5": {"get": {"used": 1, "engine": 8, "name": "X", "kind": 0, "native": [], "by_label": []}, "p_e0": 116, "render": render,
+                                  "track1": {"engine": 8, "preset": 0, "level": 100, "mute": 0, "params": [{"id": 0, "label": "MODL", "value": modl, "def": 0}]}}}}
+    tol = {"objects": {"preset:5": {"fit": True, "tol": {"level_db": 0.2, "spectral_db": 0.34, "envelope_db": 5.0}, "why": []}}, "chain_why": []}
+    rb, ra = wav("unit-b.wav", tone(1.0, 0.0)), wav("unit-a.wav", tone(0.7, 0.4))
+
+    def judged(host_after, modl=0, host=True):
+        hd = tempfile.mkdtemp(prefix="host-", dir=d)
+        if host:
+            capture.write_wav(os.path.join(hd, "U5-0.15.0.wav"), np.stack([tone(1.0, 0.0)] * 2, axis=1), rate)
+            capture.write_wav(os.path.join(hd, "U5-fix.wav"), np.stack([host_after] * 2, axis=1), rate)
+        return QV.compare_views(view(rb, modl), view(ra, modl), tol=tol, host_renders=hd)["renders"][0]
+    attempt("q4a nov28: a MACRO VA (MODL 0) preset whose render changed across the upgrade as the host's did (3 dB quieter, the same tone change): explained",
+            lambda: (lambda r: r["ok"] and "9fc31036" in r.get("explained", ""))(judged(tone(0.7, 0.4))))
+    tol_env = {"objects": {"preset:5": {"fit": True, "tol": {"level_db": 0.2, "spectral_db": 0.34, "envelope_db": 0.0}, "why": []}}, "chain_why": []}
+    tol_e = lambda e: {"objects": {"preset:5": {"fit": True, "tol": {"level_db": 0.2, "spectral_db": 0.34, "envelope_db": e}, "why": []}}, "chain_why": []}
+    rd = lambda tl, host_after: QV.compare_views(view(rb), view(ra), tol=tl, host_renders=_host(d, tone(1.0, 0.0), host_after, rate))["renders"][0]
+    attempt("q4a nov28 (the owner, envelope): MACRO VA's cause covers the envelope when the unit's envelope change matches the host's within the repeats' "
+            "tolerance (the same change: explained, even with a tolerance under the change itself)",
+            lambda: (lambda r: r["ok"] and "envelope" in r["explained"] and r["host"]["gap"]["envelope_db"] <= 0.1)(rd(tol_e(0.1), tone(0.7, 0.4))))
+    attempt("q4a nov28 (the owner, envelope): an envelope change the host does not show (the host's attack changed instead of its level) stays a failure",
+            lambda: (lambda r: not r["ok"])(rd(tol_e(0.1), tone(0.7, 0.4) * np.minimum(1, t / 0.3))))
+    attempt("q4a nov28: MACRO VA's cause fails when the host's change differs (no change on the host), on model 1, or with no host render (named)",
+            lambda: not judged(tone(1.0, 0.0))["ok"] and not judged(tone(0.7, 0.4), modl=1)["ok"]
+            and (lambda r: not r["ok"] and "r32_render.c" in str(r.get("host")))(judged(None, host=False)))
+
+
+def _a_judge(Q4, d, label="A", host=None):
+    import argparse as AP
+    keep = Q4.A
+    try:
+        Q4.A = AP.Namespace(out=tempfile.mkdtemp(prefix="q4j-"), label=label, case="a-judge", from_dir=d, host_renders=host)
+        return hushed(Q4.a_judge, d)
+    finally:
+        Q4.A = keep
+
+
 def QV_FLOOR():
     import q4_views
     return q4_views.TOL_FLOOR
@@ -1987,6 +2236,7 @@ def _remote_q4_checks():
                 "the unit equals it (LIST 0 and 1)", case_a)
         q4a_case_checks(Q4, UO, EM, u, d, res)
         q4a_noseed_checks(Q4, UO, EM)
+        q4a_hidden_checks(Q4, UO, EM)
 
         def no_seed_word(u=u, d=d):
             calls = []

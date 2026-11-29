@@ -145,7 +145,7 @@ Retain and extend Melodee's web editor, porting Skiff editor features as needed,
 - Resource-aware sound selection.
 - Instrument bounce configuration and management.
 
-Device and editor parameter meanings shall agree. The editor shall clearly distinguish browser-local changes, the device’s working state, and saved device content.
+Device and editor parameter meanings shall agree. The editor shall clearly distinguish browser-local changes, the device’s working state, and saved device content. The editor's read view of a saved sound clamps each id into its current range, so an id that was reserved when the sound was saved reads as the new range's lowest value until set.
 
 ### 3.3 Compatibility
 
