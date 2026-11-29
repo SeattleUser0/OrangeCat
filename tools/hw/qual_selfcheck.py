@@ -3493,6 +3493,30 @@ def rect_checks():
           and R.ctl_verdict(ctl_rows(neg_ok=False), pr) == "FAIL" and R.ctl_verdict(ctl_rows(), dict(pr, KICK=False)).startswith("NOT JUDGEABLE")
           and "hands-on list" in R.CTL_LIMIT and "backlog" in R.CTL_LIMIT and "if n in CTL_JUDGED and h >" in src and "if v[\"bad\"]]" in src,
           "rect ctl: PASS on KICK in every pass and the negative control (HOLD's 7 of 7 not judged); one KICK pass missed or the control heard fails; KICK unproven is not judgeable; the limit printed")
+    # (the owner, November 28) ctl's early call: the baseline threshold plus EARLY_MARGIN_DB; the heard call unchanged
+    dtf = 0.005
+    fpp = int(round(R.PASS_S / dtf))
+    def trace(bumps):
+        """one pass's deviation: (step, dB, frames) bumps on a 0.5 dB floor, both bands alike"""
+        d = np.full(fpp, 0.5)
+        for st_, db_, n_ in bumps:
+            i = int(st_ * R.STEP_S / dtf); d[i:i + n_] = db_
+        return np.stack([d, d])
+    ref0 = np.zeros((2, fpp))
+    thr0 = 3.80
+    # Nov 28 q2bench3 P2 pass 6: three frames at -125 .. -115 ms of KICK's step 2 (step 1's onset) at 3.81, 4.49, 4.2 dB; KICK itself at 2.3 step, 7.5 dB
+    p26 = trace([(1.0, 3.81, 1), (1.0 + 0.005 / R.STEP_S, 4.49, 1), (1.0 + 0.010 / R.STEP_S, 4.2, 1), (2.3, 7.5, 6)])
+    P = np.stack([trace([]), p26])
+    old = R.detect(P, ref0, thr0, dtf, {"KICK": 2}, early_margin=0.0)["KICK"]["passes"][0]
+    new = R.detect(P, ref0, thr0, dtf, {"KICK": 2})["KICK"]["passes"][0]
+    check(R.EARLY_MARGIN_DB == 1.1 and old["early"] and not new["early"] and new["heard"],
+          f"rect ctl early: Nov 28's q2bench3 P2 pass 6 (step 1's onset, three frames 3.81 .. 4.49 dB over a 3.80 dB threshold) was EARLY, now not (margin {R.EARLY_MARGIN_DB} dB), KICK heard")
+    pe = np.stack([trace([]), trace([(1.3, 6.16, 6)])])
+    e = R.detect(pe, ref0, thr0, dtf, {"KICK": 2})["KICK"]
+    check(e["passes"][0]["early"] and not e["passes"][0]["heard"] and not e["ok"],
+          "rect ctl early: a KICK truly a step early (the weakest real KICK's 6.16 dB, at 1.3 step) is still EARLY and fails")
+    hb = R.detect(np.stack([trace([]), trace([(2.3, 4.2, 3)])]), ref0, thr0, dtf, {"KICK": 2})["KICK"]["passes"][0]
+    check(hb["heard"], "rect ctl: the heard call unchanged (three frames over the baseline threshold, no margin)")
     # the extras: inside a played note's span (a held low note re-triggering the detector) or outside
     sent = [{"step": 0.0, "note": 36, "at": 0.0}, {"step": 9.0, "note": 48, "at": 9.0}]
     st = R.STEP_S
