@@ -3,6 +3,10 @@
 T=$(mktemp -d "${TMPDIR:-/tmp}/suite_lock_test.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 export OC_SUITE_LOCK="$T/lock" OC_SOAK_MARKER="$T/marker" OC_SUITE_TIMES="$T/times.tsv"
+# (Round 32, CI) a stand-in for systemd-run: the test checks the script's own refusals and warnings, not the NUC's user slice;
+# GitHub's runner has no systemd user session (the tests-gate of 7fed7b54 failed on it). The stand-in runs the command after "--".
+mkdir -p "$T/bin"; printf '#!/bin/sh\nwhile [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"
+PATH="$T/bin:$PATH"; export PATH
 S=$(dirname "$0")/../tools/suite_lock.sh
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; cat "$T/err"; fail=1; fi; }
