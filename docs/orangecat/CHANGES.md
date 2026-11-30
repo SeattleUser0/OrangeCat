@@ -1,9 +1,9 @@
-# Orange Cat: what changed for the user, 0.7.1 to Release 1 (0.15.0) and Release 2 (0.16.0, the Nightly)
+# Orange Cat: what changed for the user, 0.7.1 to Release 3 (0.17.0)
 
-**Version:** 9  
-**Date:** October 31, 2026
+**Version:** 10  
+**Date:** November 30, 2026
 
-This is the list of changes a player can see or that touch the data on the unit, by version, from 0.7.1 up to Release 1, 0.15.0 (branch `linux-hw`, published as the Nightly; main and the release tag follow when it is approved). The build and test details are in BUILD.md; its "Release 1" section has the measurements behind the last two entries.
+This is the list of changes a player can see or that touch the data on the unit, by version, from 0.7.1 up to Release 3, 0.17.0 (the Standard on the installer page; the Nightly is published from branch `linux-hw`). The build and test details are in BUILD.md; its "Release 1" section has the measurements behind the last two entries.
 
 ## The Nightly after 0.17.0 (from November 30, 2026)
 
@@ -22,9 +22,9 @@ This is the list of changes a player can see or that touch the data on the unit,
 - **Going back to 0.17.0 or older:** a project that uses one of the new engines is refused by the older firmware as a whole (it stays in storage and opens again on this Nightly). User presets of the new engines show as OLD FORMAT there; the older firmware overwrites one only after you confirm.
 - WAVE's stereo output is not in this Nightly (it is built and tested, off by default).
 
-## Release 3: Orange Cat 0.17.0 (DRAFT, November 19, 2026; not released, VERSION not set, no tag)
+## Release 3: Orange Cat 0.17.0 (the Standard, released November 30, 2026)
 
-*Drafted from what the Nightlies of Rounds 13 to 31 shipped (docs/orangecat/BUILD.md 7.2x to 7.51) and checked against the owner's Release plan 0.9 as he listed it (Round 31): effects as modules, the 18-sector module area and the tail region, the model picker with VA built in, the new interface as the default with the new main screen and the Melodee screens removed, GRID, the DUB performance view with recorded keys, track OFF with the rising cap, both flash chips, browse showing only installable sounds, the web app and the controls guide.* **The project format revision, scenes v2, Performance Mode and project-owned phrases are not in Release 3** (the owner, Round 31): they move to Release 4. Projects, presets and phrases are stored as in 0.16.0.
+*Its firmware is the Nightly v0.16.0-b00462's, qualified on the unit (BUILD.md 7.37, 7.45). Drafted from what the Nightlies of Rounds 13 to 31 shipped (docs/orangecat/BUILD.md 7.2x to 7.51) and checked against the owner's Release plan 0.9 as he listed it (Round 31): effects as modules, the 18-sector module area and the tail region, the model picker with VA built in, the new interface as the default with the new main screen and the Melodee screens removed, GRID, the DUB performance view with recorded keys, track OFF with the rising cap, both flash chips, browse showing only installable sounds, the web app and the controls guide.* **The project format revision, scenes v2, Performance Mode and project-owned phrases are not in Release 3** (the owner, Round 31): they move to Release 4. Projects, presets and phrases are stored as in 0.16.0.
 
 **The interface**
 - **The new interface is the default:** HOME's pages, the EDIT sheets, the four knobs per engine, HOME as SHIFT. The new main screen, layout 1 with a strip per track, and the old Melodee screens and their code removed.
