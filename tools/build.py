@@ -827,6 +827,8 @@ SECTIONS {{
         (OUT / f"{name}-{(SRC / 'VERSION').read_text().strip() if (SRC / 'VERSION').exists() else '0'}.ocm").unlink(missing_ok=True)
         return errors, notes
     iface, api_size, api_version, engine, state_size = next(iter(ifaces))
+    if api_version > 6 and name != "wave":              # (Round 33, the merge review) only WAVE needs 7 (AP_WAVE) or 8 (the stereo lane): any other module declaring
+        return [f"{name}: declares api_version {api_version}; only WAVE may need more than 6 (FW_API_VERSION_6, fw_api.h): a 0.15.0..0.17.0 firmware would refuse it"], notes
     # (Orange Cat 0.13.6) the interface identifier the modules and the firmware really compare is FW_API_IFACE (FW_API_ID mixed with four sizeof, fw_api.h), which the
     # generated header does not hold; the module header carries it, built with the firmware's compiler and flags. tools/oc_manifest.py reads it from here, so the
     # manifest and the set manifests name what the unit compares (before, they named FW_API_ID alone and the site and "Install set" refused every module).
@@ -1089,6 +1091,8 @@ def build_regions_module(name, pick=None, area=None, place=None):
         out.unlink(missing_ok=True)
         return errors + ([f"{name}: the starts need different layouts {pads}"] if len(set(pads.values())) > 1 else []), notes
     iface, api_size, api_version, engine, state_size = next(iter(ifaces))
+    if api_version > 6 and name != "wave":              # (Round 33, the merge review) only WAVE needs 7 (AP_WAVE) or 8 (the stereo lane): any other module declaring
+        return [f"{name}: declares api_version {api_version}; only WAVE may need more than 6 (FW_API_VERSION_6, fw_api.h): a 0.15.0..0.17.0 firmware would refuse it"], notes
     (GEN / "fw_api_iface.h").write_text(f"/* written by tools/build.py --module: FW_API_IFACE as the module headers carry it */\n#define FW_API_IFACE_BUILT 0x{iface:08X}u\n")
     rel, why = module_reloc("pick", pobjs, mdir, ldtext[variants[0][0]], variants, lo, cost, patch)
     if not rel:

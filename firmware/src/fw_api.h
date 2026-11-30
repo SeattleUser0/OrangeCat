@@ -56,6 +56,9 @@
                                                           * (0.14.3) 6: batch_push takes AP_SHAPES and AP_WHEEL (audio_profile.h): a module that
                                                           * pushes them is refused by a firmware before 6 (its batch has no such id: CPU1 retired) */
 #endif
+#define FW_API_VERSION_6 6u                              /* (Round 33, the merge review) what SHAPES, WHEEL, DUB, REVERB, FX LAYER and PLAITS need (6's AP_SHAPES and
+                                                          * AP_WHEEL): their headers' api_version, so they still load on a 0.15.0..0.17.0 firmware (6) in a build with
+                                                          * OC_WAVE (7); only WAVE declares 7 or 8 (wave_mod.c WAVE_API_VERSION) */
 #define FW_API_VERSION_BASE 5u                           /* (0.14.3) what a module needs that uses nothing 6 added: its header's api_version, so
                                                           * it still loads on a 0.14.2 firmware (SHAPES and WHEEL carry FW_API_VERSION) */
 /* the identifier a module is built with and the firmware compares: the hash of the text, and the sizes of what it hashes */

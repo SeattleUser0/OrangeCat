@@ -46,7 +46,7 @@ __attribute__((section(".plaits_keep"), used)) const uint32_t pl_mod_meta[2] = {
 
 #ifdef OC_MODULE_HOST
 const fw_mod_hdr_t OC_MODULE_HDR = {
-    FW_MOD_MAGIC, FW_API_IFACE, sizeof(fw_api_t), FW_API_VERSION, FW_API_ADDR,
+    FW_MOD_MAGIC, FW_API_IFACE, sizeof(fw_api_t), FW_API_VERSION_6, FW_API_ADDR,
     ENGI_MACRO | FW_MOD_KIND_MODELS << 8, 0, 0, 0, OC_PACK_HASH,
     0, OC_MODULE_VERSION, 0, 0, 0,
 };
@@ -81,7 +81,7 @@ uint32_t oc_host_models_state(void)                    /* what the device header
 #else
 extern char _modstart[];
 __attribute__((section(".modhdr"), used)) const fw_mod_hdr_t OC_MODULE_HDR = {
-    FW_MOD_MAGIC, FW_API_IFACE, sizeof(fw_api_t), FW_API_VERSION, FW_API_ADDR,
+    FW_MOD_MAGIC, FW_API_IFACE, sizeof(fw_api_t), FW_API_VERSION_6, FW_API_ADDR,
     ENGI_MACRO | FW_MOD_KIND_MODELS << 8, 0, (uint32_t)(uintptr_t)&PL_MODELS, (uint32_t)(uintptr_t)_modstart, OC_PACK_HASH,
     0, OC_MODULE_VERSION, 0, 0, 0,
 };

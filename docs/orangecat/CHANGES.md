@@ -5,6 +5,23 @@
 
 This is the list of changes a player can see or that touch the data on the unit, by version, from 0.7.1 up to Release 1, 0.15.0 (branch `linux-hw`, published as the Nightly; main and the release tag follow when it is approved). The build and test details are in BUILD.md; its "Release 1" section has the measurements behind the last two entries.
 
+## The Nightly after 0.17.0 (from November 30, 2026)
+
+*Session B's engines and WAVE, merged after Release 3 (BUILD.md 7.45 and the next section). In the Nightly only; the Standard stays 0.17.0.*
+
+**New engines, as modules you can choose on the installer page** (each has its own box, unticked; the room meter counts a ticked one):
+- **X0X303**, an acid bass line voice; **SUPERSAW**, the detuned saw stack; **BRASS** and **MIXTUR**, two of the op1r engines; each with four knobs and its own presets.
+- **WAVE**, Orange Cat's own wavetable engine (engine 32), with its sound pages and factory presets.
+- **Your own wavetables for WAVE:** the page's "WAVE: your own wavetables" box loads WAV files (Serum's files work) into the FM-1's **sample slot**. Whatever the slot holds, a sample or older tables, is replaced. WAVE's presets USER TABLE A and B play them.
+
+**Presets**
+- A sound on X0X303, SUPERSAW, BRASS, MIXTUR or WAVE can now be saved as a user preset (before, a sound on an engine numbered 16 or up could not be saved at all). WAVE's user presets keep its whole patch.
+- MACRO's FM model gets five keys sounds: FM EPIANO, FM EPIANO 2, FM KEYS A, B and C. WHEEL gets ORGAN BASS (mono). Both are added after the existing presets, so the ones you have keep their places.
+
+**Known limits**
+- **Going back to 0.17.0 or older:** a project that uses one of the new engines is refused by the older firmware as a whole (it stays in storage and opens again on this Nightly). User presets of the new engines show as OLD FORMAT there; the older firmware overwrites one only after you confirm.
+- WAVE's stereo output is not in this Nightly (it is built and tested, off by default).
+
 ## Release 3: Orange Cat 0.17.0 (DRAFT, November 19, 2026; not released, VERSION not set, no tag)
 
 *Drafted from what the Nightlies of Rounds 13 to 31 shipped (docs/orangecat/BUILD.md 7.2x to 7.51) and checked against the owner's Release plan 0.9 as he listed it (Round 31): effects as modules, the 18-sector module area and the tail region, the model picker with VA built in, the new interface as the default with the new main screen and the Melodee screens removed, GRID, the DUB performance view with recorded keys, track OFF with the rising cap, both flash chips, browse showing only installable sounds, the web app and the controls guide.* **The project format revision, scenes v2, Performance Mode and project-owned phrases are not in Release 3** (the owner, Round 31): they move to Release 4. Projects, presets and phrases are stored as in 0.16.0.
