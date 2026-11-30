@@ -24,6 +24,7 @@ This is the list of changes a player can see or that touch the data on the unit,
 **Known limits**
 - **Going back to 0.17.0 or older:** a project that uses one of the new engines is refused by the older firmware as a whole (it stays in storage and opens again on this Nightly). User presets of the new engines show as OLD FORMAT there; the older firmware overwrites one only after you confirm.
 - WAVE's stereo output is not in this Nightly (it is built and tested, off by default).
+- **On Linux the page can miss the FM-1 coming back after a firmware write** ("The FM-1 did not come back after the write"). Reload the page and press Install again: what is already written is left as it is, and the rest is written (tried on the unit, November 30).
 
 ## Release 3: Orange Cat 0.17.0 (the Standard, released November 30, 2026)
 

@@ -1013,7 +1013,7 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
             assert.equal(LATE, 10 * 60000, "the late look: 10 minutes");
             assert.ok(last >= BOUND + LATE - 4000 && last <= BOUND + LATE, "both waits, then the end: " + last);
             assert.ok(!f.sum && !f.unit, "no module stage, nothing written");
-            assert.equal(pg.element("status").textContent, "The FM-1 did not come back after the write. When it runs again, press Install again: the firmware is written, only the modules are left.");
+            assert.equal(pg.element("status").textContent, "The FM-1 did not come back after the write. When it runs again, reload this page and press Install again: the firmware is written, only the modules are left.");
             assert.ok(!/Power-cycle/.test(pg.element("status").textContent));
           }
           // the resume path's wait is the same: a press begun in update mode, the unit back 150 s after the write
