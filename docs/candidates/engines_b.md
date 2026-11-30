@@ -380,3 +380,26 @@ and the track LFO (TRI, RATE 30, TRIG NOTE) on E8 at AMT 63.
 LFO's settings and the matrix's four slots are a user preset's only. Carrying them in a factory preset changes preset_t, whose text is in FW_API_ID, so
 every module is refused until firmware and modules are rebuilt together: a release's change, not a round's. SWEP is AETHER's answer until then. (No
 Release 4 list exists in docs/ yet, on this branch or linux-hw: Session A, please carry this item into it.)
+
+## 16. For Session A: pushed with Release 3 merged (November 30)
+
+Sections 14 and 15 reach Session A through wave-engine (wave_engine.md 9: the merge with linux-hw d5e8ee41, the WAVE render check). engines-b-presets is
+pushed too (179dab6e, the same work without WAVE).
+
+- **SIREN** sweeps with AETHER's own SWEP (section 15). Rendered from the code, it is byte for byte the round 3 file. With SWEP 0, THEREMIN, REEDY and
+  AETHER render as before: THEREMIN and REEDY keep their golden lines, and AETHER is the round 3 file byte for byte.
+- **Browse**: every factory preset of the Session B modules names its role (the lines `module/<NAME>/categories`). WHEEL, SEM and HADES are still untagged
+  (section 14).
+- **Sizes** (tools/build.py --module, interface 1400ceef; a sector is 4,096 B):
+
+  | Module | Bytes | Sectors used | Slot |
+  |---|---|---|---|
+  | X0X303 | 12,248 | 3 (40 B left) | 3 |
+  | SUPERSAW | 2,456 | 1 | 1 |
+  | BRASS | 15,344 | 4 | 4 |
+  | MIXTUR | 4,380 | 2 | 2 |
+  | FMBELL | 2,056 | 1 | 4 |
+  | ARC | 11,620 | 3 | 4 |
+  | AETHER | 3,780 | 1 | 4 |
+  | DDDD | 4,636 | 2 | 4 |
+  | WAVE | 22,568 | 6 | 7 |

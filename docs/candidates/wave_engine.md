@@ -194,3 +194,20 @@ user tables stay last.
 - **The other 32 are unchanged:** they keep their golden lines by name (their numbers moved). tests/wave_patch_test.c now finds its presets by name.
 - **Categories:** `BBBBBBLLLLLLKKKKKPPPPPPPUUUUUFFFFFOO`.
 - **Size:** WAVE stays 22,568 of 28,672 B (6,104 B left; section 6).
+
+## 9. For Session A: merged with Release 3, the render check, the sizes (November 30)
+
+The November 24-25 work (sections 6-8 and engines_b.md 14-15) missed Session A's Release 3 merge because it was never pushed. wave-engine now merges
+linux-hw d5e8ee41 (no conflicts; the merge brings no firmware or module source change) and is pushed with engines-b-presets.
+
+- **The half frames (section 6)** change no sound. Every preset rendered from the code (stereo, by index, no overrides) against the same preset rendered
+  at 0cbb4925^ (before the half frames): all 32 presets that were not reworked, and USER TABLE A and B, bit for bit. The four that differ are round 3's
+  reworks, which the owner kept.
+- **Against the audition files** (the newest file of each name: wave-2026-11-21, wave-2026-11-23, round3-2026-11-23):
+  - Bit for bit: 14 presets, the four round 3 reworks among them.
+  - Differ: the 22 presets from the November 23 set. Each one is bit for bit at ENV -> FILTER 64, the value those files were rendered at; the code holds
+    63, the top of the control's range (section 5, told to the owner in round 3's README). Level and brightness are unchanged: RMS and peak within 0.1 dB,
+    spectral centroid within 1 % (WIND TABLE 12,087 / 12,193 Hz, the largest). The residuals are -48 to -85 dB for 19 of them; SUB WOBBLE -23, FORMANT
+    SWEEP -31 and WIND TABLE -19 dB, which is the filter sweep 1/128 lower moving the waveform's phase, not a change in level or tone.
+  - No file: USER TABLE A and B, which play the user's table bank.
+- **Sizes** (tools/build.py --module, interface 1400ceef): WAVE 22,568 B in its 7 sectors (6,104 B left; 6 sectors would now hold it).
