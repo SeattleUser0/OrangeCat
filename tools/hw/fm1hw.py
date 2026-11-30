@@ -498,6 +498,11 @@ MACRO_MODELS = [("VA", "VA BASS"), ("WAVSHP", "FOLD PLUCK"), ("FM", "FM BELL"), 
                 ("MODAL", "MALLET"), ("KICK", "KICK DEEP"), ("SNARE", "SNARE"), ("HI-HAT", "HI-HAT"), ("HARP", "HARP")]
 SETS["macro"] = {m: [("MACRO", p)] * 4 for m, p in MACRO_MODELS}
 # (0.13.8) "prophet": the Prophet module (engine 19), its INIT and two factory programs, N = 1..4
+# (Round 33) "wave": WAVE (engine 32, a module) by the presets Session B timed on the host (docs/candidates/wave_stereo.md 4: PAD, KEYS, LEAD) and S&H SWARM
+# (the widest unison), DRUM-X's TECHNO RAW (another engine, to be unchanged by OC_STEREO), and a mix; run on a build without and with OC_STEREO
+SETS["wave"] = {"PAD": [("WAVE", "WAVE PAD")] * 4, "KEYS": [("WAVE", "WAVE KEYS")] * 4, "LEAD": [("WAVE", "WAVE LEAD")] * 4,
+                "SWARM": [("WAVE", "S&H SWARM")] * 4, "DRUM-X": [("DRUM-X", "TECHNO RAW")] * 4,
+                "MIX": [("WAVE", "WAVE PAD"), ("DRUM-X", "BREAKS"), ("MACRO", "ADDITIVE PAD"), ("WAVE", "WAVE LEAD")]}
 SETS["prophet"] = {"INIT": [("PROPHET", 0)] * 4, "P5": [("PROPHET", 1)] * 4, "SERAPHIM": [("PROPHET", 5)] * 4}
 # (0.14.0) "candidates": the engine candidates gate (docs/orangecat/ENGINE_CANDIDATES.md): each candidate's heaviest preset by its source (WHEEL FULL ORGAN: nine
 # bars, the drive and the rotor; SEM NOTCH PAD: saw and PWM, the STATE blend; HADES PULSE BAS: the pulse and both subs), N = 1..4; an engine the firmware

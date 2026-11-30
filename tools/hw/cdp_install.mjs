@@ -249,7 +249,10 @@ const result = { url, build: build || null, stock: opt.stock || null, out, attem
 // give-way radios (#give-way), what Install will write (#install-what), the meter's line (#models-room), Install enabled
 const boxesNow = () => ev(`(()=>{const q=(s)=>[...document.querySelectorAll(s)], tx=(id)=>(document.getElementById(id)||{}).textContent||"";
   return {boxes: q('#stages input[type=checkbox][id^="stage-"]').map((c)=>{const n=c.closest('label')&&c.closest('label').querySelector('span[id$="-names"]');
-      return {id: c.id, checked: c.checked, disabled: c.disabled, modules: n ? n.textContent.replace(/^\\s*\\(|\\)\\s*$/g, "").split(",").map((x)=>x.trim()).filter(Boolean) : []};}),
+      return {id: c.id, checked: c.checked, disabled: c.disabled, modules: n ? n.textContent.replace(/^\\s*\\(|\\)\\s*$/g, "").split(",").map((x)=>x.trim()).filter(Boolean) : []};}).concat(
+      /* (Round 33) the optional engine modules' boxes (#eng-opt-list, "eng-opt-ENGINE"), each by the engine name it prints: +WAVE ticks WAVE's box */
+      q('#eng-opt-list input[type=checkbox][id^="eng-opt-"]').map((c)=>({id: c.id, checked: c.checked, disabled: c.disabled,
+        modules: [((c.closest('label')||{}).textContent||"").trim().replace(/\\s*\\(.*$/, "")].filter(Boolean)}))),
     giveWay: q('#give-way input[type=radio]').map((r)=>({id: r.id, label: ((r.closest('label')||{}).textContent||"").trim(), checked: r.checked, disabled: r.disabled})),
     giveWayShown: !!document.getElementById('give-way') && !document.getElementById('give-way').hidden,
     installWhat: tx('install-what'), room: tx('models-room'), goDisabled: document.getElementById('go').disabled};})()`);
