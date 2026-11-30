@@ -402,4 +402,4 @@ pushed too (179dab6e, the same work without WAVE).
   | ARC | 11,620 | 3 | 4 |
   | AETHER | 3,780 | 1 | 4 |
   | DDDD | 4,636 | 2 | 4 |
-  | WAVE | 22,568 | 6 | 7 |
+  | WAVE | 22,568 | 6 (2,008 B of headroom) | 6 (7 before November 30; wave_engine.md 9) |

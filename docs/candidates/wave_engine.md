@@ -210,4 +210,7 @@ linux-hw d5e8ee41 (no conflicts; the merge brings no firmware or module source c
     spectral centroid within 1 % (WIND TABLE 12,087 / 12,193 Hz, the largest). The residuals are -48 to -85 dB for 19 of them; SUB WOBBLE -23, FORMANT
     SWEEP -31 and WIND TABLE -19 dB, which is the filter sweep 1/128 lower moving the waveform's phase, not a change in level or tone.
   - No file: USER TABLE A and B, which play the user's table bank.
-- **Sizes** (tools/build.py --module, interface 1400ceef): WAVE 22,568 B in its 7 sectors (6,104 B left; 6 sectors would now hold it).
+- **ENV -> FILTER 63 against 64:** the owner accepted it (November 30), with no audible change.
+- **6 sectors** (the owner's decision, November 30): WAVE declares 6 sectors again, not 7: tools/build.py's row (the package's header word 52, which the
+  installer page plans with), oc_module.c's geometry row and web/fm1place.js's ENG_GEO. 22,568 B of 24,576: the 2,008 B left is WAVE's headroom, and the
+  seventh sector goes back to the module area for other engines. The tail build's starts reach one sector further (-6..6). Interface 1400ceef.
