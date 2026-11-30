@@ -258,6 +258,25 @@ class BranchNightly(unittest.TestCase):
         self.assertEqual(n["pak"], "../../firmware/orangecat-nightly.pak")
         self.assertEqual(len(n["ocm"]), 2)
 
+    def test_a_stable_publish_carries_nightly_json_byte_for_byte(self):
+        # (Round 33) the pages job compares the Nightly's files before and after a Standard publish byte for byte; 0.17.0's deploy failed because the
+        # carried-forward nightly.json wrote "ocp" (the models' master package) after "sets" while a fresh publish writes it before
+        self.publish()
+        nj = self.site / "firmware/nightly.json"
+        d = json.loads(nj.read_text())
+        out = {}
+        for k, v in d.items():
+            if k == "sets":
+                out["ocp"] = "../../firmware/orangecat-plaits-nightly.ocp"
+            out[k] = v
+        self.assertIn("ocp", out)
+        nj.write_text(json.dumps(out, indent=2) + "\n")
+        (self.site / "firmware/orangecat-plaits-nightly.ocp").write_bytes(b"ocp")
+        before = nj.read_bytes()
+        from make_site import main
+        main(self.site / "firmware/melodee-0.6.2.fwsc", "0.6.2", self.site, installer_only=True, keep_release=True)
+        self.assertEqual(nj.read_bytes(), before)
+
     def test_a_main_publish_from_scratch_has_no_nightly(self):
         fresh = self.r / "fresh"
         shutil.rmtree(fresh, ignore_errors=True)
