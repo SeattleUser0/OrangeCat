@@ -64,8 +64,9 @@ function boot(storage, unit = {model: "FM-1", text: "FM-1_710010300"}, meta = ME
       async resume() { return true; }
     },
     runSet: async (ctx) => {                              // the page's one run: the firmware first, then the pack and the module (the set logic is fm1oc.js runSet, tested in test_installer_set.mjs)
-      runs.push({stages: ctx.stages, pack: ctx.files.pack && String.fromCharCode(...ctx.files.pack), modules: ctx.files.modules.map((m) => String.fromCharCode(...m)), want: ctx.files.want, removable: ctx.removable});
+      runs.push({stages: ctx.stages, pack: ctx.files.pack && String.fromCharCode(...ctx.files.pack), modules: ctx.files.modules.map((m) => String.fromCharCode(...m)), want: ctx.files.want, removable: ctx.removable, untick: ctx.untick});
       if (ctx.stages.firmware) await ctx.runFirmware(() => {});
+      if (unitReads.sum) return unitReads.sum(ctx);       // (Round 33) a test's own answer of the set logic (the summary's words are under test)
       if (unitReads.rearrange) {                          // (round 23) the set logic asks before a rearrange: here the page's question is what is under test
         const drop = unitReads.drop || [], yes = await ctx.confirmRearrange(unitReads.rearrange, drop);   // (round 25) drop: modules not of the set taken off for good
         return {firmware: "off", pack: "off", module: ctx.files.modules.map(() => (yes ? "installed" : {error: "modRearrangeDeclined"})), rearrange: yes ? (unitReads.rearrange.length ? "done" : undefined) : "declined", ...(yes && drop.length ? {dropped: drop} : {})};
@@ -380,7 +381,7 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
       await answer(pg, "standard.fwsc");
       const i = pg.pending.findIndex((q) => q.url.startsWith("orangecat-plaits-")); const [q] = pg.pending.splice(i, 1); q.resolve({ok: true, arrayBuffer: async () => bytes.buffer}); await pg.tick(); await pg.tick();
       pg.element("stage-models").checked = true; pg.element("stage-models").listeners.change();
-      pg.element("stage-fx").checked = fx; pg.element("stage-fx").listeners.change();
+      pg.element("stage-fx").checked = fx; if (fx) pg.element("stage-fx").listeners.change();   // (Round 33) the box as the page opened it (unticked in this mock), not the player's untick
       pg.element("mdl-3").checked = false; pg.element("mdl-3").listeners.change();            // WAVSHP and FM: 3 sectors
       pg.unitReads.data = unit;
       return pg;
@@ -604,14 +605,102 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
         await go(f);
         assert.equal(f.runs.length, 1); assert.equal(JSON.stringify(f.runs[0].removable), "[]", "every effect module is ticked: none may be taken off");
         assert.ok(!f.runs[0].modules.includes(REVO.url) && !f.confirms.length);
-        // the effects box unticked, the reverb modes ticked: DUB TAPE and the FX layer are left alone (named), never offered for removal
+        // the effects box unticked by the page, not by the player (a box at its default), the reverb modes ticked: DUB TAPE and the FX layer are left alone (named), never removed
         const n = await open();
-        n.element("stage-fx").checked = false; n.element("stage-fx").listeners.change();
+        n.element("stage-fx").checked = false; n.element("stage-fw").listeners.change();
         n.unitReads.data = full; await go(n);
         assert.equal(n.runs.length, 0); assert.ok(!n.confirms.length);
         assert.match(n.element("models-room").textContent, /INSTALLED AT START \d+: REMOVE IT FIRST/, n.element("models-room").textContent);
         assert.doesNotMatch(n.element("models-room").textContent, /removed and not put back/);
+        assert.doesNotMatch(n.element("install-what").textContent, /removed before the modules are written/, "no untick: nothing named for removal");
         assert.ok(!/id="gw-[13]"/.test(n.element("give-way").innerHTML), "DUB TAPE and the FX layer are not ticked: never offered (the reverb modes may give way instead): " + n.element("give-way").innerHTML);
+        // (Round 33, the owner's rule) the player unticks the effects box: DUB TAPE and the FX layer, which the unit holds, are removed as part of the Install. The meter plans
+        // without them (the rest fits as the unit stands, nothing gives way), what Install writes names them, Install asks once naming them and sends them as ctx.untick
+        const nu = await open();
+        nu.element("stage-fx").checked = false; nu.element("stage-fx").listeners.change();
+        assert.match(nu.element("install-what").textContent, /\. What you unticked is removed before the modules are written, if the FM-1 holds it: DUB TAPE, FX LAYER$/, "the unit not read yet: " + nu.element("install-what").textContent);
+        nu.unitReads.data = full; await go(nu);
+        assert.equal(nu.runs.length, 1, nu.element("status").textContent);
+        assert.deepEqual(nu.confirms, ["You unticked DUB TAPE, FX LAYER, which the FM-1 holds. Install removes DUB TAPE, FX LAYER from the FM-1 (after the firmware, right before the modules are written) and does not put it back (tick it again to keep it). Continue?"]);
+        assert.equal(JSON.stringify(nu.runs[0].untick), JSON.stringify([{mid: 1, name: "DUB TAPE"}, {mid: 3, name: "FX LAYER"}]));
+        assert.ok(!nu.runs[0].modules.includes(DUBO.url) && !nu.runs[0].modules.includes(FXLO.url) && nu.runs[0].modules.includes(REVO.url), "the reverb modes go in");
+        assert.match(nu.element("models-room").textContent, /The unit's loader can place it: /, nu.element("models-room").textContent);
+        assert.match(nu.element("install-what").textContent, /\. What you unticked and the FM-1 holds is removed before the modules are written: DUB TAPE, FX LAYER$/, nu.element("install-what").textContent);
+      }
+      // (Round 33, found on the unit: the default set at 21 of 21, WAVE ticked, the models box unticked; each module write failed "ENGINE MACRO MODELS INSTALLED AT START 17:
+      // REMOVE IT FIRST") the owner's rule: unticking an installed module removes it as part of the one Install. The page tells the player's untick from a default exactly
+      {
+        const full = unitOf([[1, 14, 7, 24160], [5, 7, 7, 4096], [17, 0, 7, 36864, {id: 0x4D08, sectors: 9}], [18, 0, 7, 12288, {id: 1, sectors: 3}], [2, 0, 7, 8192, {id: 3, sectors: 2}]], 21);   // the unit of the report
+        const WAVEO = {url: "orangecat-wave-0.15.0.ocm", kind: 0, engine: 32, name: "WAVE", sectors: 7, optional: true};
+        const FW = {...FULL, ocm: [...FULL.ocm, "orangecat-prophet-0.15.0.ocm", WAVEO]};
+        const openW = async () => {
+          const pg = boot(store(), {model: "FM-1", text: "FM-1_710010300"}, {...FW, releases: [FW]});
+          await answer(pg, "standard.fwsc");
+          const i = pg.pending.findIndex((q) => q.url.startsWith("orangecat-plaits-")); const [q] = pg.pending.splice(i, 1); q.resolve({ok: true, arrayBuffer: async () => tm.buffer}); await pg.tick(); await pg.tick();
+          pg.element("stage-models").checked = true; pg.element("stage-models").listeners.change();   // (this mock opens its boxes unticked: ticked as the template's are)
+          pg.element("stage-fx").checked = true; pg.element("stage-fx").listeners.change();
+          return pg;
+        };
+        const UNTICKED = /removed before the modules are written|You unticked/;
+        // a. the models box unticked by the player, WAVE ticked, the unit holding the models at start 17: the models are named (what Install writes, the one question) and
+        //    sent as ctx.untick; WAVE goes in; the pick is not sent
+        const w = await openW();
+        w.element("eng-opt-32").checked = true; w.element("eng-opt-32").listeners.change();
+        w.element("stage-models").checked = false; w.element("stage-models").listeners.change();
+        assert.match(w.element("install-what").textContent, /, the engines WAVE|WAVE/, w.element("install-what").textContent);
+        assert.match(w.element("install-what").textContent, /\. What you unticked is removed before the modules are written, if the FM-1 holds it: MACRO MODELS$/, w.element("install-what").textContent);
+        w.unitReads.data = full; await go(w);
+        assert.equal(w.runs.length, 1, w.element("status").textContent);
+        assert.deepEqual([...w.confirms], ["You unticked MACRO MODELS, which the FM-1 holds. Install removes MACRO MODELS from the FM-1 (after the firmware, right before the modules are written) and does not put it back (tick it again to keep it). Continue?"]);
+        assert.equal(JSON.stringify(w.runs[0].untick), JSON.stringify([{mid: 0x4D08, name: "MACRO MODELS"}]));
+        assert.ok(w.runs[0].modules.includes(WAVEO.url) && !(w.runs[0].want || []).some((x) => x && x.kind === 4), "WAVE is sent, the pick is not");
+        assert.match(w.element("install-what").textContent, /\. What you unticked and the FM-1 holds is removed before the modules are written: MACRO MODELS$/, w.element("install-what").textContent);
+        // ... declined: nothing written
+        const wn = await openW();
+        wn.element("eng-opt-32").checked = true; wn.element("eng-opt-32").listeners.change();
+        wn.element("stage-models").checked = false; wn.element("stage-models").listeners.change();
+        wn.unitReads.data = full; wn.unitReads.answer = false; await go(wn);
+        assert.equal(wn.runs.length, 0); assert.match(wn.element("status").textContent, /^Not installed, so nothing was written: the FM-1 is as it was\. Tick the module again/, wn.element("status").textContent);
+        // ... the unit could not be read at the Install (the firmware goes first): asked in the words that say so, the unticked ones sent (runSet removes what it then holds)
+        const wu = await openW();
+        wu.element("stage-models").checked = false; wu.element("stage-models").listeners.change();
+        await go(wu);
+        assert.equal(wu.runs.length, 1, wu.element("status").textContent);
+        assert.ok(wu.confirms.length === 1 && wu.confirms[0].startsWith("The page could not read the FM-1's modules. You unticked MACRO MODELS: if the FM-1 holds it"), wu.confirms[0]);
+        assert.equal(JSON.stringify(wu.runs[0].untick), JSON.stringify([{mid: 0x4D08, name: "MACRO MODELS"}]));
+        // b. boxes at their defaults: PROPHET, the optional engine WAVE and the reverb modes unticked while the unit holds all three; WAVE ticked and unticked again (back to its
+        //    default), the models box unticked while the unit holds no models: nothing is named, asked or removed
+        const other = unitOf([[0, 19, 7, 32768], [3, 32, 7, 28672], [18, 0, 7, 12288, {id: 1, sectors: 3}], [2, 0, 7, 4096, {id: 2, sectors: 1}]], 21);
+        const d = await openW();
+        d.element("eng-opt-32").checked = true; d.element("eng-opt-32").listeners.change();
+        d.element("eng-opt-32").checked = false; d.element("eng-opt-32").listeners.change();
+        d.element("stage-prophet").checked = false; d.element("stage-prophet").listeners.change();
+        d.element("stage-fx-opt").checked = false; d.element("stage-fx-opt").listeners.change();
+        d.element("stage-models").checked = false; d.element("stage-models").listeners.change();
+        d.unitReads.data = other; await go(d);
+        assert.equal(d.runs.length, 1, d.element("status").textContent);
+        assert.equal(JSON.stringify(d.runs[0].untick), "[]", "nothing to remove: " + JSON.stringify(d.runs[0].untick));
+        assert.ok(!d.confirms.some((c) => UNTICKED.test(c)) && !UNTICKED.test(d.element("install-what").textContent), "nothing named: " + d.element("install-what").textContent);
+        // ... the SHAPES box unticked by the page (PROPHET ticked: one engine stage at a time) is not the player's untick: SHAPES in the unit is never named
+        const sh = await openW();
+        sh.element("stage-prophet").checked = true; sh.element("stage-mod").checked = false; sh.element("stage-fw").listeners.change();
+        sh.unitReads.data = full; await go(sh);
+        assert.ok(!sh.confirms.some((c) => UNTICKED.test(c)) && (!sh.runs.length || JSON.stringify(sh.runs[0].untick) === "[]"), "SHAPES not named: " + sh.confirms);
+        // c. the summary names what was removed, and a removal that failed
+        const sm = await openW();
+        sm.element("stage-models").checked = false; sm.element("stage-models").listeners.change();
+        sm.unitReads.data = full; sm.unitReads.sum = (ctx) => ({firmware: "installed", pack: "installed", module: ctx.files.modules.map(() => "installed"), removed: ["MACRO MODELS"]});
+        await go(sm);
+        assert.match(sm.element("status").textContent, /Removed \(you unticked it\): MACRO MODELS\./, sm.element("status").textContent);
+        assert.doesNotMatch(sm.element("install-what").textContent, UNTICKED, "after the Install the page's view has them gone: " + sm.element("install-what").textContent);
+        const sf = await openW();
+        sf.element("stage-models").checked = false; sf.element("stage-models").listeners.change();
+        sf.unitReads.data = full; sf.unitReads.sum = (ctx) => ({firmware: "installed", pack: "installed", module: ctx.files.modules.map(() => ({error: "modUntickStop"})), removeFailed: {name: "MACRO MODELS", error: "modStop"}});
+        await go(sf);
+        assert.match(sf.element("status").textContent, /not written: removing an unticked module before it failed/, sf.element("status").textContent);
+        assert.match(sf.element("status").textContent, /MACRO MODELS could not be removed \(Stop playback first\): nothing more of the modules was written\. Press Install again\./, sf.element("status").textContent);
+        for (const k of ["untickWhat", "untickWhatUnread", "untickConfirm", "untickConfirmUnread", "untickDeclined", "untickDone", "untickFailed", "modUntickStop"])
+          assert.equal((template.match(new RegExp("\\b" + k + ":", "g")) || []).length, 2, k + " in ja and en");
       }
       // the reverb box unticked again: 21 of 21, no question, nothing gives way
       pg.element("stage-fx-opt").checked = false; pg.element("stage-fx-opt").listeners.change();

@@ -123,8 +123,9 @@ export function placedUnit(initial, OcLink, {fail = null, oldFw = false, mdlAbi 
         ...(u.crc ? [nst(), ...u.st.starts.flatMap((x) => { const [c, p] = x.state === 7 ? verified(x) : [0, 0]; return [...n5(c), ...n5(p)]; }), ...(u.fw ? [...n5(u.fw.len), ...n5(u.fw.crc), ...n5(u.fw.rest)] : [])] : [])]);
     } else if (cmd === 125) {
       const eng = [];
-      for (let e = 0; e < 20; e++) { const j = u.st.starts.findIndex((x) => x.state === 7 && !x.kind && x.engine === e && x.length); eng.push(...(j >= 0 ? [2, 7, 0, j, ...tri(u.st.starts[j].ver), ...n3(u.st.starts[j].length), 0] : [1, 7, 0, 127, 0, 0, 0, ...n3(0), 0])); }
-      reply(125, [20, ...eng, nst(), ...u.st.starts.flatMap((x) => [x.state, 0, x.kind ? 127 : x.engine])]);
+      // (Round 33) the Engines table up to WAVE (32), as the Nightly's
+      for (let e = 0; e < 33; e++) { const j = u.st.starts.findIndex((x) => x.state === 7 && !x.kind && x.engine === e && x.length); eng.push(...(j >= 0 ? [2, 7, 0, j, ...tri(u.st.starts[j].ver), ...n3(u.st.starts[j].length), 0] : [1, 7, 0, 127, 0, 0, 0, ...n3(0), 0])); }
+      reply(125, [33, ...eng, nst(), ...u.st.starts.flatMap((x) => [x.state, 0, x.kind ? 127 : x.engine])]);
     } else if (cmd === 0) {
       const n = args[0], a = args.slice(1);
       if (n === 2) {                                             // FX_INFO: id (5), sectors

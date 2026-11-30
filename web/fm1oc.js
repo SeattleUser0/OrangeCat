@@ -31,6 +31,8 @@
 //   Round 26 (the owner's item: a module is written only when it changed): MOD_INFO's appended block (each start's code CRC-32 the unit's loader verified, and a MODELS module's
 //           pick) is read with the probe at the Install; fxCurrent and moduleCurrent compare it with the file's image for the module's start (ocUnitHolds), every kind, the models too. A
 //           unit that does not send it gets today's decision (version and size; a models module always written).
+//   Round 33 (the owner's rule: unticking an installed module removes it as part of the Install): ctx.untick, the modules whose box the player unticked; those the unit holds
+//           after the firmware are planned as gone (PLACE.without) and removed (removeModule / removeFx, once each) right before the modules are written; a failed removal stops.
 
 import { bkPack, bkCrc, bkEcho, ReplyGate } from "./fm1backup.js";
 import { PLACE } from "./fm1place.js";
@@ -776,10 +778,15 @@ export function fwCurrent(id, info) {
 //                                       for good (they are not put back); names may then be empty (nothing of the set moves)
 //   removable (round 25, decision B): [{engine} | {mid}] the modules not of the set that a rearrange may take off for good, when that is what makes the set fit (the page: its
 //                                       build's effect modules); without it a module that is not of the set is only named (modBlocked), as before
+//   untick (Round 33, the owner's rule: unticking an installed module removes it as part of the Install): [{engine, name} | {mid, name}] the modules whose box the player
+//                                       unticked (the page names them before anything is written). Those the unit holds after the firmware are planned as gone and removed
+//                                       (MOD_REMOVE / FX_REMOVE, once each) right before the modules are written, after every check and question of the module stage; a
+//                                       module of the set is never in it. A removal that fails stops the stage: sum.removeFailed {name, error}, every module modUntickStop
 // }
 // -> {firmware, pack, module: [...]}: each "installed", "current" (skipped: already the unit's), "off" (the user left it out), "nofile" (this build offers none),
 //    "oldfw" (the firmware has no such commands), "nounit" (the unit did not come back on its editor port), or {error: code}
 //    (round 25) dropped: the names of the modules not of the set that were taken off for good (after the question that named them)
+//    (Round 33) removed: the names of the unticked modules this run removed; removeFailed: {name, error} the one whose removal failed (nothing of the modules written after it)
 //    (round 23) rearrange: "done" (the set's modules were taken off and all put on again), "declined" (the question was answered no: nothing removed), "stopped" (a removal or
 //    an install failed part way: the modules not yet back say modRearrangeLeft, and the next run finishes the job); a lost link in the middle throws modRearrangeLost
 export async function runSet(ctx) {
@@ -848,14 +855,40 @@ export async function runSet(ctx) {
       if (!probe.mod) { sum.module = mods.map(() => "oldfw"); return sum; }
       const tailUnit = PLACE.isTailUnit(probe.mod);   // (round 23) a unit that reports the tail region (21 starts); a unit with 18 goes the way it always did
       let order = mods.map((_, i) => i);
+      // (Round 33, the owner's rule) the modules the player unticked that the unit holds now (after the firmware: its rules): planned as gone, removed right before the
+      // modules are written, after every check and question of this stage; a removal that fails stops the stage (nothing more of it is written)
+      const untick = (ctx.untick || []).filter((m) => !mods.some((b) => { const o = ocmParse(b); return o.ok && (m.engine != null ? !o.kind && o.engine === m.engine : !!o.kind && o.moduleId === m.mid); }));
+      if (untick.length && !askFx) {                    // (the Effects table says which starts hold which module ids)
+        askFx = true;
+        const f = await link.ask(ocReq.fxTable(), { timeout: 300, retries: 1 });
+        if (f) { try { probe.fx = parseFxTable(f); } catch (_) { probe.fx = null; } }
+      }
+      const unticked = untick.length ? PLACE.heldOf(probe, untick) : [];
+      if (unticked.length) log(`untick: ${unticked.map((m) => m.name || moduleName(m.engine != null ? { kind: 0, engine: m.engine } : { kind: 1, mid: m.mid })).join(", ")} in the unit, unticked: removed before the modules are written`);
+      const removeUnticked = async () => {
+        for (const m of unticked) {
+          const name = m.name || moduleName(m.engine != null ? { kind: 0, engine: m.engine } : { kind: (m.mid & ~0xFF) >>> 0 === 0x4D00 ? 4 : 1, mid: m.mid });
+          try { if (m.engine != null) await removeModule(link, m.engine); else await removeFx(link, m.mid); (sum.removed = sum.removed || []).push(name); log(`untick: ${name} removed`); }
+          catch (e) {
+            if (e.code === "ocLost") throw e;
+            log(`untick: ${name} not removed (${e.code || "modFail"}): nothing more is written`);
+            sum.removeFailed = { name, error: e.code || "modFail" }; sum.module = mods.map(() => ({ error: "modUntickStop" }));
+            return false;
+          }
+        }
+        if (unticked.length) { probe = await probeUnit(link, { fx: askFx }); if (!probe.mod) throw new OcError("ocLost"); }
+        return true;
+      };
+      const planned = unticked.length ? PLACE.without(probe, unticked) : probe;
       if (!tailUnit) {
-      const pf = ctx.preflight === false ? null : placementOf(probe, mods.map((b) => ocmParse(b)));
+      const pf = ctx.preflight === false ? null : placementOf(planned, mods.map((b) => ocmParse(b)));
       if (pf && !pf.ok) {                               // (review) no module is written when the loader would have no place for one of them: the unit stays as it is
         log(`placement: ${pf.text}`);
         sum.placement = pf.text;
         sum.module = mods.map(() => ({ error: "modNoPlace", detail: pf.text }));
         return sum;
       }
+      if (!(await removeUnticked())) return sum;
       } else {                                          // (round 23, FLASH_MAP_R3.md 10.5) the goal's order; the rearrange, asked first; a module of another set named, never removed
         if (!askFx) {                                   // the Effects table says which starts hold which module ids: read for every set on such a unit
           askFx = true;
@@ -863,7 +896,7 @@ export async function runSet(ctx) {
           if (f) { try { probe.fx = parseFxTable(f); } catch (_) { probe.fx = null; } }
         }
         const ocms = mods.map((b, i) => { const o = ocmParse(b), w = want[i]; return o.ok && w && ((w.kind || 0) !== o.kind || (o.kind && w.module_id !== o.moduleId)) ? { ok: false } : o; });   // (a file the manifest does not agree with has no part in the plan: the loop below says so)
-        const arr = arrangementOf(probe, ocms, { removable: ctx.removable || [] });
+        const arr = arrangementOf(planned, ocms, { removable: ctx.removable || [] });
         if (arr) order = arr.order;
         if (arr && arr.plan && (arr.how === "asis" || arr.how === "rearrange")) log(planLine(arr));   // (Round 32) the plan, for the record (and the qualification's driver)
         if (arr && arr.how !== "asis" && ctx.preflight !== false) {
@@ -881,6 +914,7 @@ export async function runSet(ctx) {
             sum.rearrange = "declined"; sum.module = mods.map(() => ({ error: "modRearrangeDeclined" }));
             return sum;
           }
+          if (!(await removeUnticked())) return sum;     // (Round 33) the unticked modules first, after the question
           say("rearrangeWorking");
           rearranging = arr.remove.length > 0;   // (review) a drop alone puts nothing back: a lost link is the plain ocLost then;                          // from here a lost link is modRearrangeLost: the page says that Install finishes the job
           let gone = 0;
@@ -900,7 +934,7 @@ export async function runSet(ctx) {
           dropped = arr.drop.length > 0;
           // (round 25) a drop alone moves nothing of the set: sum.dropped says what went, and the set is installed as any set is (a failure is that module's, not "not back yet")
           if (arr.remove.length) { redo = true; sum.rearrange = "done"; }
-        }
+        } else if (!(await removeUnticked())) return sum;   // (Round 33) the set fits as the unit stands once the unticked modules are off: they go first
       }
       const added = [], res = [];                        // added: effect modules this run put on a unit that had none of that id: taken out again if a later module fails for want of room
       for (const i of order) {

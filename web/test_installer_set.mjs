@@ -1191,4 +1191,64 @@ print(n, zlib.crc32(body), zlib.crc32(r))`], {cwd: new URL("..", import.meta.url
   assert.equal(u.st.starts[5].kind, 4, "the pick still at start 5"); assert.notEqual(snap(u.st), before);
   console.log("installer set: round 26 review: header pages (cost word, pick block) compared, the pack's trailer by length and CRC, a current pick off the goal order stays and the meter's plan is runSet's passed");
 }
+// 23. (Round 33, the owner's rule: "Unticking an installed module on the page must remove it as part of the install, not need a separate Remove first") found on the unit: the
+//     default set at 21 of 21 (SHAPES 1, the FX layer 2, WHEEL 5, the models 17, DUB TAPE 18), WAVE ticked (7 sectors), the models box unticked: every module write failed with
+//     "ENGINE MACRO MODELS INSTALLED AT START 17: REMOVE IT FIRST". ctx.untick (the page's: the player's unticks the unit holds) is removed in the same run, right before the
+//     modules are written:
+//     a. without it: named, nothing written (as before); with it: the models removed (FX_REMOVE), then WAVE installed where they were, in one runSet; a second Install of the same
+//        set writes nothing (no removal, no BEGIN)
+//     b. the removal refused: the run stops; nothing of the modules is written; the summary names it
+//     c. an untick the unit does not hold, or a module of the set: nothing removed
+//     d. a unit with 18 starts: the same (placementOf plans without the unticked module, the removal before the writes)
+{
+  const T = await import("./test_placed_unit.mjs");
+  const {SHAPES, WHEEL, DUB, MODELS, engOcm, fxOcm, sectsFor, AREA, unitState, placedUnit, snap} = T;
+  const FXL = 3, WAVE = 32, MODS = {module: true}, UNTICK = [{mid: MODELS, name: "MACRO MODELS"}];
+  const shapes = engOcm(SHAPES, [0, 6]), wheel = engOcm(WHEEL, AREA), wave = engOcm(WAVE, AREA), dub = fxOcm(DUB, 3, sectsFor(3)), fxl = fxOcm(FXL, 2, sectsFor(2).slice(0, 18), {kind: 3});
+  const SET = {modules: [wheel, shapes, wave, dub, fxl], want: [null, null, null, {kind: 1, module_id: DUB}, {kind: 3, module_id: FXL}]};
+  const held = () => unitState(true, [[1, {engine: SHAPES}], [2, {mid: FXL, sectors: 2, kind: 3}], [5, {engine: WHEEL}], [17, {mid: MODELS, sectors: 9, kind: 4}], [18, {mid: DUB, sectors: 3}]]);
+  const holds = (st, m) => st.starts.some((x) => x.state === 7 && (m.engine != null ? !x.kind && x.engine === m.engine : x.kind && x.mid === m.mid));
+  const go = async (u, files, extra = {}) => {
+    const asked = [], logs = [];
+    let sum = null, error = null;
+    try { sum = await runSet({stages: MODS, files, log: (l) => logs.push(l), openUnit: async () => u.link(), sleep: async () => {}, removable: [{mid: 2}], confirmRearrange: (names) => { asked.push(names.join(", ")); return true; }, ...extra}); } catch (e) { error = e; }
+    return {sum, error, asked, logs};
+  };
+  // a.
+  let u = placedUnit(held(), OcLink), before = snap(u.st), r = await go(u, SET);
+  assert.ok(r.sum.module.every((m) => m.error === "modBlocked" && m.detail === "8:17"), "without the untick: the models named (REMOVE IT FIRST), as on the unit: " + JSON.stringify(r.sum.module));
+  assert.ok(!u.ops.length && snap(u.st) === before, "nothing removed or written");
+  u = placedUnit(held(), OcLink); r = await go(u, SET, {untick: UNTICK});
+  assert.ok(!r.error, r.error && r.error.message);
+  assert.equal(u.ops[0], "remove:0x4d08", "the models first: " + u.ops.join(" "));
+  assert.ok(/^remove:0x4d08 begin:32@\d+$/.test(u.ops.join(" ")), "then WAVE, and nothing else: " + u.ops.join(" "));
+  assert.deepEqual(r.sum.module, ["current", "current", "installed", "current", "current"], JSON.stringify(r.sum.module));
+  assert.deepEqual(r.sum.removed, ["MACRO MODELS"]); assert.ok(!r.sum.removeFailed && !r.asked.length && !r.sum.rearrange && !r.sum.dropped, "nothing asked in the run (the page asked before the firmware)");
+  assert.ok(!holds(u.st, {mid: MODELS}) && holds(u.st, {engine: WAVE}), "the unit: the models gone, WAVE there");
+  assert.ok(r.logs.some((l) => /^untick: MACRO MODELS in the unit, unticked/.test(l)) && r.logs.some((l) => l === "untick: MACRO MODELS removed"), r.logs.join("\n"));
+  u.ops.length = 0; u.sent.length = 0; r = await go(u, SET, {untick: UNTICK});
+  assert.ok(!u.ops.length && ![121, 122, 123, 124].some((c) => u.sent.includes(c)), "a second Install of the same set writes nothing: " + u.ops.join(" "));
+  assert.ok(r.sum.module.every((m) => m === "current") && !r.sum.removed, JSON.stringify(r.sum));
+  // b.
+  u = placedUnit(held(), OcLink, {fail: (op) => (op === "remove" ? 2 : 0)}); before = snap(u.st); r = await go(u, SET, {untick: UNTICK});
+  assert.ok(!r.error, r.error && r.error.message);
+  assert.deepEqual(r.sum.removeFailed, {name: "MACRO MODELS", error: "modStop"});
+  assert.ok(r.sum.module.every((m) => m.error === "modUntickStop"), JSON.stringify(r.sum.module));
+  assert.equal(u.ops.join(" "), "remove:0x4d08", "one attempt, then nothing more"); assert.equal(snap(u.st), before, "the unit as it was");
+  assert.ok(!r.sum.removed, "nothing removed");
+  // ... the first of two removed, the second refused: stop there
+  u = placedUnit(held(), OcLink, {fail: (op, k) => (op === "remove" && k === 1 ? 2 : 0)});
+  r = await go(u, {modules: [wheel, shapes, wave, fxl], want: [null, null, null, {kind: 3, module_id: FXL}]}, {untick: [...UNTICK, {mid: DUB, name: "DUB TAPE"}]});
+  assert.equal(u.ops.join(" "), "remove:0x4d08 remove:0x1", u.ops.join(" ")); assert.deepEqual(r.sum.removed, ["MACRO MODELS"]); assert.equal(r.sum.removeFailed.name, "DUB TAPE");
+  assert.ok(r.sum.module.every((m) => m.error === "modUntickStop") && !u.ops.some((o) => o.startsWith("begin")), "nothing written after it");
+  // c.
+  u = placedUnit(held(), OcLink); r = await go(u, {modules: [wheel, shapes, dub, fxl], want: SET.want.filter((_, i) => i !== 2)}, {untick: [{engine: 19, name: "PROPHET"}, {mid: DUB, name: "DUB TAPE"}]});
+  assert.ok(!u.ops.some((o) => o.startsWith("remove")) && !r.sum.removed, "PROPHET is not in the unit, DUB TAPE is of the set: nothing removed: " + u.ops.join(" "));
+  // d.
+  const h18 = () => unitState(false, [[0, {engine: SHAPES}], [14, {mid: DUB, sectors: 3}]]);
+  u = placedUnit(h18(), OcLink); r = await go(u, {modules: [shapes]}, {untick: [{mid: DUB, name: "DUB TAPE"}]});
+  assert.equal(u.ops.join(" "), "remove:0x1"); assert.deepEqual(r.sum.module, ["current"]); assert.deepEqual(r.sum.removed, ["DUB TAPE"]);
+  assert.ok(!holds(u.st, {mid: DUB}));
+  console.log("installer set: round 33: an unticked module the unit holds is removed in the same Install (the models, then WAVE in their room); a second Install writes nothing; a refused removal stops the run; nothing else removed; 18 starts too: passed");
+}
 console.log("installer set: stages, skips, old firmware, retry, refusals and the shared .ocm reader, effect modules by module id, a models module by its id passed");

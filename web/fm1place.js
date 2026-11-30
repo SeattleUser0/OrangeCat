@@ -149,6 +149,25 @@ function fromUnit(unit) {
   s.nfxmod = fx.filter((e) => !e.resident).length;
   return s;
 }
+// (Round 33, the owner's rule: unticking an installed module removes it as part of the Install) list: [{engine} | {mid}, name?], the modules the player unticked. heldOf: those of
+// them the unit (as fromUnit reads it) holds at a usable start, each with its start(s): [{...m, starts}]. without: the unit as it reads once they are removed (MOD_REMOVE /
+// FX_REMOVE erase every start of that engine or id): their starts empty, their Effects table rows and module Engines rows gone, so the meter and the planner see the room they free.
+function untickStarts(unit, list) {
+  const s = fromUnit(unit);
+  if (!s || !list || !list.length) return [];
+  const same = (x, m) => m.engine != null ? !x.kind && x.engine === m.engine : !!x.kind && x.mid === (m.mid >>> 0);
+  return list.map((m) => ({ ...m, starts: s.starts.map((_, j) => j).filter((j) => usable(s, j) && same(s.starts[j], m)) })).filter((m) => m.starts.length);
+}
+const heldOf = (unit, list) => untickStarts(unit, list);
+function without(unit, list) {
+  const held = untickStarts(unit, list), at = new Set(held.flatMap((m) => m.starts));
+  if (!at.size) return unit;
+  const mod = { ...unit.mod, starts: unit.mod.starts.map((x, j) => (at.has(j) ? { ...x, state: MD.EMPTY, why: 0, engine: 0, length: 0 } : x)) };
+  if (mod.crcs) { mod.crcs = mod.crcs.map((c, j) => (at.has(j) ? 0 : c)); if (mod.pages) mod.pages = mod.pages.map((c, j) => (at.has(j) ? 0 : c)); }
+  const fx = unit.fx && unit.fx.effects ? { ...unit.fx, effects: unit.fx.effects.filter((e) => e.resident || !at.has(e.start)) } : unit.fx;
+  const engines = unit.engines && unit.engines.engines ? { ...unit.engines, engines: unit.engines.engines.map((x) => (x.src === 2 && x.start != null && at.has(x.start) ? { ...x, src: 0, state: 0, start: null } : x)) } : unit.engines;
+  return { ...unit, mod, fx, engines };
+}
 // (Round 31, found on the unit: 0.15.0 Standard -> the Nightly refused by the meter) the unit as a firmware of THIS page's layout (the 18 area starts and, `tail`, the tail
 // region; FLASH_MAP_R3.md 10) will read it once the page has installed that firmware over an older one. What the older firmware said is read for what it is: its starts sit at
 // the same sectors (OC_SECT; 0.15.0 reports 3 of them, sectors 0, 6 and 4), so a module the older firmware lists stays where it is. A module of another interface (the unit's
@@ -298,5 +317,5 @@ function arrange(s, mods, opts = {}) {
   for (const j of foreign) { keep.add(j); if (!simulate(cleared(keep), all).ok) keep.delete(j); }
   return { how: "blocked", order, plan: asis, blockers: foreign.filter((j) => !keep.has(j)).map((j) => ({ start: j, engine: s.starts[j].engine, kind: s.starts[j].kind, mid: s.starts[j].mid })) };
 }
-return { plan, planEngine, planFx, apply, simulate, fromUnit, afterFirmware, otherOrder, emptyState, cloneState, biggestRun, whyNot, goalOrder, arrange, hasTail, isTailUnit, placeName, sectorsOf, OC_SECT, OC_STARTS, OC_AREA, OC_BASE, OC_TAIL, OC_TAIL_REL, OC_FX_ENGINE, ENG_GEO, ENG_GEO_TAIL };
+return { plan, planEngine, planFx, apply, simulate, fromUnit, heldOf, without, afterFirmware, otherOrder, emptyState, cloneState, biggestRun, whyNot, goalOrder, arrange, hasTail, isTailUnit, placeName, sectorsOf, OC_SECT, OC_STARTS, OC_AREA, OC_BASE, OC_TAIL, OC_TAIL_REL, OC_FX_ENGINE, ENG_GEO, ENG_GEO_TAIL };
 })();
