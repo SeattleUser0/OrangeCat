@@ -176,6 +176,12 @@ const TEXT = {
     fwFirstLow: "モジュールは下の6セクターも使う前提で配置しています。新しいファームウェアの最初の起動でそこを空けられなかった場合、FM-1は新しいファームウェアのままこのセットのモジュールなしになり、ページが理由を表示します。",
     fwFirstNoLow: "モジュールは下の6セクターを使わずに配置しています。",
     fwFirstDeclined: "インストールしなかったので何も書き込んでいません。FM-1は元のままです。",
+    untickWhat: "チェックを外したモジュールのうちFM-1に入っているものは、モジュールを書き込む前に消します：{names}", untickWhatUnread: "チェックを外したモジュールは、FM-1に入っていれば、モジュールを書き込む前に消します：{names}",
+    untickConfirm: "{names} のチェックが外れていて、FM-1に入っています。インストールはファームウェアの後、モジュールを書き込む直前に {names} をFM-1から消し、元には戻しません（残すときはチェックを戻してください）。続けますか？",
+    untickConfirmUnread: "FM-1のモジュールを読めませんでした。{names} のチェックが外れています。FM-1に入っていれば、インストールはファームウェアの後、モジュールを書き込む直前にこれを消し、元には戻しません（残すときはチェックを戻してください）。続けますか？",
+    untickDeclined: "何も書き込んでいません。FM-1は元のままです。残すときはチェックを戻し、消すときはもう一度インストールを押して続けてください。",
+    untickDone: "チェックを外したので消しました：{names}。", untickFailed: "{name} を消せませんでした（{why}）。モジュールはこれ以上書き込んでいません。もう一度インストールを押してください。",
+    modUntickStop: "書き込んでいません（その前に、チェックを外したモジュールを消せませんでした）",
     sampleLost: "サンプルスロットのサンプル（{name}、{n}バイト）は新しいファームウェアのスロット（{max}バイト）より長いため、失われます。FM-1からサンプルを取り出す方法はないので、残したい場合は元のWAVファイルを保管し、インストール後に短くして読み込み直してください。",
     modelsLoading: "モデルの一覧を読み込み中です。",
     modNoPlace: "FM-1のローダーに入れる場所がありません。何も書き込んでいません。", unitUnread: "FM-1をまだ読んでいません。インストールは先にFM-1を読み、ローダーと同じ方法で場所を決めます。", rolledBack: "場所が足りなかったので、今回新しく入れたモジュールを元に戻しました。",
@@ -290,6 +296,12 @@ const TEXT = {
     fwFirstLow: "The modules are planned on the six low sectors too, which the new firmware frees at its first start; if it cannot, the FM-1 ends with the new firmware and without the modules of this set, and the page says why.",
     fwFirstNoLow: "The modules are planned without the six low sectors.",
     fwFirstDeclined: "Not installed, so nothing was written: the FM-1 is as it was.",
+    untickWhat: "What you unticked and the FM-1 holds is removed before the modules are written: {names}", untickWhatUnread: "What you unticked is removed before the modules are written, if the FM-1 holds it: {names}",
+    untickConfirm: "You unticked {names}, which the FM-1 holds. Install removes {names} from the FM-1 (after the firmware, right before the modules are written) and does not put it back (tick it again to keep it). Continue?",
+    untickConfirmUnread: "The page could not read the FM-1's modules. You unticked {names}: if the FM-1 holds it, Install removes it (after the firmware, right before the modules are written) and does not put it back (tick it again to keep it). Continue?",
+    untickDeclined: "Not installed, so nothing was written: the FM-1 is as it was. Tick the module again to keep it, or press Install again and continue to remove it.",
+    untickDone: "Removed (you unticked it): {names}.", untickFailed: "{name} could not be removed ({why}): nothing more of the modules was written. Press Install again.",
+    modUntickStop: "not written: removing an unticked module before it failed",
     sampleLost: "The sample in the sample slot ({name}, {n} bytes) is longer than the new firmware's slot keeps ({max} bytes): it will be lost. The FM-1 cannot send a sample back, so keep the WAV file you made it from if you want it, and load it again, shorter, after the install.",
     modelsLoading: "The list of models is loading; Install waits for it.",
     modNoPlace: "The unit's loader has no place for it. Nothing was written; the unit is as it was.", unitUnread: "The unit has not been read yet. Install reads it first and places the modules the way the unit's loader does.", rolledBack: "There was not enough room, so the modules this run had added were taken out again: the unit is as it was.",
@@ -485,7 +497,7 @@ function modelsOthers() {                             /* the modules beside the 
   const eng = on("stage-prophet") ? ocmOf("prophet") : on("stage-mod") ? ocmOf("shapes") : [];
   const fx = fxPick(writing).filter((x) => x.kind !== 4).map((x) => ({name: x.name || "0x" + x.module_id.toString(16), sectors: x.sectors || 1}));   /* (round 25) while Install runs the boxes are locked, not "not offered" */   /* (step 8a) the ticked boxes' effect modules: an optional one counts only when its box is ticked */
   const eo = engPick(writing).map((x) => ({name: x.name || ENG_NAMES[x.engine] || "ENGINE #" + x.engine, sectors: tailBuild ? x.sectors || 1 : 4, only: "area"}));   /* (engines-b) the ticked optional engines: their re-cut sectors in a tail build, else 4 (oc_mod_geo) */
-  return PICK.others([...eng.map(geo), ...eo, ...fx], unitView());
+  return PICK.others([...eng.map(geo), ...eo, ...fx], unitPlan());   /* (Round 33) less the unticked modules Install removes */
 }
 /* the places the modules may go: the module area, and the tail region of FLASH_MAP_R3.md option A (the unit says how many sectors it has: MOD_INFO's `tail`; a page that has not
  * read the unit counts the master's own, which a Release 3 firmware has; a unit without one, or a master without one, has the area alone) */
@@ -533,13 +545,30 @@ const modelsOk = () => modelsLoading ? !$("stage-models").checked : !$("stage-mo
 /* (review of 5e7f2a40) only the build's OPTIONAL effect modules (the reverb modes) and only while their box is NOT ticked: a ticked module, the one that gives way among them (it
  * stays in the unit untouched, it is only not written this time), and DUB TAPE and the FX layer (an unticked box means "leave it alone") are never taken off; they are named */
 const removableFx = () => { const ticked = new Set(fxTicked(true).map((x) => x.module_id)); return fxOpt().filter((x) => !ticked.has(x.module_id)).map((x) => ({mid: x.module_id})); };
+/* (Round 33, the owner's rule: "Unticking an installed module on the page must remove it as part of the install, not need a separate Remove first") The boxes never show what
+ * the unit holds: they open at their defaults and only the player changes them. So an untick is told from a default exactly: a box ticked by default (SHAPES and WHEEL, the effect
+ * modules, MACRO's models) that the player's own change left unticked (userUnticked: its change event; a box the page unticks itself, as SHAPES when PROPHET is ticked, never
+ * counts). A box unticked by default (PROPHET, the optional effect modules, the optional engines) is never a removal, whatever the unit holds. Install removes the unticked modules
+ * the unit holds (fm1oc.js runSet ctx.untick: after the firmware, right before the modules are written) and names them first; untickedMods: [{engine | mid, name}] */
+const UNTICK_BOXES = ["stage-mod", "stage-fx", "stage-models"], userUnticked = new Set();
+const noteUntick = (id) => { if (!UNTICK_BOXES.includes(id)) return; if ($(id).checked) userUnticked.delete(id); else userUnticked.add(id); };
+function untickedMods(locked = false) {
+  const on = (id) => userUnticked.has(id) && !$(id).checked && (locked || !$(id).disabled), out = [];
+  if (on("stage-mod")) for (const u of ocmOf("shapes")) { const e = /orangecat-wheel-/.test(u) ? 7 : 14; out.push({engine: e, name: ENG_NAMES[e]}); }
+  if (on("stage-fx")) for (const x of fxMain()) out.push({mid: x.module_id, name: x.name || FX_NAMES[x.module_id] || "EFFECT 0x" + (x.module_id >>> 0).toString(16).toUpperCase()});
+  if (on("stage-models") && master) { const mid = 0x4D00 | (master.manifest.engine & 0xFF); out.push({mid, name: FX_NAMES[mid] || "MACRO MODELS"}); }
+  return out.filter((m, k) => out.findIndex((x) => x.engine === m.engine && x.mid === m.mid) === k);
+}
+/* the unit as the meter and the planner see it: as read (unitView), less the unticked modules Install removes */
+const unitPlan = () => { const uv = unitView(); return uv && uv.mod ? PLACE.without(uv, untickedMods(writing)) : uv; };
+const untickNames = (list) => list.map((m) => m.name).join(", ");
 const giveWayKey = () => JSON.stringify([fxTicked(true).map((x) => x.module_id), engTicked(true).map((x) => x.engine), pickedItems(), ["stage-mod", "stage-prophet", "stage-models"].map((id) => $(id).checked),
   /* (re-review) the unit by what makes its modules different (start, engine, sectors; an effect's start, kind, id, sectors, version), not by state, why or uses, which change between reads */
   unitState && unitState.mod ? [unitState.mod.starts.map((x, i) => x.state ? [i, x.engine, Math.ceil((x.length || 0) / 4096)] : null),
     unitState.fx ? unitState.fx.effects.map((e) => [e.start, e.kind, e.id, e.sectors, e.version]) : null] : null]);
 /* the room and the placement of the set the boxes tick, less the module that gives way (fxPick): {room (PICK.room's answer, ok and text as the meter shows them), extra} */
 function meterFor(items, bad) {
-  const uv = unitView();                              /* (Round 31) the unit as read, or as the firmware Install writes first will read it */
+  const uv = unitPlan();                              /* (Round 31) the unit as read, or as the firmware Install writes first will read it; (Round 33) less the unticked modules Install removes */
   const area = uv && uv.mod ? uv.mod.sectors : 18, places = modelsPlaces(area);
   const room = PICK.room(master.manifest, master.img0.length, items, places, modelsOthers());
   const st = PLACE.fromUnit(uv);                      /* the unit as it was read: where the loader puts each module (not 18 minus what is installed) */
@@ -628,7 +657,7 @@ async function modelsLoad() {                         /* the master of the chose
   $("models-pick").hidden = !$("stage-models").checked;
   modelsList(); modelsMeter(); installWhat();
 }
-$("stage-models").addEventListener("change", () => { $("models-pick").hidden = !$("stage-models").checked || !master; installWhat(); });
+$("stage-models").addEventListener("change", () => { noteUntick("stage-models"); $("models-pick").hidden = !$("stage-models").checked || !master; installWhat(); });
 let modChoice = "shapes";
 function modStages() {
   const sh = ocmOf("shapes").length > 0, pr = ocmOf("prophet").length > 0;
@@ -637,7 +666,7 @@ function modStages() {
   $("stage-mod").checked = $("stage-mod").checked && modChoice === "shapes" && sh;
   $("stage-prophet").checked = $("stage-prophet").checked && modChoice === "prophet" && pr;
 }
-$("stage-mod").addEventListener("change", () => { if ($("stage-mod").checked) { modChoice = "shapes"; $("stage-prophet").checked = false; } });
+$("stage-mod").addEventListener("change", () => { noteUntick("stage-mod"); if ($("stage-mod").checked) { modChoice = "shapes"; $("stage-prophet").checked = false; } });
 $("stage-prophet").addEventListener("change", () => { if ($("stage-prophet").checked) { modChoice = "prophet"; $("stage-mod").checked = false; } });
 /* (engines-b) one box a ticked-only engine of the chosen build, made again when the build's list changes (a box keeps its tick while the list is the same) */
 let engOptSig = "";
@@ -703,9 +732,12 @@ function installWhat() {
   if (eo.length) parts.push(t("installEngOpt").replace("{names}", eo.map((x) => x.name || ENG_NAMES[x.engine]).join(", ")));
   const ch = selection().channel || {};
   const gone = giveWayOn ? [...eo, ...fxTicked(writing)].find((x) => gwKey(x) === giveWay) : null;   /* (round 25) the module that gives way is named; (engines-b) an engine too */
-  $("install-what").textContent = t("installWhat") + (parts.length ? parts.join(", ") + (ch.version ? " (" + ch.version + ")" : "") : t("installNone")) + (gone ? ". " + t("giveWayChosen").replace("{name}", gone.name || ENG_NAMES[gone.engine] || "0x" + gwKey(gone).toString(16)) : "");
+  /* (Round 33) what Install removes: the unticked modules the unit holds as read, or (not read yet) the unticked ones, if it holds them */
+  const un = untickedMods(writing), uv = unitView(), held = un.length && uv && uv.mod ? PLACE.heldOf(uv, un) : [];
+  const rm = held.length ? ". " + t("untickWhat").replace("{names}", untickNames(held)) : un.length && !(uv && uv.mod) ? ". " + t("untickWhatUnread").replace("{names}", untickNames(un)) : "";
+  $("install-what").textContent = t("installWhat") + (parts.length ? parts.join(", ") + (ch.version ? " (" + ch.version + ")" : "") : t("installNone")) + (gone ? ". " + t("giveWayChosen").replace("{name}", gone.name || ENG_NAMES[gone.engine] || "0x" + gwKey(gone).toString(16)) : "") + rm;
 }
-["stage-fw", "stage-pack", "stage-mod", "stage-prophet", "stage-fx", "stage-fx-opt"].forEach((id) => $(id).addEventListener("change", () => installWhat()));
+["stage-fw", "stage-pack", "stage-mod", "stage-prophet", "stage-fx", "stage-fx-opt"].forEach((id) => $(id).addEventListener("change", () => { noteUntick(id); installWhat(); }));   /* (Round 33) the player's own untick */
 const remembered = () => { try { return localStorage.getItem("oc-build"); } catch (_) { return null; } };
 const remember = (k) => { try { localStorage.setItem("oc-build", k); } catch (_) { /* no storage: the choice is not kept */ } };
 if (remembered() === "nightly-dual" && meta.nightly) { $("build-dual").checked = false; $("build-nightly-dual").checked = true; }
@@ -824,6 +856,8 @@ function summaryText(sum) {
   (sum.module.length ? sum.module : ["off"]).forEach((m) => lines.push(t("sumMod") + ": " + sumWord(m)));
   if (sum.rolledBack && sum.rolledBack.length) lines.push(t("rolledBack"));
   if (sum.dropped && sum.dropped.length) lines.push(t("droppedDone").replace("{drop}", sum.dropped.join(", ")));   /* (round 25) a module not of the set, taken off for good after the question named it */
+  if (sum.removed && sum.removed.length) lines.push(t("untickDone").replace("{names}", sum.removed.join(", ")));   /* (Round 33) the unticked modules removed */
+  if (sum.removeFailed) lines.push(t("untickFailed").replace("{name}", sum.removeFailed.name).replace("{why}", TEXT[lang][sum.removeFailed.error] || sum.removeFailed.error));   /* (round 25) a module not of the set, taken off for good after the question named it */
   if (sum.rearrange) lines.push(t({done: "rearrangeDone", declined: "modRearrangeDeclined", stopped: "rearrangeStopped"}[sum.rearrange]));   /* (round 23) the rearrange: done, not wanted, or stopped part way (Install again finishes it) */
   return lines;
 }
@@ -898,7 +932,8 @@ $("go").addEventListener("click", async () => {
   let fxMods = fxPick();   /* (Release 3 step 4) the effect modules after it; (step 8a) those of the ticked boxes: the optional ones (the reverb modes) only when their box is ticked; (round 25) less the one that gives way */
   let modules = [...engMods, ...fxMods.map((x) => x.url)], want = [...engMods.map(() => null), ...fxMods.map((x) => ({kind: x.kind, module_id: x.module_id}))];
   const modelsOn = $("stage-models").checked && !$("stage-models").disabled && !!master;   /* (the model picker) the pick, packed below, goes in after the others */
-  const stages = {firmware: $("stage-fw").checked, pack: $("stage-pack").checked && !!o.pak, module: modules.length > 0 || modelsOn};
+  const unticks = untickedMods();   /* (Round 33) the player's unticks of modules: removed when the unit holds them */
+  const stages = {firmware: $("stage-fw").checked, pack: $("stage-pack").checked && !!o.pak, module: modules.length > 0 || modelsOn || unticks.length > 0};
   if (!stages.firmware && !stages.pack && !stages.module) { sayK("nothingChosen"); return; }
   if (modelsLoading && $("stage-models").checked) { say(t("modelsLoading")); return; }
   if (modelsOn && !modelsOk()) { say(modelsRoom ? modelsRoom.text + " " + t("modelsNoRoom") : t("modelsNoRoom")); return; }
@@ -912,11 +947,12 @@ $("go").addEventListener("click", async () => {
     try { const ota = await new Updater(midi, log).find((id) => /^ota-/i.test(id.model)); if (ota) { ota.link.close(); startLoader = ota.id.text; } }
     catch (e) { log(String(e && e.message || e)); }
   }
+  let untick = [];
   if (stages.module) {                                  /* (review of the picker) the unit is read again for every Install, and the room is placed against what it holds now, before a byte is written */
     let u = null;
     try { const link = await openUnit(midi, 5000); if (link) { try { u = await readUnit(link); } finally { link.close(); } } } catch (e) { u = null; log(String(e && e.message || e)); }
     unitState = u ? {...u, read: true} : null;
-    modelsMeter();
+    installWhat();                                      /* (the meter, and (Round 33) what Install removes, on the unit as read now) */
 
     if (!u && !stages.firmware) { sayK("sNounit"); lockInstaller(false); return; }
     if (u && modelsOn && !(modelsRoom && modelsRoom.ok)) { say($("models-room").textContent); lockInstaller(false); return; }   /* (not modelsOk(): the box is disabled while the page is locked, which reads as ok) */
@@ -929,10 +965,18 @@ $("go").addEventListener("click", async () => {
         sayK("fwFirstDeclined"); lockInstaller(false); return;
       }
     }
+    /* (Round 33) the unticked modules the unit holds, read now, named before a byte is written; a unit that could not be read: the unticked ones, if it holds them (asked) */
+    if (unticks.length) {
+      const uv0 = unitView(), read = !!(uv0 && uv0.mod);
+      untick = read ? PLACE.heldOf(uv0, unticks).map(({starts, ...m}) => m) : unticks;
+      if (untick.length && !confirm(t(read ? "untickConfirm" : "untickConfirmUnread").replaceAll("{names}", untickNames(untick)))) { sayK("untickDeclined"); lockInstaller(false); return; }
+    }
     /* (round 25) the meter ran again on the unit as read: the effect modules are what it placed now (the one that gives way, if the choice still stands, left out) */
     fxMods = fxPick(true);
     engMods.splice(engMods.length - engOptN, engOptN, ...engPick(true).map((x) => x.url));   /* (the boxes are locked now: engPick(true) reads them as ticked) */   /* (engines-b) the optional engines as the meter placed them on the unit as read */
     modules = [...engMods, ...fxMods.map((x) => x.url)]; want = [...engMods.map(() => null), ...fxMods.map((x) => ({kind: x.kind, module_id: x.module_id}))];
+    if (!modules.length && !modelsOn && !untick.length) stages.module = false;   /* (Round 33) an untick of what the unit does not hold: no module stage */
+    if (!stages.firmware && !stages.pack && !stages.module) { sayK("nothingChosen"); lockInstaller(false); return; }
   }
   const files = {pack: null, modules: [], ...(fxMods.length || modelsOn ? {want} : {})};
   try {                                   // everything is fetched before the first byte is written
@@ -958,8 +1002,10 @@ $("go").addEventListener("click", async () => {
       confirmInPlace: () => confirm(t("modInPlaceConfirm")),
       confirmRearrange: (names, drop = []) => confirm(t(!drop.length ? "rearrangeConfirm" : names.length ? "rearrangeDropConfirm" : "dropConfirm").replaceAll("{names}", names.join(", ")).replaceAll("{drop}", drop.join(", "))),   /* (round 23) asked before the set's own modules are taken off a unit with the tail region and put on again in the goal's order; (round 25) drop: a module not of the set taken off for good, named */
       removable: removableFx(),
+      untick,                             /* (Round 33) the unticked modules the unit holds: removed right before the modules are written */
     });
     const lines = summaryText(sum);
+    if (sum.removed && sum.removed.length && unitState && unitState.mod) { unitState = PLACE.without(unitState, untick.filter((m) => sum.removed.includes(m.name))); installWhat(); }   /* (Round 33) the page's view: those are gone */
     if (sum.fx) showUnit({fx: sum.fx});
     lines.forEach((l) => log(l));
     if (stages.pack || stages.module || sum.firmware === "current") say(t("sumTitle") + lines.join(" | "));
