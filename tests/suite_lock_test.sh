@@ -12,19 +12,21 @@ KEY="$(git rev-parse --show-toplevel 2>/dev/null || pwd) true"
 sleep 300 & live=$!
 ticks=$(sed 's/.*) //' /proc/$live/stat | cut -d' ' -f20)
 # live marker refuses, a suite and a build
-printf '{"label": "Q2 soak", "start": "%s", "expected_end": "%s", "pid": %s, "pid_start_ticks": %s}' "$(iso $(at 07:00))" "$(iso $(($(date +%s) + 3600)))" $live $ticks > "$T/marker"
-OC_SUITE_NOW=$(at 03:00) sh "$S" true 2>"$T/err"; rc=$?
+printf '{"label": "Q2 soak", "start": "%s", "expected_end": "%s", "pid": %s, "pid_start_ticks": %s}' "$(iso $(at 02:30))" "$(iso $(( $(at 03:00) + 3600 )))" $live $ticks > "$T/marker"
+# (Round 33) every time from the one fake clock F (03:00 today): a marker's end from the real clock read stale under F just after midnight (CI, UTC)
+F=$(at 03:00)
+OC_SUITE_NOW=$F sh "$S" true 2>"$T/err"; rc=$?
 check "live marker refuses (75)" '[ $rc = 75 ] && grep -q "a device soak is running (Q2 soak" "$T/err"'
-sh "$S" --build true 2>"$T/err"; rc=$?
+OC_SUITE_NOW=$F sh "$S" --build true 2>"$T/err"; rc=$?
 check "live marker refuses --build" '[ $rc = 75 ]'
 check "lock not taken" '[ ! -e "$T/lock.1" ]'
 # stale: dead pid
 kill $live; wait $live 2>/dev/null
-OC_SUITE_NOW=$(at 03:00) sh "$S" true 2>"$T/err"; rc=$?
+OC_SUITE_NOW=$F sh "$S" true 2>"$T/err"; rc=$?
 check "dead-pid marker ignored" '[ $rc != 75 ] && grep -q "stale soak marker" "$T/err" && [ -e "$T/marker" ]'
 # stale: live pid but expected end over 30 minutes past
-printf '{"label": "old", "start": "x", "expected_end": "%s", "pid": %s, "pid_start_ticks": null}' "$(iso $(($(date +%s) - 3600)))" $$ > "$T/marker"
-sh "$S" true 2>"$T/err"; rc=$?
+printf '{"label": "old", "start": "x", "expected_end": "%s", "pid": %s, "pid_start_ticks": null}' "$(iso $((F - 3600)))" $$ > "$T/marker"
+OC_SUITE_NOW=$F sh "$S" true 2>"$T/err"; rc=$?
 check "overdue marker ignored" '[ $rc != 75 ] && grep -q "stale soak marker" "$T/err"'
 rm -f "$T/marker"
 # windows
