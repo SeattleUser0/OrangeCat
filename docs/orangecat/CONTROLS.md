@@ -813,7 +813,7 @@ Three effects are modules. Installing or removing one takes effect at once.
 - DUB TAPE: with it installed, every track with ECHO above 0 runs it; without it such a track plays dry and the DUB pages say MODULE MISSING.
 - FX LAYER: GLITCH, TAPE STOP, SHUFFLE and FREEZE of the FX layer (FX held). Without it those four keys do nothing, their cells are dim and a press says MODULE MISSING; the layer's other keys work.
 - REVERB MODES: the reverb modes SPRING, SHIMR and RESO. Without it a project on one of them plays its reverb dry: the REVERB pages say "MODULE MISSING: dry" and the boot notice says REVERB MODULE MISSING. ROOM and CLOUD are built in.
-- The installer page ticks DUB TAPE and FX LAYER and offers REVERB MODES unticked ("More effect modules"). If the FM-1 holds REVERB MODES and you have not ticked it, the page can remove it for you when that is what makes the set fit: it asks first and names it, and it does not put it back (tick it and install again to have it back). Only REVERB MODES is removed this way: never a module you ticked, never DUB TAPE or FX LAYER.
+- The installer page ticks DUB TAPE and FX LAYER and offers REVERB MODES unticked ("More effect modules"). If the FM-1 holds REVERB MODES and you have not ticked it, the page can remove it for you when that is what makes the set fit: it asks first and names it, and it does not put it back (tick it and install again to have it back). Only REVERB MODES is removed this way, to make room: never a module you ticked. DUB TAPE and FX LAYER are removed only when you untick their box yourself (see "Untick a module to remove it").
 
 The FX button's pages are the same with or without it: an effect module adds, hides or renames no page on the unit. The modules are listed in the Effects table of the installer and the web app.
 
@@ -851,7 +851,16 @@ The modules sit in the module area and the tail region in the order they were in
 - No: nothing is written for the modules and the unit is as it was; the room meter keeps saying what is in the way.
 - If the cable is pulled or the page is closed part way, nothing is damaged. Some modules are off the FM-1 until you plug it in again and press Install: the page puts the rest back.
 
-A module of a set you did not tick is never taken off; the page names it when it is in the way (REVERB MODES is the one exception: see "Effects as modules").
+A module you did not tick is taken off only when you unticked its box yourself (see "Untick a module to remove it"). Any other is never taken off: the page names it when it is in the way (REVERB MODES is the one exception: see "Effects as modules").
+
+## Untick a module to remove it
+
+Untick the box of a module the FM-1 holds (SHAPES and WHEEL, the effect modules, MACRO models) and Install removes that module from the FM-1 as part of the same install: no separate Remove first. The room meter counts the room it frees, so a module you tick (WAVE, say) can go there.
+
+- Before anything is written, the page names what Install will remove: under the boxes, and in one question when you press Install. Answer no and nothing is written.
+- The module is removed after the firmware, right before the modules are written. If the FM-1 refuses the removal, Install stops there: nothing more of the modules is written, and the summary names the module it could not remove. Press Install again.
+- Only your own untick counts. A box that starts unticked (PROPHET, More engines, More effect modules) never removes anything, whatever the FM-1 holds; neither does the SHAPES and WHEEL box when the page unticks it because you ticked PROPHET.
+- A removed module is not put back: tick it and install again to have it back. Install the same set again and nothing is removed or written.
 
 ## When the set does not fit: you choose what gives way
 

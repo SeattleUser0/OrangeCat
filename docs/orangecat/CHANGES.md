@@ -18,6 +18,9 @@ This is the list of changes a player can see or that touch the data on the unit,
 - A sound on X0X303, SUPERSAW, BRASS, MIXTUR or WAVE can now be saved as a user preset (before, a sound on an engine numbered 16 or up could not be saved at all). WAVE's user presets keep its whole patch.
 - MACRO's FM model gets five keys sounds: FM EPIANO, FM EPIANO 2, FM KEYS A, B and C. WHEEL gets ORGAN BASS (mono). Both are added after the existing presets, so the ones you have keep their places.
 
+**Installer page**
+- **Untick a module to remove it:** unticking a module the FM-1 holds (MACRO models, say, to make room for WAVE) removes it as part of the same Install, after the page names it and asks; no separate Remove first. A box that starts unticked never removes anything.
+
 **Known limits**
 - **Going back to 0.17.0 or older:** a project that uses one of the new engines is refused by the older firmware as a whole (it stays in storage and opens again on this Nightly). User presets of the new engines show as OLD FORMAT there; the older firmware overwrites one only after you confirm.
 - WAVE's stereo output is not in this Nightly (it is built and tested, off by default).
