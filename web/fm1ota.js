@@ -115,10 +115,30 @@ async function handshake(link, tries = 3) {
   return null;
 }
 
+// (Round 32, BUILD.md 7.51 addendum) the wait for the new firmware after a finished write, both paths (install, resume). Upgrading 0.15.0 Standard to the Release 3 Nightly
+// the unit answered 132 s after the write (the page gave up at 90 s). Before usb_start nothing answers; persist_boot (project.c) runs first: the library group (up_lg_boot,
+// at worst the 0.9.1 migration, 66 erases and 352 programs; done long before on a 0.15.0 unit), the settings repair (one save), the record store's move out of the slot's
+// 16 sectors and the six low ones (smp_slot.c smp_claim: at worst 56 parts written once, 22 old copies erased; with ota_boot_cleanup's 5 sectors about 84 erases and 913
+// programs), up_boot (the group's table again, reads). pjp_boot is under OC_PJ4_LDR, 0 in this build: not run. In all about 151 erases and 1,282 programs: 5.7 s at the
+// Puya maxima (FLASH_CHIPS.md), 140 s at the driver's limits (500 ms, 50 ms). So flash work does not explain the 132 s (host re-enumeration is seconds): most of it is
+// firmware time nobody has measured yet. 300 s is a margin over the one measurement, not a derived bound. Before it the page never says "power-cycle"; after it the
+// page says so (step "late") and looks LATE_BACK_MS more, so a unit that comes back then still gets its modules in the same press; after that the press ends (noreturn)
+// and nothing is written to a unit that appears later until Install is pressed again.
+export const FIRST_START_MS = 300000;
+export const LATE_BACK_MS = 10 * 60000;
 export class Updater {
   constructor(access, log) {
     this.access = access;
     this.log = log || (() => {});
+  }
+  now() { return Date.now(); }          // (the tests run the waits on a clock of their own)
+  pause(ms) { return sleep(ms); }
+  // after a finished write: the new firmware, FIRST_START_MS (step "reboot" said at the start), then step "late" and LATE_BACK_MS more; null if it never answers
+  async waitBack(filter, step) {
+    const back = await this.waitFor(filter, FIRST_START_MS);
+    if (back) return back;
+    step("late", Math.round(FIRST_START_MS / 60000));   // (the minutes waited: the page's text says them)
+    return this.waitFor(filter, LATE_BACK_MS);
   }
 
   // every in/out pair with the same port name that answers the handshake
@@ -139,11 +159,11 @@ export class Updater {
   }
 
   async waitFor(filter, ms) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
+    const end = this.now() + ms;
+    while (this.now() < end) {
       const dev = await this.find(filter);
       if (dev) return dev;
-      await sleep(1000);
+      await this.pause(1000);
     }
     return null;
   }
@@ -192,7 +212,7 @@ export class Updater {
     if (dev.id.model !== model) { dev.link.close(); throw fail("model", `the device is ${dev.id.text}, the package is for ${product}`); }
     step("start", dev.id.text);
     dev.link.send(UPGRADE);
-    await sleep(2000);
+    await this.pause(2000);
     const s1 = await this.serve(dev.link, image, 0xE0000000, 8000, (n) => step("verify", n));
     dev.link.close();
     if (!s1.finished) {
@@ -201,7 +221,7 @@ export class Updater {
       throw e;
     }
     step("loader");
-    await sleep(3000);
+    await this.pause(3000);
     const ota = await this.waitFor((id) => id.model === "ota-" + model, 30000);
     if (!ota) throw fail("noloader", "the update loader did not appear. Replug the USB cable and press Install again: the device stays in update mode until it is finished.");
     if (ota.id.text !== loader) {
@@ -211,9 +231,9 @@ export class Updater {
     const s2 = await this.write(ota, image, step);
     if (!s2.finished) throw fail(s2.lost ? "lost" : "stopped", `the loader ${s2.lost ? "was disconnected" : "stopped"} after ${s2.served} requests. Reconnect and press Install again. With boot-protected firmware, power on holding OCT− alone if needed; three short key-light flashes mean update mode.`);
     step("reboot");
-    await sleep(3000);
-    const back = await this.waitFor((id) => !IS_OTA(id), 40000);
-    if (!back) throw fail("noreturn", "the device did not come back: power-cycle it");
+    await this.pause(3000);
+    const back = await this.waitBack((id) => !IS_OTA(id), step);
+    if (!back) throw fail("noreturn", "the device did not come back after the write");
     back.link.close();
     if (back.id.text !== product) throw fail("mismatch", `installed, but the device reports ${back.id.text}`, back.id.text);
     step("done", back.id.text);
@@ -223,7 +243,7 @@ export class Updater {
   // step 2 with the loader found by find()/waitFor()
   async write(ota, image, step) {
     ota.link.send(UPGRADE);
-    await sleep(2000);
+    await this.pause(2000);
     const s2 = await this.serve(ota.link, image, 0xF0000000, 180000, (n) => step("write", n));
     ota.link.close();
     return s2;
@@ -240,8 +260,8 @@ export class Updater {
     if (!result.finished) return false;
     if (product) {
       step("reboot");
-      await sleep(3000);
-      const back = await this.waitFor((id) => id.model === model, 40000);
+      await this.pause(3000);
+      const back = await this.waitBack((id) => id.model === model, step);
       if (!back) throw fail("noreturn", "The FM-1 did not return after resuming the write.");
       back.link.close();
       if (back.id.text !== product) throw fail("mismatch", "The FM-1 reports a different firmware after resuming.", back.id.text);

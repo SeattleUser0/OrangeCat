@@ -18,6 +18,9 @@ A published build has no command 108: every request times out.
 
 Revisions:
   (Orange Cat 0.13.8) first version (branch linux-hw).
+  (Round 32, r32-rect) a request that sets a state (query, press, release, page, events, the scan's counters) is asked again when its reply
+  does not come (fm1hw resends only the editor's own RESEND_SAFE commands; 108 is not among them: Q2's ctl run of November 27 lost one reply
+  of a page select and ended); a knob's turn and say state are never resent (a second delivery would turn again, say again).
 """
 import argparse
 import json
@@ -31,6 +34,8 @@ sys.path.insert(0, str(HERE))
 import fm1hw  # noqa: E402
 
 CMD = 108
+SAFE_OPS = (0, 1, 2, 4, 6, 7)                            # (Round 32) the ops a second delivery leaves as the first did
+TRIES = 3
 LABELS = ["FX", "SCL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"]
 ROLES = ["SELECT", "ALGORITHM", "PRESETS", "K1", "K2", "K3", "K4"]
 
@@ -56,8 +61,22 @@ class Surface:
         self.u = fm1hw.Unit()
         self.map = parse(self.u.req(CMD, [0]))
 
+    timeouts = 0
+
+    def raw(self, args, timeout=3.0):
+        """the reply of command 108 [args]; a state-setting op asked again (TRIES) when the reply does not come"""
+        n = TRIES if args and args[0] in SAFE_OPS else 1
+        for k in range(n):
+            try:
+                return self.u.req(CMD, list(args), timeout=timeout)
+            except TimeoutError:
+                self.timeouts += 1
+                if k == n - 1:
+                    raise
+        raise TimeoutError(f"no reply to command {CMD} {list(args)}")
+
     def req(self, *args):
-        r = parse(self.u.req(CMD, list(args)))
+        r = parse(self.raw(args))
         if r["rc"]:
             raise SystemExit(f"hw_test: the unit refused {list(args)}: {r}")
         return r
@@ -92,7 +111,7 @@ class Surface:
 
     def events(self, track, step):
         """(track, step 0-based) the recorded notes of the step, NOTES' order"""
-        r = self.u.req(CMD, [6, track, step])
+        r = self.raw([6, track, step])
         e = r.index(0, 13)
         i = r.index(0, e + 29) + 4                         # past the text, the panel's map, the title and the three bytes,
         i = r.index(0, i) + 2                              # the effect's value and its row
@@ -104,7 +123,7 @@ class Surface:
         return out
     def scan_stats(self):
         """(round 12) the input scan's counters since power-on (OC_HW_TEST op 7): per encoder (moves, two-state jumps) mod 16384, the frames, the note-key presses"""
-        r = self.u.req(CMD, [7])
+        r = self.raw([7])
         e = r.index(0, 13)
         i = r.index(0, e + 29) + 4
         i = r.index(0, i) + 2

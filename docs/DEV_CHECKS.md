@@ -33,6 +33,19 @@ tools/suite_lock.sh --build <build or single test>
 `~/.profile` exports `FM1_TOOLS`, `JIELI_TOOLCHAIN` and `AC79_SDK` for the layout of BUILDING.md's "Building on a Linux PC", and
 `build.sh` defaults to the same layout, so a login shell needs none of them.
 
+## Tests on the unit: unattended (the owner's rule, November 21, 2026; SPEC.md 13.1)
+
+**The soak windows (the owner, November 23, 2026; Pacific):** 07:00-09:15, 13:00-15:15, 21:00-23:15 and 23:30-01:45. No other suite, build, flash or browser on the NUC while a soak runs (the marker `/tmp/oc-soak-running` says when one does); a soak that sees outside load mid-run is INVALID and is redone in the next free window. Q1's design blocks by day: a replicate's four cells run in one day's four windows (the 23:30 window counts toward the day it starts).
+
+**The NUC's desktop, for quiet windows (the owner, November 27, 2026).** Ubuntu's update notifier ran `apt-check` at 0.5-0.65 cores inside soak windows from its own desktop process (not its timers), which made three Q1 runs INVALID. For this user only, its autostart is turned off: `~/.config/autostart/update-notifier.desktop` is a copy of `/etc/xdg/autostart/update-notifier.desktop` with `Hidden=true`; the running `update-notifier` process was stopped. No root, no other system change. **To undo:** `rm ~/.config/autostart/update-notifier.desktop`, then log in again (or start `/usr/bin/update-notifier` by hand). The owner also disabled `update-notifier-download.timer` (root); `apt-daily` and `unattended-upgrades` stay on: a soak they land in is INVALID.
+
+1. **Every test runs unattended, by the session that runs it.** No test, rehearsal or qualification step waits for the owner: no dialog, no prompt, no `input()`, no "press Enter when done". He is not at the bench at set times.
+2. **The test unit's data may be overwritten or wiped for a test** (projects, slots, user presets, settings): a full backup first, read back and verified; at the end the unit restored from it and verified again. The backups are kept until the round's report is written.
+3. **A step that needs a device action the PC cannot do yet** gets a remote command over USB first (the editor protocol, with host tests that fail without it), and then the test uses it. A panel action is never written into a test as a manual step.
+4. **What truly needs hands** (a power cycle, a cable) never blocks a run: everything else is finished first, and the items go at the top of the round's report as one short list, each with the buttons by their printed names and what the owner should see after.
+5. **Hard limits** (unchanged): no force flash, no factory restore (restoring stock V15 counts: Q4's case c is not run unattended), no bootloader or calibration writes, and one install attempt per build (a failed install is not retried: the driver runs with `--retries 1`).
+6. **No suite or build while a device soak runs.** `tools/suite_lock.sh` (suites and `--build` alike: a build loads the PC too) exits 75 while the soak marker `/tmp/oc-soak-running` (written by `tools/hw/soak/qual_soak.py` / `run_watch.py`) is live, naming its label, start and expected end. Live = its pid runs (same start ticks); a stale marker (pid gone, or expected end more than 30 minutes past) is reported and ignored, never removed. Before a suite takes a slot it warns when the last recorded run time of the same suite (worktree top dir + command, kept in `~/.cache/oc-suite-times.tsv`: key, start, end, seconds) would carry it into a soak window (07:00-09:15, 13:00-15:15) or when it starts inside one; with no record it warns when a window starts within 4 hours. It only warns unless `OC_SUITE_WINDOW_STRICT=1` (then 75). Overrides: `OC_SOAK_MARKER`, `OC_SUITE_TIMES`, `OC_SUITE_LOCK`, `OC_SUITE_NOW` (epoch, tests). Test: `tests/suite_lock_test.sh`.
+
 ## The checks
 
 | check | command | what it does | time |
