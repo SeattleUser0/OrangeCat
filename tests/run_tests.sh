@@ -790,6 +790,7 @@ if core && [ $TABLES = 1 ]; then
     t "Recording scheduler: reference-state parity, cache invalidation and live lists" recording_scheduler_test -O1 $FW
     run "CI gate (tools/ci_gate.sh): no marker is red, the pass marker with a test count is green, the failed marker wins" sh tests/ci_gate_test.sh
     run "suite lock (tools/suite_lock.sh): a live soak marker refuses, a stale one is ignored, the soak window warning" sh tests/suite_lock_test.sh
+    run "build switches: every switch the sources test or the docs name reaches the compiler (tools/build.py), or is exempt with a reason" python3 tests/build_switches_test.py
     t "Recorded step properties: a chord's accent, nudge (no wrap), ratchet, flam, chance and condition as a group" recording_props_test -O1 $FW
     run "Recording storage codec probe: lossless roundtrip and malformed data" python3 tools/recording_storage_probe.py
     t "Recording ownership: independent scanner, edits, duplicates, sparse/dense queries and rebuild cost" recording_index_test -O2 $FW
