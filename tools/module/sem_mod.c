@@ -65,7 +65,7 @@ void *memset(void *d, int c, __SIZE_TYPE__ n) { return OC_FW()->mem_set(d, c, (u
 const fw_mod_hdr_t OC_MODULE_HDR = {
     FW_MOD_MAGIC, FW_API_IFACE, sizeof(fw_api_t), FW_API_VERSION_BASE, FW_API_ADDR,
     ENGI_SEM, OC_STATE_TOKEN, 0, 0, OC_PACK_HASH,
-    0, OC_MODULE_VERSION, 0, 0, 0,
+    FW_MOD_COST_CATS, OC_MODULE_VERSION, 0, 0, 0,   /* (the host's cost word as tools/build.py writes it from tools/module/sem.cost) */
 };
 const fw_api_t *oc_host_fw;
 const engine_t *oc_host_module_engine(void) { return &ENG_SEM; }

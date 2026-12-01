@@ -294,13 +294,14 @@ static void wheel_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 }
 
 static const preset_t WHEEL_PRESETS[] = {
-    /* name, {REG, SUB, BODY, TOP, PERC, CLICK, DRIVE, ROTR}, {A D S R}, fenv, mono */
-    {"FULL ORGAN", {15, 0, 0, 0, 0, 30, 20, 1}, {0, 64, 127, 45}, 0, 0},
-    {"JAZZ PERC", {4, 0, 0, 0, 2, 50, 8, 1}, {0, 64, 127, 40}, 0, 0},
-    {"GOSPEL", {6, 0, 0, 0, 1, 60, 40, 2}, {0, 64, 127, 45}, 0, 0},
-    {"SOFT FLUTE", {1, 0, -2, 0, 0, 10, 0, 1}, {0, 64, 127, 55}, 0, 0},
-    {"ROCK DRIVE", {7, 0, 0, 0, 0, 70, 100, 2}, {0, 64, 127, 40}, 0, 0},
-    {"ORGAN BASS", {1, 8, -4, -8, 0, 40, 20, 0}, {0, 64, 127, 20}, 0, 1},   /* (engines-b, the owner's audition of November 21) the sub drawbars, no top, no rotor; MONO */
+    /* name, {REG, SUB, BODY, TOP, PERC, CLICK, DRIVE, ROTR}, {A D S R}, fenv, mono. (Round 33) After each name its browse role (core.h PC_*),
+     * read only from the module (tools/module/wheel.cost "cats"); the reference build's built-in WHEEL files them as before */
+    {"FULL ORGAN" PC_KEYS, {15, 0, 0, 0, 0, 30, 20, 1}, {0, 64, 127, 45}, 0, 0},
+    {"JAZZ PERC" PC_KEYS, {4, 0, 0, 0, 2, 50, 8, 1}, {0, 64, 127, 40}, 0, 0},
+    {"GOSPEL" PC_KEYS, {6, 0, 0, 0, 1, 60, 40, 2}, {0, 64, 127, 45}, 0, 0},
+    {"SOFT FLUTE" PC_PAD, {1, 0, -2, 0, 0, 10, 0, 1}, {0, 64, 127, 55}, 0, 0},
+    {"ROCK DRIVE" PC_LEAD, {7, 0, 0, 0, 0, 70, 100, 2}, {0, 64, 127, 40}, 0, 0},
+    {"ORGAN BASS" PC_BASS, {1, 8, -4, -8, 0, 40, 20, 0}, {0, 64, 127, 20}, 0, 1},   /* (engines-b, the owner's audition of November 21) the sub drawbars, no top, no rotor; MONO */
 };
 
 static const engine_t ENG_WHEEL = {
