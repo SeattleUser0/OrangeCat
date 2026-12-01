@@ -77,6 +77,23 @@ int main(int argc, char **argv)
     h = OC_MODULE_HDR;
     ng = load_kv(gpath, gold, MAXJ);
     check("the module's header is accepted by the registration check (identifier, table address, versions)", fw_module_check(&h) == FW_MOD_OK);
+    {   /* (Round 33) the browse roles its six presets name (core.h PC_*, read only with FW_MOD_COST_CATS, as browse.c does), a letter each as browse.c's
+         * CAT_LETTER, pinned by the line module/WHEEL/categories (as tests/module_host_cand_test.c pins the candidates') */
+        static const char L[] = "?BLPUKDFOGSRWE";
+        const char *want = kv_get(gold, ng, "module/WHEEL/categories");
+        char got[NPRESET + 1u];
+        uint32_t marked = 0;
+        for (i = 0; i < NPRESET; i++) {
+            const char *nm = em->presets[i].name;
+            uint32_t c = preset_tail_cat(nm);
+            got[i] = c < sizeof L - 1u ? L[c] : '!';
+            marked += ((uint8_t)nm[strlen(nm) + 1u] & 0x80u) != 0u;
+        }
+        got[NPRESET] = 0;
+        if (!want || strcmp(want, got)) printf("module host (WHEEL):   module/WHEEL/categories %s golden %s\n", got, want ? want : "-");
+        check("the header sets FW_MOD_COST_CATS (tools/module/wheel.cost \"cats\") and every preset names its browse role, the line of tests/golden_modules.txt",
+              (OC_MODULE_HDR.cost & FW_MOD_COST_CATS) != 0u && marked == NPRESET && want && !strcmp(want, got));
+    }
     check("the header names engine 7 (ENGI_WHEEL, Melodee's number), the state size of drw_part_t and the pack hash",
           h.engine == ENGI_WHEEL && h.engine == 7u && h.state_size == sizeof(drw_part_t) && h.pack_hash == OC_PACK_HASH);
     check("the module declares no hot set of its own (it reads SINE and TANH_Q15 through the firmware's base_hot)", em->nhot == 0u && !em->hot && !em->hot_at);

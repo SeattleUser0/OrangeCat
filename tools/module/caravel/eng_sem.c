@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* (Orange Cat 0.14.0, this copy) TYPE rides on the STATE control: 0..127 the blend (TYPE STATE; at 127 exact HP, which is TYPE HP), 128 TYPE BP; the
- * changed lines say "(Orange Cat)".
+ * changed lines say "(Orange Cat)". (Round 33) The presets' browse roles after their names (core.h PC_*).
  * Everything else as Caravel 4a1770c (bonszaimusic). */
 /* SEM-inspired virtual analogue; original DSP, not a circuit-identical model.
  * Two independently selected BLEP oscillators and a two-pole TPT state-variable
@@ -96,15 +96,15 @@ static void sem_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     v->s[0] = ic1; v->s[1] = ic2;
 }
 
-static const preset_t SEM_PRESETS[] = {
-    {"SEM BRASS", {0, 0, 8, 64, 48, 24, 0, 28}, {12, 76, 88, 48}, 36, 0, FX(0, 12, 12, 28), PAT(6)},
-    {"WARM PAD", {0, 0, 14, 60, 64, 14, 0, 44}, {76, 90, 108, 94}, 12, 0, FX(0, 38, 16, 56), PAT(5)},
-    {"OB STRING", {3, 0, 10, 64, 82, 12, 0, 38}, {58, 88, 112, 84}, 8, 0, FX(0, 44, 12, 46), PAT(5)},
-    {"ROUND BAS", {1, 0, 3, 38, 38, 34, 0, 18}, {0, 70, 58, 34}, 42, 1, FX(0, 0, 0, 10), PAT(2)},
-    {"NOTCH PAD", {0, 3, 12, 64, 70, 32, 64, 32}, {72, 90, 110, 96}, 14, 0, FX(0, 32, 22, 54), PAT(5)},
-    {"SEM LEAD", {0, 1, 6, 58, 76, 38, 0, 24}, {2, 72, 100, 44}, 22, 1, FX(0, 10, 34, 24), PAT(4)},
-    {"HIGH AIR", {0, 0, 18, 64, 60, 20, 127, 48}, {82, 92, 112, 98}, -10, 0, FX(0, 36, 18, 64), PAT(5)},
-    {"SOFT KEY", {2, 0, 5, 34, 72, 16, 0, 16}, {2, 76, 38, 62}, 18, 0, FX(0, 14, 24, 26), PAT(6)},
+static const preset_t SEM_PRESETS[] = {   /* (Orange Cat, Round 33) each name's browse role after it (core.h PC_*; tools/module/sem.cost "cats"); the names and sounds Caravel's */
+    {"SEM BRASS" PC_KEYS, {0, 0, 8, 64, 48, 24, 0, 28}, {12, 76, 88, 48}, 36, 0, FX(0, 12, 12, 28), PAT(6)},
+    {"WARM PAD" PC_PAD, {0, 0, 14, 60, 64, 14, 0, 44}, {76, 90, 108, 94}, 12, 0, FX(0, 38, 16, 56), PAT(5)},
+    {"OB STRING" PC_PAD, {3, 0, 10, 64, 82, 12, 0, 38}, {58, 88, 112, 84}, 8, 0, FX(0, 44, 12, 46), PAT(5)},
+    {"ROUND BAS" PC_BASS, {1, 0, 3, 38, 38, 34, 0, 18}, {0, 70, 58, 34}, 42, 1, FX(0, 0, 0, 10), PAT(2)},
+    {"NOTCH PAD" PC_PAD, {0, 3, 12, 64, 70, 32, 64, 32}, {72, 90, 110, 96}, 14, 0, FX(0, 32, 22, 54), PAT(5)},
+    {"SEM LEAD" PC_LEAD, {0, 1, 6, 58, 76, 38, 0, 24}, {2, 72, 100, 44}, 22, 1, FX(0, 10, 34, 24), PAT(4)},
+    {"HIGH AIR" PC_FX, {0, 0, 18, 64, 60, 20, 127, 48}, {82, 92, 112, 98}, -10, 0, FX(0, 36, 18, 64), PAT(5)},
+    {"SOFT KEY" PC_KEYS, {2, 0, 5, 34, 72, 16, 0, 16}, {2, 76, 38, 62}, 18, 0, FX(0, 14, 24, 26), PAT(6)},
 };
 
 static const engine_t ENG_SEM = {

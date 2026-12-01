@@ -6,6 +6,7 @@ module/WHEEL/02_GOSPEL 5ff42e8a4b906cbc
 module/WHEEL/03_SOFT_FLUTE 2fdc869f24ee6ed8
 module/WHEEL/04_ROCK_DRIVE c2c21b1c3560b500
 module/WHEEL/05_ORGAN_BASS 2733f29a2dc0db08
+module/WHEEL/categories KKKPLB
 # (engine candidates) SEM and HADES, Caravel's (tests/module_host_cand_test.c, an OC_CANDIDATES build: the proposed numbers 21 and 22)
 module/SEM/00_SEM_BRASS 6caac9a1a7cc7b4c
 module/SEM/01_WARM_PAD 1aa5f9994e0abdc8
@@ -15,7 +16,7 @@ module/SEM/04_NOTCH_PAD 1ffa8618f93f9b90
 module/SEM/05_SEM_LEAD 2a86342ce764c50c
 module/SEM/06_HIGH_AIR 47a11d65aba66058
 module/SEM/07_SOFT_KEY c5e7c699e93fa3ac
-module/SEM/categories ????????
+module/SEM/categories KPPBPLFK
 module/HADES/00_DEEP_SUB 88988c6bfc1ac544
 module/HADES/01_DARK_SAW 952ac3a5b8ddaf18
 module/HADES/02_PULSE_BAS 86fa8ae2decb39d4
@@ -24,7 +25,7 @@ module/HADES/04_DRIVEN 3314df27092174e4
 module/HADES/05_RESO_BASS eb79ff9f4e7bcb58
 module/HADES/06_DARK_PLK 4cfebfbf756d75d4
 module/HADES/07_RAW_LEAD a30e78cfbba899a0
-module/HADES/categories ????????
+module/HADES/categories BBBBBBUL
 # (0.14.1, op1r-candidates) op1r's synths through tools/module/op1r/op1_glue.h (tests/module_host_cand_test.c, an OC_CANDIDATES build: the proposed numbers 24..). Our own
 # lines: against op1r's own harness the renders are compared by tests/op1r_parity (a development check), within the tolerance ENGINE_CANDIDATES.md gives
 module/FMBELL/00_FM_BASS 3d2f19d6638eec9c

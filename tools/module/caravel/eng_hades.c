@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* (Orange Cat, Round 33, this copy) the presets' browse roles after their names (core.h PC_*; tools/module/hades.cost "cats"): the changed
+ * lines say "(Orange Cat)". Everything else as Caravel 4a1770c (bonszaimusic). */
 /* Hades RE-inspired architecture, original DSP; not an endorsed or measured
  * circuit emulation. Controls and limits: docs/engines/hades-engine.md.
  * All runtime state fits voice_t; no additional audio buffers or global RNG.
@@ -57,15 +59,15 @@ static void hades_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     v->s[2] = va_pair(b[0], b[1]); v->s[3] = va_pair(b[2], b[3]);
     v->s[6] = va_pair(b[4], b[5]); v->s[7] = va_pair(b[6], b[7]);
 }
-static const preset_t HADES_PRESETS[] = {
-    {"DEEP SUB", {1, 64, 88, 64, 44, 12, 8, 80}, {0, 70, 96, 34}, 18, 1, FX(0, 0, 0, 0), PAT(8)},
-    {"DARK SAW", {1, 64, 68, 28, 54, 30, 38, 64}, {0, 68, 64, 28}, 36, 1, FX(0, 0, 0, 0), PAT(2)},
-    {"PULSE BAS", {2, 48, 76, 34, 48, 42, 28, 48}, {0, 62, 72, 24}, 32, 1, FX(0, 0, 0, 0), PAT(2)},
-    {"SUB ONLY", {0, 64, 100, 68, 72, 8, 0, 64}, {0, 74, 112, 38}, 0, 1, FX(0, 0, 0, 0), PAT(8)},
-    {"DRIVEN", {1, 64, 90, 44, 70, 46, 100, 40}, {0, 58, 86, 24}, 22, 1, FX(0, 0, 0, 0), PAT(1)},
-    {"RESO BASS", {1, 64, 54, 20, 42, 108, 22, 72}, {0, 74, 24, 32}, 52, 1, FX(0, 0, 0, 0), PAT(1)},
-    {"DARK PLK", {2, 32, 52, 18, 62, 58, 44, 24}, {0, 58, 0, 30}, 42, 0, FX(0, 0, 0, 0), PAT(3)},
-    {"RAW LEAD", {2, 80, 28, 0, 88, 58, 62, 0}, {2, 66, 104, 36}, 16, 1, FX(0, 0, 0, 0), PAT(4)},
+static const preset_t HADES_PRESETS[] = {   /* (Orange Cat, Round 33) each name's browse role after it; the names and sounds Caravel's */
+    {"DEEP SUB" PC_BASS, {1, 64, 88, 64, 44, 12, 8, 80}, {0, 70, 96, 34}, 18, 1, FX(0, 0, 0, 0), PAT(8)},
+    {"DARK SAW" PC_BASS, {1, 64, 68, 28, 54, 30, 38, 64}, {0, 68, 64, 28}, 36, 1, FX(0, 0, 0, 0), PAT(2)},
+    {"PULSE BAS" PC_BASS, {2, 48, 76, 34, 48, 42, 28, 48}, {0, 62, 72, 24}, 32, 1, FX(0, 0, 0, 0), PAT(2)},
+    {"SUB ONLY" PC_BASS, {0, 64, 100, 68, 72, 8, 0, 64}, {0, 74, 112, 38}, 0, 1, FX(0, 0, 0, 0), PAT(8)},
+    {"DRIVEN" PC_BASS, {1, 64, 90, 44, 70, 46, 100, 40}, {0, 58, 86, 24}, 22, 1, FX(0, 0, 0, 0), PAT(1)},
+    {"RESO BASS" PC_BASS, {1, 64, 54, 20, 42, 108, 22, 72}, {0, 74, 24, 32}, 52, 1, FX(0, 0, 0, 0), PAT(1)},
+    {"DARK PLK" PC_PLUCK, {2, 32, 52, 18, 62, 58, 44, 24}, {0, 58, 0, 30}, 42, 0, FX(0, 0, 0, 0), PAT(3)},
+    {"RAW LEAD" PC_LEAD, {2, 80, 28, 0, 88, 58, 62, 0}, {2, 66, 104, 36}, 16, 1, FX(0, 0, 0, 0), PAT(4)},
 };
 static const engine_t ENG_HADES = {
     .name = "HADES", .page_title = {"OSC SUB", "FLT DRV"},
