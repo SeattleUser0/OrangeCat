@@ -607,17 +607,17 @@ def module_cost(name):
             budget[parts[0]] = int(parts[1])
     missing = [w for w in want if w not in budget]
     cost = sum(budget[w] for w in want if w in budget)
+    if cost >= 1 << 22:                           # (Round 33, the merge review) bits 22 and 23 are flags (CATS, STEREO): a measured cost there would set them by accident
+        return 0, missing + ["the measured cost under 2^22 (bits 22 and 23 are FW_MOD_COST_CATS and FW_MOD_COST_STEREO)"]
     if pu:
-        if not 1 <= pu <= 127 or cost >= 1 << 24:
-            return 0, missing + [f"part {pu if pu > 0 else '?'} (1..127 units; the measured cost under 2^24)"]
+        if not 1 <= pu <= 127:
+            return 0, missing + [f"part {pu if pu > 0 else '?'} (1..127 units)"]
         cost = 0x80000000 | pu << 24 | cost
     if stereo:
-        if cost >= 1 << 23 or pu:
-            return 0, missing + ["stereo (the measured cost under 2^23, not with part)"]
+        if pu:
+            return 0, missing + ["stereo (not with part)"]
         cost |= 0x00800000
     if cats:
-        if (cost & 0x7FFFFF) >= 1 << 22:          # (bits 0..22: the measured cost, its range below the flags)
-            return 0, missing + ["cats (the measured cost under 2^22)"]
         cost |= 0x00400000
     return cost, missing
 

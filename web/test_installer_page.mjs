@@ -631,7 +631,7 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
       // REMOVE IT FIRST") the owner's rule: unticking an installed module removes it as part of the one Install. The page tells the player's untick from a default exactly
       {
         const full = unitOf([[1, 14, 7, 24160], [5, 7, 7, 4096], [17, 0, 7, 36864, {id: 0x4D08, sectors: 9}], [18, 0, 7, 12288, {id: 1, sectors: 3}], [2, 0, 7, 8192, {id: 3, sectors: 2}]], 21);   // the unit of the report
-        const WAVEO = {url: "orangecat-wave-0.15.0.ocm", kind: 0, engine: 32, name: "WAVE", sectors: 7, optional: true};
+        const WAVEO = {url: "orangecat-wave-0.15.0.ocm", kind: 0, engine: 32, name: "WAVE", sectors: 6, optional: true};
         const FW = {...FULL, ocm: [...FULL.ocm, "orangecat-prophet-0.15.0.ocm", WAVEO]};
         const openW = async () => {
           const pg = boot(store(), {model: "FM-1", text: "FM-1_710010300"}, {...FW, releases: [FW]});
