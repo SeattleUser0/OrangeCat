@@ -240,9 +240,9 @@ def channel(spec, label, stem, branch):
     if spec.get("pak"):
         if spec.get("kept"):
             meta["pak"], meta["ocm"] = spec["pak"], list(spec.get("ocm", []))          # (entries as they were published: URLs, and effect modules' objects)
+            if spec.get("ocp"):                     # (Round 33) before "sets", as a fresh publish writes it: a Standard deploy carries nightly.json forward
+                meta["ocp"] = spec["ocp"]           # byte for byte (the pages job's check failed on 0.17.0's when ocp came last)
             meta["sets"] = list(spec.get("sets", []))
-            if spec.get("ocp"):
-                meta["ocp"] = spec["ocp"]
             return files, meta
         if not spec.get("manifest"):
             raise SystemExit(f"{label}: a pack goes with its manifest (tools/oc_manifest.py)")
