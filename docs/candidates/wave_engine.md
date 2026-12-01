@@ -146,3 +146,71 @@ Fixed at 328294e5: the product in 64 bits on both lanes (inline on pi32v2, no he
 overflow). WAVE is now 28,672 B of 28,672: a further code change needs room found first, or an eighth sector. **Full SAN=1 suite through
 tools/suite_lock.sh, CI's test-step environment, at 328294e5: ALL HOST TESTS PASSED in 12,008 s** (296 jobs). engines-b-presets at c0cd4775 passed
 in 16,906 s (engines_b.md 13).
+
+## 6. Room inside the 7 sectors (November 24)
+
+After the overflow fix WAVE filled its 7 sectors (28,672 of 28,672 B). Session A's timing work may need code changes, so room was found without touching
+a sound. Measured where built, estimated (~) where not:
+
+| Option | Saves | Sound cost | Other cost | Done |
+|---|---|---|---|---|
+| store the 25 odd built-in frames (x[N - n] = -x[n]: all of BASIC, VOWEL, BRIGHT and PULSE's first) as their halves | 6,386 B of tables (16,384 to 9,998) | none: bit for bit | host render cost -0.3 % (inside the 2.7 % run-to-run spread) | yes |
+| PULSE's other 7 frames | 0 | - | no symmetry to use | - |
+| the tables as int8 | ~5 KB more | quantisation noise near -48 dB, audible on pure tones | - | no |
+| 128-sample frames | ~5 KB more | the harmonics above 64 gone (BRIGHT's top) | - | no |
+| pack WV_PATCH (36 x 41 B) sparsely | ~400..600 B | none | a decode at load | no |
+| one voice kernel for mono and stereo | ~900 B | none | a branch a sample in the hot loop | no |
+| an eighth sector | +4,096 B | none | module area | no |
+
+**Built (0cbb4925):** tools/module/wave/gen_wave_tables.py stores an odd frame as its samples 1..127 (WV_ROM, WV_FOFF with a flag a frame; it asserts the
+symmetry exactly). wv_cache blends two odd frames straight from their halves (the mirrored half from -a, -b, so its rounding is the whole frame's); other
+pairs go through wv_frame, which rebuilds an odd frame. tests/wave_bank_render_test.c pins the 32 rebuilt frames to the old whole tables (FNV-1a 64
+f294b1dc8ea33cd2); all 36 golden lines (mono, stereo) are unchanged. **WAVE is 22,568 B of 28,672 (6,104 B left)** with the browse categories of
+section 7. It would also fit 6 sectors (24,576 B, 2,008 B left), which would give a sector back to the module area: Session A's call.
+
+## 7. The factory presets under their roles in the browser (November 24)
+
+The mechanism is engines_b.md 14 (the byte after each name, FW_MOD_COST_CATS, no interface change). WAVE's 36: bass, lead, keys, pad, pluck in the bank's
+order, texture as FX, USER TABLE A and B PC_NONE (OTHER): `BBBBBLLLLKKKKKPPPPPPPUUUUFFFFFOOBLLU`, checked through the browser itself in
+tests/wave_patch_test.c (and every one OTHER for the same module with the bit clear). Its header's cost word: 0x00c00000 (stereo, cats).
+
+## 8. Round 3 kept (November 25)
+
+The owner kept all four WAVE reworks (and FMBELL's and AETHER's three, with SIREN on AETHER's own sweep: engines_b.md 15). Commit cbc8addf. Their rows hold
+the values he heard (the eight values, the patch, the level the render analysis set), and they move from the end of the bank into their roles' groups. The
+user tables stay last.
+
+| Group | Bank (0 ..) |
+|---|---|
+| bass | WAVE BASS, SUB WOBBLE, PULSE BASS, GROWL BASS, SYNC BASS, **ACID WAVE** |
+| lead | WAVE LEAD, SYNC LEAD, TALK LEAD, SCREAM SYNC, **MORPH LEAD**, **SQUARE LEAD** |
+| keys | WAVE KEYS, GLASS KEYS, WAVE TINE, VOWEL KEYS, CLAV WAVE |
+| pad | WAVE PAD, PWM STRINGS, MORPH PAD, CHOIR TABLE, GLASS PAD, PWM PAD, DARK DRONE |
+| pluck | WAVE PLUCK, PULSE PLUCK, WAVE MALLET, VOWEL PLUCK, **HARP TABLE** |
+| texture | VOX MORPH, S&H SWARM, WIND TABLE, METAL SCAN, FORMANT SWEEP |
+| user | USER TABLE A, USER TABLE B |
+
+- **Render check:** rendered from the code by index, each of the four is sample for sample its round 3 file (stereo).
+- **The other 32 are unchanged:** they keep their golden lines by name (their numbers moved). tests/wave_patch_test.c now finds its presets by name.
+- **Categories:** `BBBBBBLLLLLLKKKKKPPPPPPPUUUUUFFFFFOO`.
+- **Size:** WAVE stays 22,568 of 28,672 B (6,104 B left; section 6).
+
+## 9. For Session A: merged with Release 3, the render check, the sizes (November 30)
+
+The November 24-25 work (sections 6-8 and engines_b.md 14-15) missed Session A's Release 3 merge because it was never pushed. wave-engine now merges
+linux-hw d5e8ee41 (no conflicts; the merge brings no firmware or module source change) and is pushed with engines-b-presets.
+
+- **The half frames (section 6)** change no sound. Every preset rendered from the code (stereo, by index, no overrides) against the same preset rendered
+  at 0cbb4925^ (before the half frames): all 32 presets that were not reworked, and USER TABLE A and B, bit for bit. The four that differ are round 3's
+  reworks, which the owner kept.
+- **Against the audition files** (the newest file of each name: wave-2026-11-21, wave-2026-11-23, round3-2026-11-23):
+  - Bit for bit: 14 presets, the four round 3 reworks among them.
+  - Differ: the 22 presets from the November 23 set. Each one is bit for bit at ENV -> FILTER 64, the value those files were rendered at; the code holds
+    63, the top of the control's range (section 5, told to the owner in round 3's README). Level and brightness are unchanged: RMS and peak within 0.1 dB,
+    spectral centroid within 1 % (WIND TABLE 12,087 / 12,193 Hz, the largest). The residuals are -48 to -85 dB for 19 of them; SUB WOBBLE -23, FORMANT
+    SWEEP -31 and WIND TABLE -19 dB, which is the filter sweep 1/128 lower moving the waveform's phase, not a change in level or tone.
+  - No file: USER TABLE A and B, which play the user's table bank.
+- **ENV -> FILTER 63 against 64:** the owner accepted it (November 30), with no audible change.
+- **6 sectors** (the owner's decision, November 30): WAVE declares 6 sectors again, not 7: tools/build.py's row (the package's header word 52, which the
+  installer page plans with), oc_module.c's geometry row and web/fm1place.js's ENG_GEO. 22,568 B of 24,576: the 2,008 B left is WAVE's headroom, and the
+  seventh sector goes back to the module area for other engines. The tail build's starts reach one sector further (-6..6). Interface 1400ceef.

@@ -554,7 +554,7 @@ MODULES = {"shapes": {"src": "tools/module/shapes_mod.c", "sectors": 6, "starts"
            "arc": {"src": "tools/module/arc_mod.c", "sectors": 4, "starts": [0, 6], "name": "ARC", "inc": ["tools/module/op1r"]},
            "x0x303": {"src": "tools/module/x0x303_mod.c", "sectors": 4, "starts": [0, 6], "name": "X0X303", "inc": ["firmware/src/x0x"], "tail": {"sectors": 3, "starts": list(range(-6, 10))}},
            # (wave-engine) WAVE, Orange Cat's own wavetable engine (engine 32; OC_WAVE): its code and starter tables; any start of the area in a tail build
-           "wave": {"src": "tools/module/wave_mod.c", "sectors": 7, "starts": [0, 4], "name": "WAVE", "inc": ["tools/module"], "tail": {"sectors": 7, "starts": list(range(-6, 6))}},   # (wave-bank) 7: the stereo kernel and the bank reader took 6 to 24,572 of 24,576 B
+           "wave": {"src": "tools/module/wave_mod.c", "sectors": 6, "starts": [0, 4], "name": "WAVE", "inc": ["tools/module"], "tail": {"sectors": 6, "starts": list(range(-6, 7))}},   # (wave-bank) 7: the stereo kernel and the bank reader took 6 to 24,572 of 24,576 B; (November 30) 6 again: the half frames brought it to 22,568 B (2,008 B of headroom)
            # (Release 3 step 6) DUB TAPE as an effect module (kind 1, FX_MODULES_PLAN.md 15): no geometry row; its span is ceil(length / 4096) sectors from any start of the area's grid
            "dub": {"src": "tools/module/dub_mod.c", "sectors": 3, "name": "DUB", "kind": 1},
            # (Release 3 step 8a) the reverb modes SPRING, SHIMMER and RESO as one effect module (kind 2, a bank of three; FX_MODULES_PLAN.md 16): one sector, any start of the grid
@@ -597,7 +597,8 @@ def module_cost(name):
     # (0.14.1) "part N": the engine's cost is its part's, N voice budget units once a track (fw_api.h FW_MOD_COST_PART): bit 31 and N in 24..30
     part = [w for w in want if w.split()[0] == "part"]
     stereo = any(w == "stereo" for w in want)            # (wave-engine) "stereo": the engine renders a right lane (fw_api.h FW_MOD_COST_STEREO, bit 23)
-    want = [w for w in want if w.split()[0] != "part" and w != "stereo"]
+    cats = any(w == "cats" for w in want)                # (engines-b) "cats": the factory presets name their browse categories (fw_api.h FW_MOD_COST_CATS, bit 22)
+    want = [w for w in want if w.split()[0] != "part" and w not in ("stereo", "cats")]
     pu = int(part[-1].split()[1]) if part and len(part[-1].split()) == 2 and part[-1].split()[1].isdigit() else (-1 if part else 0)
     budget = {}
     for ln in (SRC / "tests" / "target_budget.txt").read_text().splitlines():
@@ -614,6 +615,10 @@ def module_cost(name):
         if cost >= 1 << 23 or pu:
             return 0, missing + ["stereo (the measured cost under 2^23, not with part)"]
         cost |= 0x00800000
+    if cats:
+        if (cost & 0x7FFFFF) >= 1 << 22:          # (bits 0..22: the measured cost, its range below the flags)
+            return 0, missing + ["cats (the measured cost under 2^22)"]
+        cost |= 0x00400000
     return cost, missing
 
 

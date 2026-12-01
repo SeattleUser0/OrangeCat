@@ -62,6 +62,15 @@ extern const uint8_t *wave_host_row(uint32_t i);
 extern const fw_pages_t *wave_host_pages(void);
 
 static int bad;
+/* (November 25) a WAVE factory preset by its name (the bank's order moves as the owner's picks land) */
+static uint32_t wv_at(const char *name)
+{
+    const engine_t *e = ENGINES[ENGI_WAVE];
+    for (uint32_t i = 0; e && i < e->npresets; i++)
+        if (!strcmp(e->presets[i].name, name)) return i;
+    printf("FAIL: no WAVE preset %s\n", name);
+    exit(1);
+}
 static void check(const char *what, int ok)
 {
     printf("wave patch: %-128s %s\n", what, ok ? "ok" : "FAIL");
@@ -147,16 +156,35 @@ int main(void)
     h = OC_MODULE_HDR;
     check("WAVE registers (engine 32), its descriptor's native block 49 bytes (8 for the edit values, the 41 of the patch)",
           eng_register(&h, em) == EM_OK && (pg = pages_of_engine(ENGI_WAVE)) == wave_host_pages() && pg->npanel == WNB && pg->native && pg->loaded);
+    {   /* (engines-b) the browser files WAVE's factory presets under their roles: the byte after each name (core.h PC_*), read because its header sets
+         * FW_MOD_COST_CATS (browse.c has no PRESET_CAT string for it); the user tables none (OTHER). The same module with the bit clear (an older
+         * module): every one OTHER, no name read past its end */
+        static const char WANT[] = "BBBBBBLLLLLLKKKKKPPPPPPPUUUUUFFFFFOO";   /* (November 25: the round 3 four in their roles) */
+        char got[64], old[64];
+        fw_mod_hdr_t h0 = h;
+        uint32_t n = em->npresets < 63u ? em->npresets : 63u;
+        for (k = 0; k < n; k++) got[k] = CAT_LETTER[preset_cat(ENGI_WAVE, k)];
+        got[n] = 0;
+        h0.cost &= ~FW_MOD_COST_CATS;
+        eng_unregister(ENGI_WAVE);
+        (void)eng_register(&h0, em);
+        for (k = 0; k < n; k++) old[k] = CAT_LETTER[preset_cat(ENGI_WAVE, k)];
+        old[n] = 0;
+        eng_unregister(ENGI_WAVE);
+        printf("wave patch:   categories %s\n", got);
+        check("the browser files WAVE's 36 under their roles (bass .. pluck, texture as FX; the user tables OTHER); without FW_MOD_COST_CATS all OTHER",
+              !strcmp(got, WANT) && strspn(old, "O") == n && eng_register(&h, em) == EM_OK && pages_of_engine(ENGI_WAVE) == pg);
+    }
     /* the pages: after PAGES, SHAPES' and the Prophet's indices; on a WAVE track only */
     for (i = NPAGES + 2u * FW_PAGES_MAX; i < NPAGES + 3u * FW_PAGES_MAX; i++)
         if (modpage_engine(i, 0) == ENGI_WAVE) rows++;
-    host_preset(&trk[0], ENGI_WAVE, 5);
+    host_preset(&trk[0], ENGI_WAVE, wv_at("WAVE LEAD"));
     blocks(4);
     song.sel = 0;
     for (i = NPAGES + 2u * FW_PAGES_MAX; i < NPAGES + 2u * FW_PAGES_MAX + rows; i++) shown += page_visible(i);
     check("WAVE's eleven rows have indices of their own (MODPAGE_ENG: SHAPES, PROPHET, WAVE), page_n reaches them, all shown on a WAVE track",
           rows == 11u && page_n() == NPAGES + 2u * FW_PAGES_MAX + rows && shown == rows && !strcmp(page_at(NPAGES + 2u * FW_PAGES_MAX)->title, "WAVE OSC A"));
-    check("a factory preset (WAVE LEAD): the new state's patch is the preset's", block_is(wave_host_row(5)));
+    check("a factory preset (WAVE LEAD): the new state's patch is the preset's", block_is(wave_host_row(wv_at("WAVE LEAD"))));
     {   /* a page's value is the byte; OCT shown from the middle (F_OFS) */
         int16_t *vp = 0;
         const page_t *tune = page_at(NPAGES + 2u * FW_PAGES_MAX + 2u);
@@ -179,8 +207,8 @@ int main(void)
     /* a user preset keeps it */
     check("saved as user preset 6: the record holds the extension, the block as it plays (49 bytes, mark M, version 1)",
           up_store_to(5, 0, "MY WAVE") == 0 && rec_body(5, saved) == WNB && !memcmp(saved, edited, WNB));
-    apply_preset_to(&trk[0], 9);
-    check("a factory preset (WAVE KEYS) loaded on the held state: its patch (the loaded hook)", block_is(wave_host_row(9)));
+    apply_preset_to(&trk[0], wv_at("WAVE KEYS"));
+    check("a factory preset (WAVE KEYS) loaded on the held state: its patch (the loaded hook)", block_is(wave_host_row(wv_at("WAVE KEYS"))));
     up_load_to(5, 0);
     blocks(1);
     check("the user preset loaded again: its patch, byte for byte", block_is(edited + 8) && trk[0].user == 6u && trk[0].preset == 0u);
@@ -190,11 +218,11 @@ int main(void)
     check("released: no block (the state given back)", ui_block() == 0);
     blocks(1);
     check("taken again: the user preset's patch (the unsaved ENV 2 attack gone)", block_is(edited + 8));
-    apply_preset_to(&trk[0], 14);
+    apply_preset_to(&trk[0], wv_at("WAVE PAD"));
     blocks(1);
     eng_state_clear(0);
     blocks(1);
-    check("a factory preset's track released and taken again: that preset's patch", block_is(wave_host_row(14)));
+    check("a factory preset's track released and taken again: that preset's patch", block_is(wave_host_row(wv_at("WAVE PAD"))));
     /* from another engine: the user preset after the engine change */
     host_preset(&trk[0], ENGI_CZ, 0);
     blocks(2);
@@ -223,7 +251,7 @@ int main(void)
     check("a byte out of its range (TAB A 200): clamped to the entry's (USER 16, 19)", (b = ui_block()) && b[8] == 19u && !memcmp(b + 9, edited + 9, WNB - 9u));
     /* a project: a track on the user preset, another on a factory preset */
     up_load_to(5, 0); blocks(1);
-    host_preset(&trk[2], ENGI_WAVE, 21);
+    host_preset(&trk[2], ENGI_WAVE, wv_at("WAVE PLUCK"));
     blocks(2);
     check("project saved (track 1 on user preset 6, track 3 on WAVE PLUCK)", project_save(0) == 0);
     apply_preset_to(&trk[0], 2);
@@ -234,7 +262,7 @@ int main(void)
     for (k = 0; k < 8u; k++) blocks(1);
     fw_host_ui = 1;
     check("project loaded: track 1 plays the user preset's patch, track 3 WAVE PLUCK's", block_is(edited + 8) && trk[0].user == 6u &&
-          pg->native(&trk[2]) && !memcmp(pg->native(&trk[2]) + 8, wave_host_row(21), WNB - 8u));
+          pg->native(&trk[2]) && !memcmp(pg->native(&trk[2]) + 8, wave_host_row(wv_at("WAVE PLUCK")), WNB - 8u));
     printf(bad ? "wave patch: FAILED\n" : "wave patch: all passed\n");
     return bad != 0;
 }

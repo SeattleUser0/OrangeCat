@@ -146,6 +146,11 @@ static int32_t *eng_right(const track_t *t)
     return L->magic == FW_STEREO_MAGIC && L->on ? L->right : 0;
 }
 #endif
+/* (engines-b) a registered module whose factory presets name their browse categories (fw_api.h FW_MOD_COST_CATS) */
+static int eng_cats(uint32_t e)
+{
+    return e < NENGINES && eng_mod[e] && (eng_mod[e]->cost & FW_MOD_COST_CATS);
+}
 static uint32_t eng_state_size(uint32_t e)
 {
     if (e < NENGINES && eng_mod[e])

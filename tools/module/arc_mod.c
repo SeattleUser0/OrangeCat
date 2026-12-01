@@ -90,16 +90,16 @@ OP1G_ENGINE_FUNCS(ENGINE_arc_oc)
 
 static const preset_t ARC_PRESETS[] = {
     /* bass */
-    {"ARC BASS", {30, 10, 5, 40, 0, 0, 0, 96}, {0, 70, 100, 20}, 0, 1},   /* (round 2, kept November 23) low current, a strike, MONO */
+    {"ARC BASS" PC_BASS, {30, 10, 5, 40, 0, 0, 0, 96}, {0, 70, 100, 20}, 0, 1},   /* (round 2, kept November 23) low current, a strike, MONO */
     /* lead */
-    {"REED", {80, 10, 8, 20, 0, 0, 0, 89}, {2, 72, 100, 40}, 0, 0},   /* more current: a reedy buzz, clean */
+    {"REED" PC_LEAD, {80, 10, 8, 20, 0, 0, 0, 89}, {2, 72, 100, 40}, 0, 0},   /* more current: a reedy buzz, clean */
     /* keys */
-    {"ARC KEYS", {50, 15, 10, 90, 0, 0, 0, 92}, {0, 60, 30, 40}, 0, 0},   /* (round 2, kept November 23) a strong strike, short */
+    {"ARC KEYS" PC_KEYS, {50, 15, 10, 90, 0, 0, 0, 92}, {0, 60, 30, 40}, 0, 0},   /* (round 2, kept November 23) a strong strike, short */
     /* pad */
-    {"ARC", {47, 23, 19, 35, 0, 0, 0, 68}, {0, 80, 110, 50}, 0, 0},   /* the plugin's defaults */
-    {"BEATING", {40, 30, 20, 30, 64, 20, 64, 77}, {4, 80, 110, 60}, 0, 0},   /* the second lamp near 1:1, weak coupling: beats */
+    {"ARC" PC_PAD, {47, 23, 19, 35, 0, 0, 0, 68}, {0, 80, 110, 50}, 0, 0},   /* the plugin's defaults */
+    {"BEATING" PC_PAD, {40, 30, 20, 30, 64, 20, 64, 77}, {4, 80, 110, 60}, 0, 0},   /* the second lamp near 1:1, weak coupling: beats */
     /* texture */
-    {"SCREAM", {127, 90, 70, 110, 100, 127, 100, 100}, {0, 64, 127, 30}, 0, 1},   /* relaxation, strong coupling (chaos), sputter; MONO */
+    {"SCREAM" PC_FX, {127, 90, 70, 110, 100, 127, 100, 100}, {0, 64, 127, 30}, 0, 1},   /* relaxation, strong coupling (chaos), sputter; MONO */
 };
 static const engine_t ENG_ARC = {
     .name = "ARC", .page_title = {"LAMP", "PAIR"},
@@ -122,7 +122,7 @@ static const engine_t ENG_ARC = {
 const fw_mod_hdr_t OC_MODULE_HDR = {
     FW_MOD_MAGIC, FW_API_IFACE, sizeof(fw_api_t), FW_API_VERSION_BASE, FW_API_ADDR,
     ENGI_ARC, sizeof(op1g_part_t), 0, 0, OC_PACK_HASH,
-    0, OC_MODULE_VERSION, 0, 0, 0,
+    FW_MOD_COST_CATS, OC_MODULE_VERSION, 0, 0, 0,   /* (the host's cost word as tools/build.py writes it from tools/module/arc.cost) */
 };
 const fw_api_t *oc_host_fw;
 const engine_t *oc_host_module_engine(void) { return &ENG_ARC; }

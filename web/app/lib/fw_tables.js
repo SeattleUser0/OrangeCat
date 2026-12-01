@@ -6816,7 +6816,7 @@ export const FW = {
    },
    {
     "engine": "WAVE",
-    "sectors": 7,
+    "sectors": 6,
     "starts": 5
    }
   ]

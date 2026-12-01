@@ -477,6 +477,24 @@ typedef struct {
                                  /* (a sound load never touches the steps; the arp is the track's: a preset does
                                   * not set it) */
 } preset_t;
+/* (engines-b) a module's factory preset with its browse category (fw_api.h FW_MOD_COST_CATS): the byte after the name's NUL is 0x80 | the category,
+ * browse.c's CAT_* (it asserts these): {"SUB WOBBLE" PC_BASS, ...}. The roles of the auditions: bass, lead, keys, pad, pluck; texture is FX.
+ * A module that sets the bit gives EVERY factory preset its byte: PC_NONE for one without a role (OTHER) */
+#define PC_NONE "\0\x80"
+#define PC_BASS "\0\x81"
+#define PC_LEAD "\0\x82"
+#define PC_PAD "\0\x83"
+#define PC_PLUCK "\0\x84"
+#define PC_KEYS "\0\x85"
+#define PC_FX "\0\x87"
+#define PC_N 14u                         /* browse.c's CAT_N: a byte past 0x80 + PC_N - 1 is no category */
+static inline uint32_t preset_tail_cat(const char *nm)   /* the category after the name, 0 = none (only for a name that has the byte: see above) */
+{
+    uint32_t c;
+    while (*nm) nm++;
+    c = (uint8_t)nm[1];
+    return c > 0x80u && c < 0x80u + PC_N ? c - 0x80u : 0u;
+}
 
 struct track;
 /* (Orange Cat 0.13.7) one table of an engine's hot set (engine_t.hot): where it is read from, and its bytes */
