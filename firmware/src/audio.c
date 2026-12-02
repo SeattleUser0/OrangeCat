@@ -223,6 +223,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             uint32_t all = fm1_ticks() - t0;
             us = shed_check(all);
             voice_cost_half(all > VC_ON_TICKS, all > VC_KEEP_TICKS);   /* (0.15.0) the cost caps */
+#if OC_CORE_STATS
+            cs_wv_all = all;                            /* (Round 34) for cs_wave_half below, with the half's late test */
+#endif
         }
         if (us > audio_max_us)
             audio_max_us = us;
@@ -234,6 +237,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         {   int late = fm1_audio_free_half() != half;
             if (late)
                 melodee_dbg.late++;                     /* the DMA moved on while we rendered */
+#if OC_CORE_STATS
+            cs_wave_half(cs_wv_all, cs_wv_all > VC_ON_TICKS, (uint32_t)late);   /* (Round 34) the half by its WAVE starts (core_stats.h) */
+#endif
 #if OC_LATE_DIAG
             if (t5_nested_ticks > ld_t5max) ld_t5max = t5_nested_ticks;
             if (t5_nested_ticks > 200u * FM1_TICKS_PER_US) ld_t5big++;

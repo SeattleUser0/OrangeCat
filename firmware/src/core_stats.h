@@ -108,7 +108,54 @@ static void cs_reset(void)
     cs_halves = cs_refused = cs_retired = 0;
     cs_jobs[0] = cs_jobs[1] = cs_jobs[2] = 0;
 }
+/* (Round 34, the WAVE late-halves diagnosis) the WAVE voices started in a half: voice.c voice_start counts a voice of class VC_WAVE whose
+ * note_on ran (the module's wave_note_on sets both oscillators' frames uncached, so its first render rebuilds both: counted in the
+ * firmware, as the module's render is behind fw_api; the rebuilds themselves are not counted). At the half's end (audio.c) the half is
+ * binned by its starts: 0, 1-2, 3-4, 5-8, 9+; per bin the halves, those over 80 % (VC_ON_TICKS), those late (the audio path's test: the
+ * DMA moved on) and the longest in ticks. The "after" bins hold the half after a half with starts, by that half's bin (after bin 0
+ * stays empty). Read with AUDIO_STATS [flags, 8]: schema 16. */
+#define CS_WV_BINS 5u
+typedef struct { uint32_t halves, over, late, max; } cs_wv_bin_t;
+static uint32_t cs_wv_starts, cs_wv_all;               /* this half's starts so far; its ticks (audio.c) */
+static uint32_t cs_wv_total, cs_wv_most, cs_wv_prev = 0xFFu;   /* all starts, the most in one half, the last half's bin (0xFF: none yet) */
+static cs_wv_bin_t cs_wv[CS_WV_BINS], cs_wv_after[CS_WV_BINS];
+static inline void cs_wave_start(void) { cs_wv_starts++; }
+static inline uint32_t cs_wv_bin(uint32_t n) { return n == 0u ? 0u : n <= 2u ? 1u : n <= 4u ? 2u : n <= 8u ? 3u : 4u; }
+static inline void cs_wv_add(cs_wv_bin_t *b, uint32_t all, uint32_t over, uint32_t late)
+{
+    b->halves++; b->over += over != 0u; b->late += late != 0u;
+    if (all > b->max) b->max = all;
+}
+/* audio.c, the end of a half: its ticks, over 80 %, late */
+static void cs_wave_half(uint32_t all, uint32_t over, uint32_t late)
+{
+    uint32_t n = cs_wv_starts, k = cs_wv_bin(n);
+    cs_wv_starts = 0;
+    cs_wv_total += n;
+    if (n > cs_wv_most) cs_wv_most = n;
+    cs_wv_add(&cs_wv[k], all, over, late);
+    if (cs_wv_prev != 0xFFu && cs_wv_prev)
+        cs_wv_add(&cs_wv_after[cs_wv_prev], all, over, late);
+    cs_wv_prev = k;
+}
+static void cs_wave_reset(void)
+{
+    for (uint32_t k = 0; k < CS_WV_BINS; k++) cs_wv[k] = cs_wv_after[k] = (cs_wv_bin_t){0, 0, 0, 0};
+    cs_wv_total = cs_wv_most = 0; cs_wv_prev = 0xFFu;
+}
+/* the readout's fields (AUDIO_STATS [flags, 8], schema 16), copied as they stand (the caller holds the interrupts off); reset: start them over after */
+#define CS_WV_FIELDS (3u + 2u * 4u * CS_WV_BINS)
+static void cs_wave_fields(uint32_t *v, int reset)
+{
+    v[0] = CS_WV_BINS; v[1] = cs_wv_total; v[2] = cs_wv_most;
+    for (uint32_t k = 0; k < 2u * CS_WV_BINS; k++) {
+        const cs_wv_bin_t *b = k < CS_WV_BINS ? &cs_wv[k] : &cs_wv_after[k - CS_WV_BINS];
+        v[3 + 4u * k] = b->halves; v[4 + 4u * k] = b->over; v[5 + 4u * k] = b->late; v[6 + 4u * k] = b->max / FM1_TICKS_PER_US;
+    }
+    if (reset) cs_wave_reset();
+}
 #else
+static inline void cs_wave_start(void) {}
 static inline void cs_kernel(uint32_t id, uint32_t cpu1, uint32_t ticks) { (void)id; (void)cpu1; (void)ticks; }
 static inline void cs_blk_begin(void) {}
 static inline void cs_tracks_done(void) {}

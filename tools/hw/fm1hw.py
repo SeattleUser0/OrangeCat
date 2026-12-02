@@ -211,6 +211,23 @@ class Unit:
             r.update(borrow_grants=f[29], borrow_no_play=f[30], borrow_no_mem=f[31], borrow_late=f[32], borrow_dropped=f[33], borrow_state=f[34] & 15, borrow_hold=f[34] >> 4)
         return r
 
+    WAVE_START_BINS = ("0", "1-2", "3-4", "5-8", "9+")
+
+    def wave_starts(self, reset=False):
+        """(Round 34, OC_CORE_STATS builds) AUDIO_STATS [flags, 8], schema 16: the halves by the WAVE voice starts in them (core_stats.h cs_wave_half).
+        bins / after: {"0": {...}, "1-2": ...} each {halves, over, late, max_us}; after: the half after a half with starts, by that half's bin.
+        reset: start them over after this reply"""
+        d = self.req(72, [1 if reset else 0, 8], timeout=3.0)
+        if d[0] != 16:
+            raise RuntimeError(f"AUDIO_STATS [0, 8]: schema {d[0]}, not 16 (not an OC_CORE_STATS build with the WAVE start bins)")
+        f = [sum(d[1 + i * 5 + j] << (7 * j) for j in range(5)) for i in range((len(d) - 1) // 5)]
+        n = f[0]
+        keys = ("halves", "over", "late", "max_us")
+        row = lambda k: dict(zip(keys, f[3 + 4 * k: 7 + 4 * k]))
+        names = self.WAVE_START_BINS if n == len(self.WAVE_START_BINS) else tuple(str(k) for k in range(n))
+        return {"starts": f[1], "most": f[2], "bins": {names[k]: row(k) for k in range(n)},
+                "after": {names[k]: row(n + k) for k in range(n)}}
+
     @staticmethod
     def _parse(d):
         n = (len(d) - 1) // 5

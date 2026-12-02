@@ -744,6 +744,7 @@ if core; then
     t "resident/cache undo: validated eight levels and bounded fallback" ui_resident_cache:ui_test -DMELODEE_RAM_AUDIO=1 -DMELODEE_CACHE_RAM=1 $FW
     t "resident audio: expanded voice budget and CPU1 fallback" ram_voice_budget_test -O2 $FW
     t "the cost caps (0.15.0): MODAL, FM6, the Prophet and (Round 34) WAVE voices at once while engaged by the halves' cost" voice_cap_test -O2 $FW
+    t "(Round 34, OC_CORE_STATS) the halves by their WAVE voice starts: counted at voice_start, binned 0 / 1-2 / 3-4 / 5-8 / 9+ and the half after, the readout (AUDIO_STATS [flags, 8], schema 16), its reset" wave_starts_test -O1 $FW
     # (Round 23, Session A at the merge) voice_share_test is NOT run: it pins linux-hw 763d9bed's voice units (VA 4, FM BELL 8 ..), and the picker's MACRO weighs its models by cost
     # (VA 3, FM BELL 4, MALLET 10: one MALLET track alone sounds 2 voices, 20 of 18 units). Its cases are to be derived again with the rising cap (BUILD.md 7.31 item 4, not built).
     # t "the voice budget by track (round 23): one track alone reaches its engine's cap or the units, four busy tracks as before, released tracks change nothing" voice_share_test -O2 -DOC_TRK_RELEASE=1 -DMELODEE_MACRO_PICK=0 $FW

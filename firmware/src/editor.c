@@ -980,6 +980,19 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         }
 #endif
 #if OC_CORE_STATS
+        if (na == 2u && a[1] == 8u) {
+            /* (Round 34, the WAVE late-halves diagnosis; [flags, 7] is DUB TAPE's) [flags, 8]: the halves by their WAVE voice starts, schema 16 (core_stats.h
+             * cs_wave_half): 16, then 5 x 7 bits each: the bins N (5: 0, 1-2, 3-4, 5-8, 9+ starts in the half), the starts counted, the most in one half;
+             * then for each bin: halves, halves over 80 %, halves late, the longest half in us; then the same for the half after a half with
+             * starts, by that half's bin (bin 0 empty). Flag 1 starts them over after this reply. (1 + 43 x 5 = 216 bytes) */
+            uint32_t k, v[CS_WV_FIELDS];
+            fm1_irq_off();
+            cs_wave_fields(v, a[0] & 1u);
+            fm1_irq_on();
+            ed_b(16);
+            for (k = 0; k < sizeof v / sizeof v[0]; k++) ed_bk_u32(v[k]);
+            break;
+        }
         if (na == 3u && a[1] == 10u) {
             /* (round 6) the per-block trace, schema 21: [flags, 10, 100] arms it (the next CS_TR_JOBS worker jobs and the blocks they span); [flags, 10, page] reads it: the reply is 21, the jobs and blocks recorded, whether it is still
              * armed, then pages 0 to 5: 11 jobs each (kind, submit, start, end, join start, join end: TIMER4 ticks), pages 6 and 7: 20 blocks each (begin, tracks done, end) */

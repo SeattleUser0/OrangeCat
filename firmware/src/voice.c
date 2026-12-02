@@ -667,6 +667,10 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
         return;
     }
     e->note_on(t, v);
+#if OC_CORE_STATS
+    if (voice_class(t) == VC_WAVE)                      /* (Round 34) a WAVE voice's start: both its frames rebuilt in its first render (core_stats.h cs_wave_half) */
+        cs_wave_start();
+#endif
     AP_END(AP_ATTACK,attack_start);
     if (sounding && !e->sampled) {                     /* retrigger / steal: keep phases and filter */
         v->ph[0] = ph0;                                 /* states (resetting them clicks) */
