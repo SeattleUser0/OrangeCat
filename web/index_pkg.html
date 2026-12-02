@@ -252,8 +252,8 @@ const TEXT = {
     mismatch: "書き込みは終わりましたが、FM-1 が別のバージョンを報告しています: ",
     badpkg: "インストールするファイルが壊れています。ページを再読み込みしてください。",
     leave: "書き込み中です。ページを閉じないでください。",
-    stagesTitle: "インストールボタンが書き込む内容（チェックしたものすべて）", stageFw: "ファームウェア", stagePack: "アセットパック", stageMod: "SHAPESとWHEELのモジュール", stageProphet: "Prophetモジュール", stageEngOpt: "追加のエンジン（チェックしたものだけ）:", engOptWhy: "X0X303、SUPERSAW、BRASS、MIXTUR、WAVEはそれぞれ1つのモジュールです。初期状態ではチェックされていません。チェックしたものは他のモジュールの隣に場所が必要です。足りないときは、下の行がどれを外すかを尋ねます。",
-    packWhy: "パックが無いとMACROとSHAPESは鳴りません。", modWhy: "SHAPES（マクロ・オシレーター）: 新しいビルドではファームウェアに内蔵されず、このモジュールとして入ります（チェック済み）。入れないとSHAPESを使うトラックは無音になり MODULE MISSING と表示されますが、曲と設定は残ります。以前のSHAPES内蔵ビルドのユニットも、このモジュールを入れればSHAPESが戻ります。",
+    stagesTitle: "インストールボタンが書き込む内容（チェックしたものすべて）", stageFw: "ファームウェア", stagePack: "アセットパック", stageMod: "SHAPESとWHEELのモジュール", stageProphet: "Prophetモジュール", stageEngOpt: "追加のエンジン（チェックしたものだけ）:", engOptWhy: "ここのエンジンはそれぞれ1つのモジュールです。初期状態でチェックされるのはビルドが決めたものだけです（Standardではどれもチェックされていません）。チェックしたものは他のモジュールの隣に場所が必要です。足りないときは、下の行がどれを外すかを尋ねます。",
+    packWhy: "パックが無いとMACROとSHAPESは鳴りません。", modWhy: "SHAPES（マクロ・オシレーター）: 新しいビルドではファームウェアに内蔵されず、このモジュールとして入ります（Standardではチェック済み）。入れないとSHAPESを使うトラックは無音になり MODULE MISSING と表示されますが、曲と設定は残ります。以前のSHAPES内蔵ビルドのユニットも、このモジュールを入れればSHAPESが戻ります。",
     prophetWhy: "Prophetモジュール(32 KB)はSHAPESモジュールと一緒には入りません。どちらか一方を選んでください。もう一方が入っているときは、先に消してください。",
     downgradeWhy: "このファームウェアより古いファームウェアは、モジュール領域の新しい部分に入れたモジュールを認識しません。古いファームウェアに戻す場合は、それらのモジュールを入れ直してください。",
     noPackFile: "このリリースにはパックのファイルがありません。", noModFile: "このリリースにはモジュールのファイルがありません。",
@@ -372,8 +372,8 @@ const TEXT = {
     mismatch: "Written, but the FM-1 reports another version: ",
     badpkg: "The file to install is damaged. Reload the page.",
     leave: "Writing. Do not close the page.",
-    stagesTitle: "What the Install button installs (everything ticked)", stageFw: "Firmware", stagePack: "Asset pack", stageMod: "SHAPES and WHEEL modules", stageProphet: "Prophet module", stageEngOpt: "More engines (only the ones you tick):", engOptWhy: "X0X303, SUPERSAW, BRASS, MIXTUR and WAVE are a module each, unticked to start with. A ticked one needs room beside the other modules; when there is not enough, the line under the models asks which module gives way.",
-    packWhy: "Without the pack, MACRO and SHAPES stay silent.", modWhy: "SHAPES: the macro oscillator engine. New builds have no SHAPES inside the firmware; it comes as this module (ticked). Without it, tracks that use SHAPES are silent and flagged MODULE MISSING; their music and settings are kept. A unit that had SHAPES built in gets it back by installing this module.",
+    stagesTitle: "What the Install button installs (everything ticked)", stageFw: "Firmware", stagePack: "Asset pack", stageMod: "SHAPES and WHEEL modules", stageProphet: "Prophet module", stageEngOpt: "More engines (only the ones you tick):", engOptWhy: "Each engine here is a module of its own. Only the ones the build names start ticked (on Standard none do). A ticked one needs room beside the other modules; when there is not enough, the line under the models asks which module gives way.",
+    packWhy: "Without the pack, MACRO and SHAPES stay silent.", modWhy: "SHAPES: the macro oscillator engine. New builds have no SHAPES inside the firmware; it comes as this module (ticked on Standard). Without it, tracks that use SHAPES are silent and flagged MODULE MISSING; their music and settings are kept. A unit that had SHAPES built in gets it back by installing this module.",
     prophetWhy: "Prophet: a polysynth engine in the same place as SHAPES. The Prophet module (32 KB) does not fit in the unit together with the SHAPES module: choose one. If the other is already in the unit, remove it first.",
     downgradeWhy: "A firmware older than this one does not see modules installed in the new part of the module area; going back means installing those modules again.",
     noPackFile: "This release has no pack file.", noModFile: "This release has no module file.",
@@ -478,7 +478,7 @@ function unitView() {
   return PLACE.afterFirmware(unitState, {tail: true, iface: master.manifest.hdr ? master.manifest.hdr.iface : null, lowOk: !!(unitState.slot && unitState.slot.state >= 1)});
 }
 /* (the review: never erase without naming it) the modules of the unit that the new firmware will not load (another interface), and the starts it cannot read: by name */
-const ENG_NAMES = {14: "SHAPES", 19: "PROPHET", 7: "WHEEL", 8: "MACRO MODELS", 23: "X0X303", 25: "SUPERSAW", 28: "BRASS", 29: "MIXTUR", 32: "WAVE"}, FX_NAMES = {1: "DUB TAPE", 2: "REVERB MODES", 3: "FX LAYER", 0x4D08: "MACRO MODELS"};
+const ENG_NAMES = {14: "SHAPES", 19: "PROPHET", 7: "WHEEL", 8: "MACRO MODELS", 23: "X0X303", 25: "SUPERSAW", 28: "BRASS", 29: "MIXTUR", 32: "WAVE", 24: "FMBELL", 26: "DDDD", 27: "AETHER", 30: "ARC"}, FX_NAMES = {1: "DUB TAPE", 2: "REVERB MODES", 3: "FX LAYER", 0x4D08: "MACRO MODELS"};
 const junkNames = (p) => [...p.junk.map((j) => j.kind ? FX_NAMES[j.mid] || "EFFECT 0x" + (j.mid >>> 0).toString(16).toUpperCase() : ENG_NAMES[j.engine] || "ENGINE #" + j.engine),
   ...p.unread.map((x) => t("unreadAt").replace("{n}", String(x.start)))];
 /* (the re-review) a sample in 0.15.0's slot longer than the new firmware's slot keeps (smp_slot.c SMP_SLOT_MAX 60,896 B): the new firmware reads the slot EMPTY and its tail lies in
@@ -551,6 +551,29 @@ const removableFx = () => { const ticked = new Set(fxTicked(true).map((x) => x.m
  * counts). A box unticked by default (PROPHET, the optional effect modules, the optional engines) is never a removal, whatever the unit holds. Install removes the unticked modules
  * the unit holds (fm1oc.js runSet ctx.untick: after the firmware, right before the modules are written) and names them first; untickedMods: [{engine | mid, name}] */
 const UNTICK_BOXES = ["stage-mod", "stage-fx", "stage-models"], userUnticked = new Set();
+/* (Round 34, the owner's decision 1: web/make_site.py NIGHTLY_DEFAULT) a release list whose object entries carry "ticked" names its default set itself: exactly the entries marked
+ * true start ticked; SHAPES and WHEEL (URL entries), the Prophet and an entry marked false (BRASS, ARC, the reverb modes, the models module 0x4D08) start unticked, and every box
+ * stays tickable. A list without the marks (Standard, the RC, an older Nightly) has the template's defaults, as before. The boxes are set when the chosen build's defaults differ
+ * from the ones they were last set to (a change of build; the page opens at the template's). That is the page's change, not the player's: it is never an untick that removes
+ * (userUnticked is cleared), so a module the unit holds whose box starts unticked is left alone (and named if it is in the way: PLACE.arrange "blocked") */
+const BOX_TICKS = ["stage-mod", "stage-prophet", "stage-fx", "stage-fx-opt", "stage-models"];
+const TEMPLATE_TICKS = {"stage-mod": true, "stage-prophet": false, "stage-fx": true, "stage-fx-opt": false, "stage-models": true, eng: []};
+const listTicks = () => offered().ocm.some((u) => u && typeof u === "object" && typeof u.ticked === "boolean");
+function boxDefaults() {
+  if (!listTicks()) return TEMPLATE_TICKS;
+  const all = (l) => l.length > 0 && l.every((x) => x.ticked === true), models = offered().ocm.find((u) => u && typeof u === "object" && u.kind === 4);
+  return {"stage-mod": false, "stage-prophet": false, "stage-fx": all(fxMain()), "stage-fx-opt": all(fxOpt()), "stage-models": !!models && models.ticked === true,
+    eng: engOpt().filter((x) => x.ticked === true).map((x) => x.engine)};
+}
+let ticksSig = JSON.stringify(TEMPLATE_TICKS);
+function applyDefaults() {
+  const d = boxDefaults(), sig = JSON.stringify(d);
+  if (sig === ticksSig) return;
+  ticksSig = sig;
+  for (const id of BOX_TICKS) $(id).checked = d[id];
+  modChoice = "shapes"; userUnticked.clear(); engOptSig = "";   /* (the engine boxes are made again, at the list's ticks) */
+  if (master) $("models-pick").hidden = !$("stage-models").checked;
+}
 const noteUntick = (id) => { if (!UNTICK_BOXES.includes(id)) return; if ($(id).checked) userUnticked.delete(id); else userUnticked.add(id); };
 function untickedMods(locked = false) {
   const on = (id) => userUnticked.has(id) && !$(id).checked && (locked || !$(id).disabled), out = [];
@@ -585,7 +608,7 @@ function meterFor(items, bad) {
       const mods = placeMods(room.need, true).map((m, k, a) => ({...m, current: isPick(m) ? stays : k !== a.length - 1 && unitHolds(st, m)})), a = PLACE.arrange(st, mods, {removable: removableFx()});
       const names = items.map((id) => (master.manifest.items.find((it) => it.id === id) || {name: "?"}).name);
       const placed = (g) => g.steps.map((x) => x.mod.name + " " + PLACE.sectorsOf(st, x.mod) + " (" + (PLACE.placeName(st, x.start) === "tail" ? "tail region" : "module area") + ")").join(", ");
-      const fxName = (d) => d.kind ? ({1: "DUB TAPE", 2: "REVERB MODES", 3: "FX LAYER"}[d.mid] || "EFFECT 0x" + (d.mid >>> 0).toString(16).toUpperCase()) : ({14: "SHAPES", 19: "PROPHET", 7: "WHEEL"}[d.engine] || "#" + d.engine);
+      const fxName = (d) => d.kind ? ({1: "DUB TAPE", 2: "REVERB MODES", 3: "FX LAYER"}[d.mid] || "EFFECT 0x" + (d.mid >>> 0).toString(16).toUpperCase()) : (ENG_NAMES[d.engine] || "#" + d.engine);
       const drop = (a.drop || []).map(fxName), dropped = drop.length ? drop.join(", ") + " (in the unit, not ticked) is removed and not put back" : "";
       room.ok = a.how === "asis" || a.how === "rearrange";
       room.text = "Room: 18 sectors in the module area and " + PLACE.OC_TAIL + " in the tail region. This pick (" + names.join(", ") + ") needs " + room.need + " in one run. " +
@@ -668,7 +691,8 @@ function modStages() {
 }
 $("stage-mod").addEventListener("change", () => { noteUntick("stage-mod"); if ($("stage-mod").checked) { modChoice = "shapes"; $("stage-prophet").checked = false; } });
 $("stage-prophet").addEventListener("change", () => { if ($("stage-prophet").checked) { modChoice = "prophet"; $("stage-mod").checked = false; } });
-/* (engines-b) one box a ticked-only engine of the chosen build, made again when the build's list changes (a box keeps its tick while the list is the same) */
+/* (engines-b) one box a ticked-only engine of the chosen build, made again when the build's list changes (a box keeps its tick while the list is the same); (Round 34) it starts
+ * ticked when the release list marks it "ticked": true (the Nightly's default set), else unticked as before */
 let engOptSig = "";
 function engOptBoxes() {
   const list = engOpt(), sig = JSON.stringify(list.map((x) => x.engine));
@@ -676,7 +700,7 @@ function engOptBoxes() {
   if (sig !== engOptSig) {
     engOptSig = sig;
     $("eng-opt-list").innerHTML = list.map((x) => `<label style="display:inline-block;min-width:11em"><input type="checkbox" id="eng-opt-${x.engine}"> ${x.name || ENG_NAMES[x.engine]} (${x.sectors || 1} ${t((x.sectors || 1) === 1 ? "sectorWord" : "sectorsWord")})</label>`).join(" ");
-    list.forEach((x) => { const b = $("eng-opt-" + x.engine); b.checked = false; b.addEventListener("change", () => installWhat()); });   /* (the state set on the element, as the models' boxes: the page's test) */
+    list.forEach((x) => { const b = $("eng-opt-" + x.engine); b.checked = x.ticked === true; b.addEventListener("change", () => installWhat()); });   /* (the state set on the element, as the models' boxes: the page's test) */
   }
   list.forEach((x) => { const b = $("eng-opt-" + x.engine); if (b) b.disabled = writing; });
 }
@@ -691,6 +715,7 @@ function stageNote() {
   $("stage-fx").disabled = writing || !fxMain().length;
   $("stage-fx-opt").disabled = writing || !fxOpt().length;
   $("fx-opt-names").textContent = fxOpt().length ? "(" + fxOpt().map(x => x.name || "0x" + x.module_id.toString(16)).join(", ") + ")" : "";   /* (step 8a) the optional ones by name, e.g. (REVERB MODES) */
+  applyDefaults();   /* (Round 34) the chosen build's default ticks (a Nightly's release list), before the boxes are made and the engine stage is settled */
   engOptBoxes();
   $("fx-names").textContent = fxMain().length ? "(" + fxMain().map(x => x.name || "0x" + x.module_id.toString(16)).join(", ") + ")" : "";   /* (Release 3 step 6) the effects of the list by name: the release list's {url, kind, module_id, name}, e.g. (DUB TAPE) */
   modStages();

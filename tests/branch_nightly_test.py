@@ -184,7 +184,7 @@ class BranchNightly(unittest.TestCase):
         self.publish(ocms=[self.bsh, self.bpr, dub])
         fw = self.site / "firmware"
         n = self.meta()["nightly"]
-        self.assertEqual(n["ocm"], [{"url": "../../firmware/orangecat-dub-nightly.ocm", "kind": 1, "module_id": 1, "sectors": 3, "name": "DUB TAPE"},
+        self.assertEqual(n["ocm"], [{"url": "../../firmware/orangecat-dub-nightly.ocm", "kind": 1, "module_id": 1, "sectors": 3, "name": "DUB TAPE", "ticked": True},   # (Round 34) of the default set
                                     "../../firmware/orangecat-prophet-nightly.ocm", "../../firmware/orangecat-shapes-nightly.ocm"])
         self.assertEqual((fw / "orangecat-dub-nightly.ocm").read_bytes(), dub.read_bytes())
         sj = json.loads((fw / "orangecat-nightly.dub.set.json").read_text())
@@ -196,6 +196,46 @@ class BranchNightly(unittest.TestCase):
         mirror_site.mirror(self.serve(self.site), out, nightly=True)
         for name in ("orangecat-dub-nightly.ocm", "orangecat-nightly.dub.set.json", "orangecat-shapes-nightly.ocm"):
             self.assertTrue((out / "firmware" / name).is_file(), name)
+
+    def test_the_nightly_says_its_default_set_and_standard_is_unchanged(self):
+        """(Round 34, the owner's decision 1: make_site.py NIGHTLY_DEFAULT) the Nightly's release list marks every object entry "ticked": DUB TAPE, the FX layer, WAVE, SUPERSAW,
+        MIXTUR, X0X303 (and FMBELL, AETHER, DDDD when the build carries them) true; the reverb modes, BRASS, ARC and the models module false; SHAPES and the Prophet stay URLs
+        (unticked on the page). The site build names the modules of the default set the build does not carry. Standard's files are byte for byte the mirror's (no "ticked"
+        anywhere in Standard's list), and a later Standard publish carries nightly.json byte for byte"""
+        import contextlib
+        import io
+        a = self.art
+        mods = [self.bsh, self.bpr, fake.fx_ocm(a / "orangecat-dub-0.6.2-a6c6d6b.ocm"), fake.fx_ocm(a / "orangecat-fxlayer-0.6.2-a6c6d6b.ocm", module_id=3, kind=3, name=b"FXL"),
+                fake.fx_ocm(a / "orangecat-reverb-0.6.2-a6c6d6b.ocm", module_id=2, kind=2, name=b"REV"),
+                fake.fx_ocm(a / "orangecat-plaits-0.6.2-a6c6d6b.ocm", module_id=8, name=b"PLAITS", engine_word=8 | 4 << 8)]
+        mods += [fake.ocm(a / f"orangecat-{n}-0.6.2-a6c6d6b.ocm", engine=e) for n, e in (("wave", 32), ("supersaw", 25), ("mixtur", 29), ("x0x303", 23), ("brassophone", 28), ("arc", 30))]
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.publish(ocms=mods)
+        n = self.meta()["nightly"]
+        ticks = {(o.get("name")): o["ticked"] for o in n["ocm"] if isinstance(o, dict)}
+        self.assertEqual(ticks, {"DUB TAPE": True, "FX LAYER": True, "REVERB MODES": False, "MACRO MODELS": False, "WAVE": True, "SUPERSAW": True, "MIXTUR": True,
+                                 "X0X303": True, "BRASS": False, "ARC": False})
+        self.assertEqual(sorted(o for o in n["ocm"] if isinstance(o, str)), ["../../firmware/orangecat-prophet-nightly.ocm", "../../firmware/orangecat-shapes-nightly.ocm"])
+        self.assertIn("::notice title=Nightly default set::the default set names FMBELL, AETHER, DDDD, which this build does not carry", err.getvalue())
+        self.assertEqual(json.loads((self.site / "firmware/nightly.json").read_text())["ocm"], n["ocm"])
+        self.assertEqual(site_check.compare(self.site, json.loads((self.r / "base.json").read_text())), [], "Standard is unchanged")
+        std = self.meta()
+        self.assertFalse(any(isinstance(o, dict) and "ticked" in o for r in [std] + std["releases"] for o in r.get("ocm", [])), "no default marks in Standard's list")
+        nj = self.site / "firmware/nightly.json"
+        before = nj.read_bytes()
+        from make_site import main
+        main(self.site / "firmware/melodee-0.6.2.fwsc", "0.6.2", self.site, installer_only=True, keep_release=True)
+        self.assertEqual(nj.read_bytes(), before, "a Standard publish carries the marks forward byte for byte")
+        self.assertEqual(self.meta()["nightly"]["ocm"], n["ocm"])
+        # with the four of Session B: no notice, all nine of the default set ticked
+        more = [fake.ocm(a / f"orangecat-{n}-0.6.2-a6c6d6b.ocm", engine=e) for n, e in (("fmbell", 24), ("aether", 27), ("dddd", 26))]
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.publish(ocms=mods + more)
+        on = sorted(o["name"] for o in self.meta()["nightly"]["ocm"] if isinstance(o, dict) and o["ticked"])
+        self.assertEqual(on, sorted(["DUB TAPE", "FX LAYER", "WAVE", "SUPERSAW", "FMBELL", "MIXTUR", "X0X303", "AETHER", "DDDD"]))
+        self.assertNotIn("::notice", err.getvalue())
 
     def test_a_second_nightly_replaces_the_first(self):
         self.publish()

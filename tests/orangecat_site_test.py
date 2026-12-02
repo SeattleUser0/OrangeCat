@@ -249,6 +249,29 @@ class SetSite(unittest.TestCase):
         self.build(version="0.6.3", pak=pak(self.r / "orangecat-0.6.3.pak"), ocms=[self.ocm], manifest=self.man)   # a newer build without it: its file leaves with the release that listed it only when no release lists it
         self.assertEqual(json.loads((fw / "release.json").read_text())["ocm"], ["../../firmware/orangecat-shapes-0.6.3.ocm"])
 
+    def test_standard_has_no_default_marks(self):
+        """(Round 34, the owner's decision 1) Standard's release list is made as before: the engines of ENGINE_OPTIONAL offered (optional, no "ticked"), DUB TAPE without
+        "optional" or "ticked", the reverb modes optional: the page's template defaults. Only the Nightly's list carries the default set (make_site.nightly_ticks)"""
+        import make_site
+        mods = [self.ocm, fx_ocm(self.r / "orangecat-dub-0.6.2-abc1234.ocm"), fx_ocm(self.r / "orangecat-reverb-0.6.2-abc1234.ocm", module_id=2, kind=2, name=b"REV"),
+                ocm(self.r / "orangecat-wave-0.6.2-abc1234.ocm", engine=32), ocm(self.r / "orangecat-fmbell-0.6.2-abc1234.ocm", engine=24)]
+        self.build(pak=self.pak, ocms=mods, manifest=self.man)
+        rel = json.loads((self.site / "firmware/release.json").read_text())
+        self.assertEqual(rel["ocm"], [{"url": "../../firmware/orangecat-dub-0.6.2.ocm", "kind": 1, "module_id": 1, "sectors": 3, "name": "DUB TAPE"},
+                                      {"url": "../../firmware/orangecat-fmbell-0.6.2.ocm", "kind": 0, "engine": 24, "name": "FMBELL", "sectors": 6, "optional": True},
+                                      {"url": "../../firmware/orangecat-reverb-0.6.2.ocm", "kind": 2, "module_id": 2, "sectors": 3, "name": "REVERB MODES", "optional": True},
+                                      "../../firmware/orangecat-shapes-0.6.2.ocm",
+                                      {"url": "../../firmware/orangecat-wave-0.6.2.ocm", "kind": 0, "engine": 32, "name": "WAVE", "sectors": 6, "optional": True}])
+        # the table itself: the owner's nine, 21 sectors with Session B's sizes (FMBELL 1, AETHER 1, DDDD 2) and the shipping ones' tail sizes
+        d = make_site.NIGHTLY_DEFAULT
+        self.assertEqual(sorted(d["engines"].values()), ["AETHER", "DDDD", "FMBELL", "MIXTUR", "SUPERSAW", "WAVE", "X0X303"])
+        self.assertEqual(d["modules"], {1: "DUB TAPE", 3: "FX LAYER"})
+        size = {32: 6, 25: 1, 24: 1, 29: 2, 23: 3, 27: 1, 26: 2, 1: 3, 3: 2}
+        self.assertEqual(sum(size[k] for g in d.values() for k in g), 21)
+        entries, missing = make_site.nightly_ticks(["u", {"url": "x", "kind": 4, "module_id": 0x4D08}, {"url": "y", "kind": 0, "engine": 28}])
+        self.assertEqual(entries, ["u", {"url": "x", "kind": 4, "module_id": 0x4D08, "ticked": False}, {"url": "y", "kind": 0, "engine": 28, "ticked": False}])
+        self.assertEqual(len(missing), 9)
+
     def test_an_effect_module_that_is_not_format_2_or_has_no_id_is_refused(self):
         dub = fx_ocm(self.r / "orangecat-dub-0.6.2-abc1234.ocm", module_id=0)
         with self.assertRaises(SystemExit):

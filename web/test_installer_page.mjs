@@ -260,6 +260,58 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
   assert.equal(JSON.stringify(two.runs[0].modules), JSON.stringify([ENG.ocm[0], S.url, M.url]), "ticked: SUPERSAW and MIXTUR after the stage's module, the others not");
   assert.equal(JSON.stringify(two.runs[0].want || [null, null, null]), JSON.stringify([null, null, null]), "... as engine modules (no kind or module id to check)");
 }
+// d2c. (Round 34, the owner's decision 1: web/make_site.py NIGHTLY_DEFAULT) a release list whose object entries carry "ticked" (the Nightly's) names its default set: DUB TAPE,
+//      the FX layer, WAVE, SUPERSAW, FMBELL, MIXTUR, X0X303, AETHER, DDDD start ticked; SHAPES and WHEEL, the Prophet, BRASS, ARC, the reverb modes and the models module start
+//      unticked and stay tickable. Standard's list (no marks) keeps the template's defaults; going back to it sets them again. The page's own setting is never an untick
+//      (Install removes nothing for it). A default module the build does not carry has no box, and the rest is as above
+{
+  const E = (e, n, sec, on) => ({url: `orangecat-${n.toLowerCase()}-nightly.ocm`, kind: 0, engine: e, name: n, sectors: sec, optional: true, ticked: on});
+  const FXE = (mid, kind, n, sec, on, opt) => ({url: `orangecat-${n.toLowerCase().replace(" ", "")}-nightly.ocm`, kind, module_id: mid, name: n, sectors: sec, ...(opt ? {optional: true} : {}), ticked: on});
+  const DEF = [E(32, "WAVE", 6, true), E(25, "SUPERSAW", 1, true), E(24, "FMBELL", 1, true), E(29, "MIXTUR", 2, true), E(23, "X0X303", 3, true), E(27, "AETHER", 1, true), E(26, "DDDD", 2, true)];
+  const OFF = [E(28, "BRASS", 4, false), E(30, "ARC", 3, false)];
+  const DUB = FXE(1, 1, "DUB TAPE", 3, true), FXL = FXE(3, 3, "FX LAYER", 2, true), REV = FXE(2, 2, "REVERB MODES", 1, false, true), MOD = FXE(0x4D08, 4, "MACRO MODELS", 9, false);
+  const NL = {...NIGHTLY, ocm: ["orangecat-shapes-nightly.ocm", "orangecat-wheel-nightly.ocm", "orangecat-prophet-nightly.ocm", DUB, FXL, REV, ...DEF, ...OFF, MOD]};
+  const STD = {...STANDARD, ocm: [...STANDARD.ocm, {url: "orangecat-dub-0.15.0.ocm", kind: 1, module_id: 1, name: "DUB TAPE", sectors: 3}, {url: "orangecat-wave-0.15.0.ocm", kind: 0, engine: 32, name: "WAVE", sectors: 6, optional: true}]};
+  const toNightly = async (page) => { page.element("build-dual").checked = false; page.element("build-nightly-dual").checked = true; page.element("build-nightly-dual").listeners.change(); await answer(page, "nightly.fwsc"); };
+  const page = boot(store(), {model: "FM-1", text: "FM-1_710010300"}, {...STD, releases: [STD], nightly: NL});
+  await answer(page, "standard.fwsc");
+  page.element("stage-fx").checked = true; page.element("stage-models").checked = true;   // (the mock's boxes start unticked; the template ticks these two)
+  assert.equal(page.element("eng-opt-32").checked, false, "Standard: WAVE offered unticked, as before");
+  await toNightly(page);
+  const box = (id) => page.element(id).checked;
+  assert.deepEqual(["stage-mod", "stage-prophet", "stage-fx", "stage-fx-opt", "stage-models"].map(box), [false, false, true, false, false],
+    "the Nightly: SHAPES and WHEEL, the Prophet, the reverb modes and the models unticked; DUB TAPE and the FX layer ticked");
+  for (const x of DEF) assert.equal(box("eng-opt-" + x.engine), true, x.name + ": of the default set, ticked");
+  for (const x of OFF) assert.equal(box("eng-opt-" + x.engine), false, x.name + ": offered, unticked");
+  for (const id of ["stage-mod", "stage-prophet", "stage-fx-opt", ...OFF.map((x) => "eng-opt-" + x.engine)]) assert.equal(page.element(id).disabled, false, id + " stays tickable");
+  assert.match(page.element("install-what").textContent, /the firmware, the asset pack, the effect modules, the engines WAVE, SUPERSAW, FMBELL, MIXTUR, X0X303, AETHER, DDDD \(v0\.16\.0-abcdef\)$/, page.element("install-what").textContent);
+  let click = page.element("go").listeners.click();
+  await page.tick();
+  for (const u of [NL.pak, ...DEF.map((x) => x.url), DUB.url, FXL.url]) await answer(page, u);
+  await click;
+  assert.equal(JSON.stringify(page.runs[0].modules), JSON.stringify([...DEF.map((x) => x.url), DUB.url, FXL.url]), "Install writes the default set: the seven engines, DUB TAPE, the FX layer");
+  assert.equal((page.runs[0].untick || []).length, 0, "the boxes the page set unticked are no untick: Install removes nothing");
+  // back to Standard: the template's defaults again (SHAPES and WHEEL, the effects box, the models ticked; WAVE unticked)
+  page.element("build-dual").checked = true; page.element("build-nightly-dual").checked = false; page.element("build-dual").listeners.change();
+  assert.deepEqual(["stage-mod", "stage-prophet", "stage-fx", "stage-fx-opt", "stage-models"].map(box), [true, false, true, false, true], "Standard again: its own defaults");
+  assert.equal(box("eng-opt-32"), false, "Standard again: WAVE unticked");
+  // the player ticks SHAPES on the Nightly: it is installed with the rest; unticking it again is the player's own untick (Round 33: removed if the unit holds it)
+  const two = boot(store(), {model: "FM-1", text: "FM-1_710010300"}, {...STD, releases: [STD], nightly: NL});
+  await answer(two, "standard.fwsc");
+  await toNightly(two);
+  two.element("stage-mod").checked = true; two.element("stage-mod").listeners.change();
+  assert.match(two.element("install-what").textContent, /the SHAPES and WHEEL modules/, "SHAPES ticked by the player");
+  two.element("stage-mod").checked = false; two.element("stage-mod").listeners.change();
+  assert.match(two.element("install-what").textContent, /removed before the modules are written, if the FM-1 holds it: WHEEL, SHAPES$/, "... and unticked by the player: an untick, named");
+  // a Nightly that does not carry FMBELL, AETHER, DDDD yet (Session B): no box for them, the rest of the default set ticked, nothing fails
+  const PART = {...NL, ocm: NL.ocm.filter((x) => !(x && [24, 26, 27].includes(x.engine)))};
+  const three = boot(store(), {model: "FM-1", text: "FM-1_710010300"}, {...STD, releases: [STD], nightly: PART});
+  await answer(three, "standard.fwsc");
+  await toNightly(three);
+  assert.doesNotMatch(three.element("eng-opt-list").innerHTML, /FMBELL|AETHER|DDDD/, "the missing ones have no box");
+  assert.match(three.element("install-what").textContent, /the engines WAVE, SUPERSAW, MIXTUR, X0X303 \(/, "the rest of the default set is ticked");
+  assert.equal(three.element("go").disabled, false, "Install is ready");
+}
 // d3. (Release 3 step 8b, the owner's decision) the FX layer module (kind 3, module id 3: GLITCH, TAPE STOP, SHUFFLE, FREEZE; two sectors) is NOT optional: it is listed under effects
 //     in DUB TAPE's box, which the template ticks; the reverb module stays in the optional box, unticked. Install sends DUB TAPE, then the FX layer, as what the list says they are
 {

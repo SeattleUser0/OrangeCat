@@ -3,6 +3,7 @@
 # Copyright (C) 2026 Kerem Kilic (Ellic Studio)
 # Portions Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 # Revisions:
+# (Round 34, the owner's decision 1) the Nightly's default set (NIGHTLY_DEFAULT, nightly_ticks): its release list marks each object entry "ticked"; Standard as before
 # (Orange Cat 0.13.6) the Nightly channel can carry a branch build with its pack, modules and set manifests (channel(), keep_release, listing()); web/publish_nightly.py keeps the stable pack and modules
 # (Orange Cat 0.11.2) the installer page installs firmware, pack and module in one go
 # (Orange Cat 0.12.2) web tests for the Prophet package, modBlocked and the swap planner; check_set checks module images against their sectors (test added); gen_fw_api_i...
@@ -153,7 +154,32 @@ FX_OPTIONAL = {2}
 
 # (engines-b, the owner's choice after the audition of November 21) the engine modules a release offers UNTICKED: X0X303, SUPERSAW, BRASS and MIXTUR (core.h OC_ENGINE_MODS). The installer
 # page gives each a box of its own that starts unticked, counts it in the room meter only when ticked, and may name it as the module that gives way
-ENGINE_OPTIONAL = {23: "X0X303", 25: "SUPERSAW", 28: "BRASS", 29: "MIXTUR", 32: "WAVE"}   # (wave-engine) and WAVE
+ENGINE_OPTIONAL = {23: "X0X303", 25: "SUPERSAW", 28: "BRASS", 29: "MIXTUR", 32: "WAVE",   # (wave-engine) and WAVE
+                   24: "FMBELL", 26: "DDDD", 27: "AETHER", 30: "ARC"}   # (Round 34) op1r's four the Nightly is to carry as tail modules (Session B): a box each, never a plain URL (the page would read it as SHAPES)
+
+
+# (Round 34, the owner's Round 34 decision 1) the Nightly's DEFAULT set: what its installer page ticks when it opens. Standard keeps the defaults above (FX_OPTIONAL, ENGINE_OPTIONAL;
+# SHAPES, WHEEL and MACRO's models ticked by the page's template). The Nightly's release list carries the default on every object entry ("ticked": true / false, channel()):
+# a list that does that ticks exactly its "ticked": true entries, so everything else starts UNTICKED and stays tickable: SHAPES and WHEEL (plain URL entries), the Prophet,
+# BRASS, ARC, the reverb modes and the models module (kind 4, 0x4D08: the .ocp picker). Carried on the entries, not as a key of its own, so a Standard deploy's kept path
+# (which passes "ocm" through as published) keeps it byte for byte. DUB TAPE 3 + FX LAYER 2 + WAVE 6 + SUPERSAW 1 + FMBELL 1 + MIXTUR 2 + X0X303 3 + AETHER 1 + DDDD 2 = 21 sectors
+NIGHTLY_DEFAULT = {"engines": {32: "WAVE", 25: "SUPERSAW", 24: "FMBELL", 29: "MIXTUR", 23: "X0X303", 27: "AETHER", 26: "DDDD"},
+                   "modules": {1: "DUB TAPE", 3: "FX LAYER"}}
+
+
+def nightly_ticks(entries):
+    """(Round 34) the Nightly's release list with its default set marked: each object entry gets "ticked" (NIGHTLY_DEFAULT); URL entries (SHAPES, WHEEL, the Prophet) stay
+    as they are and start unticked. -> (entries, missing): missing names the modules of the default set that are not among the entries (the build does not carry them yet)"""
+    out, seen = [], set()
+    for e in entries:
+        if isinstance(e, dict):
+            key = ("engines", e["engine"]) if e.get("kind") == 0 else ("modules", e.get("module_id"))
+            e = {**e, "ticked": key[1] in NIGHTLY_DEFAULT[key[0]]}
+            if e["ticked"]:
+                seen.add(key)
+        out.append(e)
+    missing = [n for g, d in NIGHTLY_DEFAULT.items() for k, n in d.items() if (g, k) not in seen]
+    return out, missing
 
 
 def engine_of(path):
@@ -257,6 +283,11 @@ def channel(spec, label, stem, branch):
             fname = f"orangecat-{m[1]}-{stem.split('-', 1)[1]}.ocm"
             files["ocm:" + m[1]] = (o, o.read_bytes(), None, fname)
             meta["ocm"].append(ocm_entry(o, "../../firmware/" + fname))
+        if branch == "nightly":                                     # (Round 34, the owner's decision 1) the Nightly's default set (NIGHTLY_DEFAULT); Standard and the RC as before
+            meta["ocm"], missing = nightly_ticks(meta["ocm"])
+            if missing:
+                print(f"::notice title=Nightly default set::the default set names {', '.join(missing)}, which this build does not carry: the page offers no box for "
+                      f"{'it' if len(missing) == 1 else 'them'} and ticks the rest", file=sys.stderr)
         if spec.get("ocp"):                                         # (the model picker) the master package of MACRO's models: the installer page packs the user's pick from it
             ocp_check(spec["ocp"], spec["manifest"])
             files["ocp"] = (Path(spec["ocp"]), Path(spec["ocp"]).read_bytes(), None, f"{stem.replace('melodee-', 'orangecat-plaits-')}.ocp")
