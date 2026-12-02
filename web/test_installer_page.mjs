@@ -311,6 +311,32 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
   assert.doesNotMatch(three.element("eng-opt-list").innerHTML, /FMBELL|AETHER|DDDD/, "the missing ones have no box");
   assert.match(three.element("install-what").textContent, /the engines WAVE, SUPERSAW, MIXTUR, X0X303 \(/, "the rest of the default set is ticked");
   assert.equal(three.element("go").disabled, false, "Install is ready");
+  // (Round 34, the coordinator's follow-up) a unit coming from Standard (the tail region; SHAPES, WHEEL, the models, DUB TAPE, the FX layer: 21 of 21) and the Nightly's default
+  // set: the models box is off, so the meter does not run; Install places the ticked set itself before any write and refuses it, naming SHAPES, WHEEL and the models as in the way.
+  // Nothing is written (no firmware, no run), nothing asked or removed. FMBELL, AETHER, DDDD get Session B's sizes as a fixture (the library has no rows for them yet)
+  const added = [[24, 1], [26, 2], [27, 1]].filter(([e]) => !PLACE.ENG_GEO_TAIL[e]);
+  for (const [e, n] of added) PLACE.ENG_GEO_TAIL[e] = {sectors: n, starts: 0x3FFFF};
+  const fromStd = (() => {
+    const starts = Array.from({length: 21}, () => ({state: 0, why: 0, engine: 0, length: 0})), effects = [], engines = [];
+    for (const [st, eng, len, fx] of [[1, 14, 24160], [5, 7, 2928], [17, 0, 36864, {id: 0x4D08, sectors: 9}], [18, 0, 12288, {id: 1, sectors: 3}], [2, 0, 8192, {id: 3, sectors: 2}]]) {
+      starts[st] = {state: 7, why: 0, engine: fx ? 127 : eng, length: len};
+      if (fx) effects.push({id: fx.id, kind: 1, version: [1, 0, 0], count: 1, state: 7, why: 0, start: st, sectors: fx.sectors, resident: false, uses: 0}); else engines.push({num: eng, src: 2, state: 7, start: st});
+    }
+    return {mod: {nstarts: 21, sectors: 18, lowOk: true, starts}, engines: {engines}, fx: {effects}};
+  })();
+  const four = boot(store(), {model: "FM-1", text: "FM-1_710010300"}, {...STD, releases: [STD], nightly: NL});
+  await answer(four, "standard.fwsc");
+  await toNightly(four);
+  four.unitReads.data = fromStd;
+  { let done = false; const c = four.element("go").listeners.click(); c.then(() => { done = true; });
+    for (let k = 0; k < 40 && !done; k++) { while (four.pending.length) { const q = four.pending.shift(); q.resolve({ok: true, arrayBuffer: async () => Uint8Array.from(Buffer.from(q.url)).buffer}); } await four.tick(); }
+    await c; }
+  for (const [e] of added) delete PLACE.ENG_GEO_TAIL[e];
+  assert.equal(four.runs.length + four.installs.length, 0, "refused before any write: " + four.element("status").textContent);
+  assert.equal(four.element("status").textContent, "Nothing was written: the modules you ticked do not fit beside SHAPES, WHEEL, MACRO MODELS, which the FM-1 holds. To make room, untick some of the ticked " +
+    "modules, or remove those from the FM-1 (tick their box and untick it again: Install then removes them, after asking).");
+  assert.equal(four.confirms.length, 0, "nothing asked");
+  assert.equal(four.element("go").disabled, false, "the page is unlocked again");
 }
 // d3. (Release 3 step 8b, the owner's decision) the FX layer module (kind 3, module id 3: GLITCH, TAPE STOP, SHUFFLE, FREEZE; two sectors) is NOT optional: it is listed under effects
 //     in DUB TAPE's box, which the template ticks; the reverb module stays in the optional box, unticked. Install sends DUB TAPE, then the FX layer, as what the list says they are
@@ -730,8 +756,9 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
         d.element("stage-fx-opt").checked = false; d.element("stage-fx-opt").listeners.change();
         d.element("stage-models").checked = false; d.element("stage-models").listeners.change();
         d.unitReads.data = other; await go(d);
-        assert.equal(d.runs.length, 1, d.element("status").textContent);
-        assert.equal(JSON.stringify(d.runs[0].untick), "[]", "nothing to remove: " + JSON.stringify(d.runs[0].untick));
+        // (Round 34) SHAPES has no place beside the PROPHET and WAVE the unit holds: refused before any write (it was written and refused after the firmware), they are named
+        assert.equal(d.runs.length, 0, d.element("status").textContent);
+        assert.match(d.element("status").textContent, /^Nothing was written: the modules you ticked do not fit beside PROPHET, WAVE, which the FM-1 holds\./, d.element("status").textContent);
         assert.ok(!d.confirms.some((c) => UNTICKED.test(c)) && !UNTICKED.test(d.element("install-what").textContent), "nothing named: " + d.element("install-what").textContent);
         // ... the SHAPES box unticked by the page (PROPHET ticked: one engine stage at a time) is not the player's untick: SHAPES in the unit is never named
         const sh = await openW();

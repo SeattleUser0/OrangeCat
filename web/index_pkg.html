@@ -167,7 +167,7 @@ const TEXT = {
     stageFx: "エフェクトモジュール", fxWhy: "このビルドのエフェクトモジュール（インサート、センド、マスター）。モジュールIDで入ります。エンジンのモジュールとは別に、空いている場所に入ります。",
     stageModels: "MACROのモデル", installModels: "MACROのモデル",
     modelsWhy: "VAはファームウェアに内蔵です。MACROのほかのモデルは、ここで選んで1つのモジュールにします（今日の15モデルにチェック済み）。ほかのモジュールと並べて入れる空きが必要で、リストの下の行がその空きを示します。入らないモデルを外すまでインストールは始まりません。",
-    modelsBuiltIn: "内蔵", modelsNoRoom: "モデルが入るまでインストールは待ちます。", modelsAfterFw: "（インストールが先に書き込むファームウェアでの配置です。いまのファームウェアのモジュール領域は{n}セクター、開始位置{s}個です。新しいファームウェアが入ったあとFM-1をもう一度読み、そのファームウェアが置く場所にだけモジュールを書き込みます。）",
+    modelsBuiltIn: "内蔵", modelsNoRoom: "モデルが入るまでインストールは待ちます。", fitBlocked: "何も書き込んでいません。チェックしたモジュールは、FM-1に入っている {names} の隣には入りません。空きを作るには、チェックしたモジュールを減らすか、それらをFM-1から消してください（そのボックスにチェックを入れてから外すと、インストールが確認のうえ消します）。", fitNone: "何も書き込んでいません。チェックしたモジュールはFM-1に入りません：{why} チェックしたモジュールを減らしてください。", modelsAfterFw: "（インストールが先に書き込むファームウェアでの配置です。いまのファームウェアのモジュール領域は{n}セクター、開始位置{s}個です。新しいファームウェアが入ったあとFM-1をもう一度読み、そのファームウェアが置く場所にだけモジュールを書き込みます。）",
     afterFwJunk: "いまFM-1に入っていて新しいファームウェアでは読み込まれず、上書きされることがあるモジュール: {names}。", unreadAt: "開始位置{n}の読めないモジュール",
     afterFwLow: "下の6セクターを使う配置です。FM-1はサンプルスロットを確保済みと答えているので、そこにレコードはなく、新しいファームウェアの最初の起動でモジュール用になります。そうならなかった場合は、ファームウェアを書いたあとモジュールは書かず、理由を表示します。",
     afterFwNoLow: "下の6セクターを使わない配置です。新しいファームウェアがそこを空けるのに必要なレコードストアの空きがあるとFM-1は答えていません（サンプルスロットが未確保）。使うには、FM-1でプロジェクトかパターンを消して再起動し、もう一度インストールしてください。",
@@ -287,7 +287,7 @@ const TEXT = {
     stageFx: "Effect modules", fxWhy: "The build's effect modules (insert, send, master). They go in by their module id, into a free place beside the engine modules.",
     stageModels: "MACRO models", installModels: "the MACRO models",
     modelsWhy: "VA is built into the firmware. The other models of MACRO come as one module you put together here: tick the models to install (today's fifteen are ticked). The module needs room beside the other modules; the line under the list says how much. Install does not start until the models fit.",
-    modelsBuiltIn: "built in", modelsNoRoom: "Install waits until the models fit.", modelsAfterFw: "(Placed for the firmware Install writes first: the FM-1's firmware now has a module area of {n} sectors and {s} starts. Once the new firmware is on, the page reads the FM-1 again and writes each module only where that firmware places it.)",
+    modelsBuiltIn: "built in", modelsNoRoom: "Install waits until the models fit.", fitBlocked: "Nothing was written: the modules you ticked do not fit beside {names}, which the FM-1 holds. To make room, untick some of the ticked modules, or remove those from the FM-1 (tick their box and untick it again: Install then removes them, after asking).", fitNone: "Nothing was written: the modules you ticked do not fit in the FM-1: {why} Untick some of them.", modelsAfterFw: "(Placed for the firmware Install writes first: the FM-1's firmware now has a module area of {n} sectors and {s} starts. Once the new firmware is on, the page reads the FM-1 again and writes each module only where that firmware places it.)",
     afterFwJunk: "In the FM-1 now, and not loaded by the new firmware (the page may write over them): {names}.", unreadAt: "a module at start {n} it cannot read",
     afterFwLow: "The plan uses the six low sectors: the FM-1 says its sample slot is claimed, so no record of its store lives there and the new firmware's first start gives them to the modules. If it does not, the page writes the firmware, then no module, and says why.",
     afterFwNoLow: "The plan leaves the six low sectors out: the FM-1 does not say its record store has the room the new firmware needs to free them (its sample slot is not claimed). To use them, delete a project or patterns on the FM-1, restart it and press Install again.",
@@ -585,6 +585,15 @@ function untickedMods(locked = false) {
 /* the unit as the meter and the planner see it: as read (unitView), less the unticked modules Install removes */
 const unitPlan = () => { const uv = unitView(); return uv && uv.mod ? PLACE.without(uv, untickedMods(writing)) : uv; };
 const untickNames = (list) => list.map((m) => m.name).join(", ");
+/* (Round 34) the ticked set (no models) on the unit as the planner sees it: "" when it can go in (as it stands, or after the rearrange or drop runSet asks for), else the refusal's words */
+function setFitRefusal() {
+  const st = PLACE.fromUnit(unitPlan());
+  if (!st) return "";
+  const mods = placeMods(0, true).map((m) => ({...m, current: unitHolds(st, m)})), a = PLACE.arrange(st, mods, {removable: removableFx()});
+  if (a.how === "asis" || a.how === "rearrange") return "";
+  const nm = (b) => b.kind === 4 ? FX_NAMES[b.mid] || "MACRO MODELS" : b.kind ? FX_NAMES[b.mid] || "EFFECT 0x" + (b.mid >>> 0).toString(16).toUpperCase() : ENG_NAMES[b.engine] || "ENGINE #" + b.engine;
+  return a.how === "blocked" ? t("fitBlocked").replace("{names}", a.blockers.map(nm).join(", ")) : t("fitNone").replace("{why}", PLACE.whyNot(st, a.plan.mods, a.plan));
+}
 const giveWayKey = () => JSON.stringify([fxTicked(true).map((x) => x.module_id), engTicked(true).map((x) => x.engine), pickedItems(), ["stage-mod", "stage-prophet", "stage-models"].map((id) => $(id).checked),
   /* (re-review) the unit by what makes its modules different (start, engine, sectors; an effect's start, kind, id, sectors, version), not by state, why or uses, which change between reads */
   unitState && unitState.mod ? [unitState.mod.starts.map((x, i) => x.state ? [i, x.engine, Math.ceil((x.length || 0) / 4096)] : null),
@@ -981,6 +990,10 @@ $("go").addEventListener("click", async () => {
 
     if (!u && !stages.firmware) { sayK("sNounit"); lockInstaller(false); return; }
     if (u && modelsOn && !(modelsRoom && modelsRoom.ok)) { say($("models-room").textContent); lockInstaller(false); return; }   /* (not modelsOk(): the box is disabled while the page is locked, which reads as ok) */
+    /* (Round 34, the coordinator's follow-up: the Nightly's default set on a unit from Standard wrote the firmware and the pack and then refused the modules, modBlocked) with the
+     * models box off the meter above does not run, so the ticked set is placed here, on the unit as read (or as the new firmware will read it, less the player's unticks: unitPlan),
+     * before a byte is written: "blocked" or "none" is refused, naming the modules in the way. Nothing is removed for it (the untick-remove rule is unchanged) */
+    if (u && !modelsOn && modules.length) { const why = setFitRefusal(); if (why) { say(why); lockInstaller(false); return; } }
     /* (Round 31, the review) the firmware of another layout goes first and the plan is the one the meter made for it: before a byte is written the owner is told which of the
      * unit's modules stop working and may be written over (by name), and what the plan assumes of the six low sectors */
     const uv = stages.firmware ? unitView() : null;
