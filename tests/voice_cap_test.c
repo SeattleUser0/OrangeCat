@@ -120,6 +120,42 @@ int main(void)
     voice_fx_on=1;chords(3);
     assert(sounding(VC_PROPHET)<=4u);
 
+#if OC_WAVE
+    /* (Round 34) WAVE x4 (the module registered: a stand-in header with the stereo flag, MACRO's VA standing in for its voices): a class of its own,
+     * capped while engaged at VC_CAP[VC_WAVE] (off, on), the released voices first, every track keeping a voice; without the module: no class */
+    {
+        static fw_mod_hdr_t wave_hdr = { .cost = FW_MOD_COST_STEREO };
+        wave_hdr.state_size = eng_state_size(ENGI_MACRO);           /* (the arena gives the stand-in what MACRO takes) */
+        const engine_t *was = ENGINES[ENGI_WAVE];
+        fresh(ENGI_MACRO,va);
+        for(unsigned p=0;p<NPART;p++)trk[p].engine=trk[p].eng_req=ENGI_WAVE;
+        ENGINES[ENGI_WAVE]=ENGINES[ENGI_MACRO];
+        assert(voice_class(&trk[0])==VC_N);                       /* not registered: no class */
+        eng_mod[ENGI_WAVE]=&wave_hdr;
+        assert(voice_class(&trk[0])==VC_WAVE);
+        chords(2);
+        assert(!vc_steals[VC_WAVE]);                              /* not engaged: the shared budget alone */
+        fresh(ENGI_MACRO,va);
+        for(unsigned p=0;p<NPART;p++)trk[p].engine=trk[p].eng_req=ENGI_WAVE;
+        voice_cost_half(1,1);voice_cost_half(1,1);assert(vc_on);
+        chords(3);
+        assert(sounding(VC_WAVE)<=VC_CAP[VC_WAVE][0] && vc_steals[VC_WAVE]);
+        voice_fx_on=1;chords(3);
+        assert(sounding(VC_WAVE)<=VC_CAP[VC_WAVE][1]);
+        fresh(ENGI_MACRO,va);                                      /* the released voice goes first (a cap of 3 set) */
+        for(unsigned p=0;p<NPART;p++)trk[p].engine=trk[p].eng_req=ENGI_WAVE;
+        vc_cap[VC_WAVE][0]=3;
+        voice_cost_half(1,1);voice_cost_half(1,1);
+        for(unsigned p=0;p<3u;p++)trk_note_on(&trk[p],48u+p,100);
+        trk_note_off(&trk[0],48u);
+        trk_note_on(&trk[3],60u,100);
+        assert(trk[0].v[0].stage==4u);
+        for(unsigned p=1;p<NPART;p++)assert(trk[p].v[0].gate && trk[p].v[0].stage!=4u);
+        vc_cap[VC_WAVE][0]=0;
+        eng_mod[ENGI_WAVE]=0;ENGINES[ENGI_WAVE]=was;
+    }
+#endif
+
     /* UNISON (a cap of 3 set): the extra voices find no room past the cap (refused, nothing taken); the lead voice does */
     fresh(ENGI_MACRO,mallet);
     vc_cap[VC_MODAL][0]=3;
@@ -236,6 +272,6 @@ int main(void)
     assert(!vc_on);
     audio_worker_online=1;
 
-    printf("Cost caps: MODAL 3 / 2, FM6 16 / 15, the Prophet 6 / 4 while engaged; released voices first; VA untouched; released after a second; never on one core: OK\n");
+    printf("Cost caps: MODAL 3 / 2, FM6 16 / 15, the Prophet 6 / 4, WAVE (Round 34) its own class while engaged; released voices first; VA untouched; released after a second; never on one core: OK\n");
     return 0;
 }

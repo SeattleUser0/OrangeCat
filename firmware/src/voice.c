@@ -272,11 +272,13 @@ static void voice_capacity_kill(voice_t *v)
  * Engaged by the halves' cost (audio.c voice_cost_half), not always: two halves in a row over VC_ON (80 % of the half, under the
  * overload shed's 85 %) engage them; they stay while the halves pass VC_KEEP (70 %), and let go after VC_HOLD halves under it (about a second). Only
  * with CPU1 online (the caps were measured on two cores; one core keeps its own budget). Not the SAFETY shed: it stays as it was. */
-enum { VC_MODAL, VC_FM6, VC_PROPHET, VC_N };
+enum { VC_MODAL, VC_FM6, VC_PROPHET, VC_WAVE, VC_N };   /* (Round 34) VC_WAVE: the WAVE module (engine 32), stereo or mono */
 static const uint8_t VC_CAP[VC_N][3] = {        /* voices at once: the shared effects off, on (the largest that holds on the unit; Release 2: the on column re-measured with the buses beside the next block, Flash 64: 3c5d103 + OC_CORE_STATS) */
     {3, 2, 2},                                  /* MODAL: four MALLET tracks, p99 2,720 off at 3 (4: 3,424), 2,816 on at 2 (3: 3,072; Release 1: 1 on) */
     {16, 15, 15},                               /* FM6: none holds four tracks (1 voice: p99 3,008, the note-ons); not in Orange Cat's set */
     {6, 4, 4},                                  /* the Prophet: p99 2,752 at 6 off (7: 3,136), 2,720 on at 4 (5: 3,040; Release 1: 3 on) */
+    {4, 3, 3},                                  /* (Round 34, the owner: "WAVE ships with stereo on ... never late halves") WAVE: PROVISIONAL, set from the four-track
+                                                 * runs in stereo on its heaviest presets (KEYS, S&H SWARM, PAD; captures/r34) */
 };
 #define VC_ONE 8u                               /* the cap counts the fades in eighths of a voice's half: a sounding voice 8 ... */
 #define VC_FADE_N 16u                           /* ... a stolen MODAL voice renders VC_FADE_N of the half's 128 samples (track_render_audio): 1; the others' fade is a block (32): 2 */
@@ -298,6 +300,10 @@ static uint32_t voice_class(const track_t *t)   /* VC_N: none */
 #endif
     if (MELODEE_FM6 && t->engine == ENGI_FM6)
         return VC_FM6;
+#if OC_WAVE
+    if (t->engine == ENGI_WAVE && eng_mod[ENGI_WAVE])   /* (Round 34) the WAVE module: its voices cost the most of any engine's in stereo (fm1hw table --set wave) */
+        return VC_WAVE;
+#endif
     if (t->engine == ENGI_PROPHET)
         return VC_PROPHET;
     return VC_N;
