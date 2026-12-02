@@ -565,11 +565,12 @@ module_host_candidates_b() {                      # (engines-b, Session B) op1r'
         step "$E (op1r's through the glue, or X0X's) as a candidate module (OC_CANDIDATES build): registration in its proposed slot, every preset, its pages and knobs, tests/golden_modules.txt" \
             "$OUT/module_host_${e}_test" tests/golden_modules.txt
     done
-    for e in wave; do                              # (wave-engine) WAVE in the shipping build (OC_WAVE, the build set's)
-        $CC -c -O2 $FW -Itools/module -o "$OUT/module_ship_${e}_tu.o" tests/module_host_${e}_tu.c || { fail "compile tests/module_host_${e}_tu.c"; return 1; }
-        $CC -O2 $FW -DCAND_ENGINE=ENGI_WAVE -o "$OUT/module_ship_${e}_test" tests/module_host_cand_test.c "$OUT/module_ship_${e}_tu.o" -lm ||
+    for e in wave; do                              # (wave-engine) WAVE in the mono build (OC_WAVE, the build set's; (Round 34) OC_STEREO pinned off: the shipping
+        # build is stereo since Round 34 (tools/orangecat_engines.sh) and has its own step below (tests/golden_wave_stereo.txt); this one keeps the mono lines)
+        $CC -c -O2 $FW -UOC_STEREO -DOC_STEREO=0 -Itools/module -o "$OUT/module_ship_${e}_tu.o" tests/module_host_${e}_tu.c || { fail "compile tests/module_host_${e}_tu.c"; return 1; }
+        $CC -O2 $FW -UOC_STEREO -DOC_STEREO=0 -DCAND_ENGINE=ENGI_WAVE -o "$OUT/module_ship_${e}_test" tests/module_host_cand_test.c "$OUT/module_ship_${e}_tu.o" -lm ||
             { fail "compile tests/module_host_cand_test.c (wave)"; return 1; }
-        step "WAVE (Orange Cat's wavetable engine, engine 32) as a module: its slot, registration, the presets as the goldens, pages and knobs" \
+        step "WAVE (Orange Cat's wavetable engine, engine 32) as a module, mono build: its slot, registration, the presets as the goldens, pages and knobs" \
             "$OUT/module_ship_${e}_test" tests/golden_modules.txt
     done
     # (wave-engine) the same in a build with the stereo lane (OC_STEREO, docs/candidates/wave_stereo.md): WAVE's own lines (tests/golden_wave_stereo.txt: its unison spread
