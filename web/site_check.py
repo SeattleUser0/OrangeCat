@@ -3,12 +3,16 @@
 # Copyright (C) 2026 Kerem Kilic (Ellic Studio)
 # Revisions:
 # (Orange Cat 0.14.2) the web app: webapp/app/ in Standard and in the list, webapp/nightly-app/ with the Nightly
+# (Round 34) --compare-added: Standard may gain modules of its own build (tools/orangecat_site.py standard-modules), nothing else
 # (Orange Cat 0.13.6) first version: the dry run of the site build (file list and sizes of both channels) and the proof that Standard did not change
 """Look at a built site before it is deployed.
 
   web/site_check.py SITE --list                  the files and sizes of both channels, as text (the pages job puts it on the run page)
   web/site_check.py SITE --snapshot FILE         write the checksums of everything Standard is made of
   web/site_check.py SITE --compare FILE          exit 1 and name every file that differs from that snapshot
+  web/site_check.py SITE --compare-added FILE    (Round 34) the same, except that Standard's entry (release.json, and the same entry in releases.json) may gain
+                                                 module entries ("ocm") and the models' master ("ocp") whose files are new, with those files and their set
+                                                 manifests; every other Standard file unchanged, nothing gone. Prints what was added
 
 Standard is: firmware/release.json, releases.json, rc.json, every package, pack, module and set manifest those name, webapp/editor/, webapp/app/ (0.14.2), and webapp/manual/
 without its nightly/ folder. The installer page (webapp/installer/index.html) is not in it: a Nightly publish makes the page again, with this
@@ -16,6 +20,7 @@ branch's page code (the stable files it offers are the same).
 """
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -72,6 +77,64 @@ def compare(site, baseline):
     return problems
 
 
+def canon_sha(obj):
+    """sha() of a JSON value as a file holding it would hash"""
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def compare_added(site, baseline):
+    """(Round 34) (problems, added): compare() that lets Standard's entry gain modules. A module or master is "added" when its file is not in the snapshot;
+    release.json (and the entry of the same version in releases.json) less the added entries must hash as the snapshot did"""
+    site = Path(site)
+    now = snapshot(site)
+    new = set(now) - set(baseline)
+    problems = [f"gone: {rel}" for rel in baseline if rel not in now]
+    rel = json_of(site, "release.json") or {}
+    version = rel.get("version")
+    added, allowed = [], set()
+
+    def is_new(ref):
+        return "firmware/" + Path(ref).name in new
+
+    def reduced(entry, note):
+        e = dict(entry)
+        for o in e.get("ocm", []):
+            if is_new(o["url"] if isinstance(o, dict) else o):
+                if note:
+                    name = Path(o["url"] if isinstance(o, dict) else o).name
+                    added.append(name)
+                    allowed.add("firmware/" + name)
+                    m = re.fullmatch(r"orangecat-([a-z0-9]+)-.*\.ocm", name)
+                    if m:
+                        allowed.add(f"firmware/orangecat-{version}.{m[1]}.set.json")
+        e["ocm"] = [o for o in e.get("ocm", []) if not is_new(o["url"] if isinstance(o, dict) else o)]
+        if "ocm" not in entry:
+            del e["ocm"]
+        if e.get("ocp") and is_new(e["ocp"]):
+            if note:
+                added.append(Path(e["ocp"]).name)
+                allowed.add("firmware/" + Path(e["ocp"]).name)
+            del e["ocp"]
+        return e
+
+    for name in ("release.json", "releases.json"):
+        key = "firmware/" + name
+        if key not in baseline or key not in now or now[key] == baseline[key]:
+            continue
+        data = json_of(site, name)
+        if name == "release.json":
+            ok = canon_sha(reduced(data, True)) == baseline[key]
+        else:
+            ok = isinstance(data, list) and canon_sha([reduced(e, False) if e.get("version") == version else e for e in data]) == baseline[key]
+        if not ok:
+            problems.append(f"changed: {key} (more than added modules)")
+    problems += [f"changed: {r}" for r, h in baseline.items() if r in now and now[r] != h and r not in ("firmware/release.json", "firmware/releases.json")]
+    problems += [f"new: {r} (not an added module of Standard)" for r in sorted(new - allowed)]
+    if rel and (json_of(site, "releases.json") or [rel])[0] != rel:
+        problems.append("changed: firmware/releases.json (its first entry is not release.json's)")
+    return problems, added
+
+
 def listing(site):
     site = Path(site)
     lines = []
@@ -122,6 +185,10 @@ if __name__ == "__main__":
     elif mode == "--compare":
         bad = compare(site, json.loads(Path(sys.argv[3]).read_text()))
         print("\n".join(bad) if bad else "Standard is unchanged")
+        sys.exit(1 if bad else 0)
+    elif mode == "--compare-added":
+        bad, added = compare_added(site, json.loads(Path(sys.argv[3]).read_text()))
+        print("\n".join(bad) if bad else "Standard is unchanged" + (" but for what was added: " + ", ".join(added) if added else " (nothing added)"))
         sys.exit(1 if bad else 0)
     else:
         sys.exit(__doc__)

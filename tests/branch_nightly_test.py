@@ -3,6 +3,7 @@
 # Copyright (C) 2026 Kerem Kilic (Ellic Studio)
 # Revisions:
 # (Orange Cat 0.13.6) first version: a branch build published as the Nightly channel of the stable site, Standard untouched
+# (Round 34) StandardModules: tools/orangecat_site.py standard-modules and web/site_check.py --compare-added (Standard gains modules of its own build, nothing else)
 """Orange Cat 0.13.6: the workflow input publish_nightly. A fake artifact (a firmware, a pack, two modules, a manifest) is published as the Nightly channel
 of a copy of the stable site, the way the pages job does it (web/mirror_site.py, tools/orangecat_site.py nightly, web/site_check.py):
 
@@ -308,6 +309,168 @@ class BranchNightly(unittest.TestCase):
         self.publish()
         (self.site / "firmware/orangecat-0.6.2.pak").write_bytes(b"x")
         self.assertEqual(site_check.compare(self.site, json.loads((self.r / "base.json").read_text())), ["changed: firmware/orangecat-0.6.2.pak"])
+
+
+class StandardModules(unittest.TestCase):
+    """(Round 34) Standard 0.17.0's page did not offer its own build's MACRO models module. The published site (Standard with SHAPES and the Prophet, and a Nightly) gains
+    the models module and its master package of the build that made Standard: the given firmware, pack and modules must be Standard's byte for byte, nothing of Standard
+    or of the Nightly changes, and site_check --compare-added takes exactly that addition and refuses anything else"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        r = cls.r = Path(cls._tmp.name)
+        cls.art = art = r / "art"                       # the packages artifact of the main run that built Standard
+        art.mkdir()
+        cls.fw = fake.package(art / "orangecat-0.6.2-abc1234.fwsc", "FM-1_900")
+        cls.pak = fake.pak(art / "orangecat-0.6.2-abc1234.pak")
+        cls.sh = fake.ocm(art / "orangecat-shapes-0.6.2-abc1234.ocm")
+        cls.pr = fake.ocm(art / "orangecat-prophet-0.6.2-abc1234.ocm", engine=19)
+        cls.mdl = fake.fx_ocm(art / "orangecat-plaits-0.6.2-abc1234.ocm", engine_word=8 | 4 << 8, name=b"MODELS")
+        cls.dub = fake.fx_ocm(art / "orangecat-dub-0.6.2-abc1234.ocm")
+        cls.ocp = fake.ocp(art / "orangecat-plaits-0.6.2-abc1234.ocp")
+        cls.mf = fake.manifest(art / "orangecat-0.6.2-abc1234.manifest.json")
+        cls.live = r / "live"                           # the published site: Standard (no models), then a branch's Nightly beside it
+        orangecat_site.main(cls.fw, "0.6.2", cls.live, cls.pak, [cls.sh, cls.pr], cls.mf)
+        b = r / "branch"
+        b.mkdir()
+        orangecat_site.nightly(cls.live, fake.package(b / "orangecat-0.6.3-a6c6d6b.fwsc", "FM-1_900"), BRANCH, SHA, BUILT, FWV,
+                               fake.pak(b / "orangecat-0.6.3-a6c6d6b.pak"), [fake.ocm(b / "orangecat-shapes-0.6.3-a6c6d6b.ocm"),
+                               fake.fx_ocm(b / "orangecat-plaits-0.6.3-a6c6d6b.ocm", engine_word=8 | 4 << 8, name=b"MODELS")],
+                               fake.manifest(b / "orangecat-0.6.3-a6c6d6b.manifest.json"), fake.ocp(b / "orangecat-plaits-0.6.3-a6c6d6b.ocp"))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def setUp(self):
+        self.site = self.r / "site"
+        shutil.rmtree(self.site, ignore_errors=True)
+        shutil.copytree(self.live, self.site)
+        self.base = site_check.snapshot(self.site)
+
+    def files(self):
+        return {str(p.relative_to(self.site)): p.read_bytes() for p in sorted(self.site.rglob("*")) if p.is_file()}
+
+    def add(self, **kw):
+        a = dict(package=self.fw, pak=self.pak, manifest=self.mf, ocms=[self.sh, self.pr, self.mdl], ocp=self.ocp)
+        a.update(kw)
+        return orangecat_site.standard_modules(self.site, a["package"], a["pak"], a["manifest"], a["ocms"], a["ocp"])
+
+    def meta(self):
+        return json.loads(re.search(r"^const meta = (\{.*\});$", (self.site / "webapp/installer/index.html").read_text(), re.M)[1])
+
+    def test_standard_gains_the_models_and_nothing_else_changes(self):
+        before, page = self.files(), self.meta()
+        self.assertEqual(self.add(), ["plaits"])
+        after = self.files()
+        new = sorted(set(after) - set(before))
+        self.assertEqual(new, ["firmware/orangecat-0.6.2.plaits.set.json", "firmware/orangecat-plaits-0.6.2.ocm", "firmware/orangecat-plaits-0.6.2.ocp"])
+        self.assertEqual(sorted(set(before) - set(after)), [], "nothing gone")
+        changed = sorted(k for k in before if before[k] != after[k])
+        self.assertEqual(changed, ["firmware/release.json", "firmware/releases.json", "webapp/installer/index.html"], "Standard's files, the Nightly's, the editors and apps are byte for byte")
+        self.assertEqual(after["firmware/orangecat-plaits-0.6.2.ocm"], self.mdl.read_bytes())
+        self.assertEqual(after["firmware/orangecat-plaits-0.6.2.ocp"], self.ocp.read_bytes())
+        old, rel = json.loads(before["firmware/release.json"]), json.loads(after["firmware/release.json"])
+        self.assertEqual(rel["ocp"], "../../firmware/orangecat-plaits-0.6.2.ocp")
+        self.assertEqual(rel["ocm"][0], {"url": "../../firmware/orangecat-plaits-0.6.2.ocm", "kind": 4, "module_id": 0x4D08, "sectors": 3, "name": "MACRO MODELS"})
+        self.assertEqual({k: v for k, v in rel.items() if k != "ocp"} | {"ocm": rel["ocm"][1:]}, old)
+        m = self.meta()
+        self.assertEqual(m["nightly"], page["nightly"], "the page's Nightly entry is the one it was")
+        self.assertEqual((m["ocp"], m["ocm"], m["releases"][0]["ocp"]), (rel["ocp"], rel["ocm"], rel["ocp"]), "the page's Standard entry has the models' master and module")
+        bad, added = site_check.compare_added(self.site, self.base)
+        self.assertEqual((bad, added), ([], ["orangecat-plaits-0.6.2.ocm", "orangecat-plaits-0.6.2.ocp"]))
+        self.assertNotEqual(site_check.compare(self.site, self.base), [], "--compare (unchanged) still names the change")
+
+    def refused(self, **kw):
+        before = self.files()
+        with self.assertRaises(SystemExit) as e:
+            self.add(**kw)
+        self.assertEqual(self.files(), before, "nothing written")
+        return str(e.exception)
+
+    def test_another_firmware_is_refused(self):
+        other = fake.package(self.r / "orangecat-0.6.2-fff0000.fwsc", "FM-1_901")
+        self.assertIn("not Standard's firmware", self.refused(package=other))
+
+    def test_another_pack_is_refused(self):
+        raw = bytearray(self.pak.read_bytes())
+        raw[-1] ^= 1
+        (self.r / "changed.pak").write_bytes(raw)
+        self.assertIn("not Standard's pack", self.refused(pak=self.r / "changed.pak"))
+
+    def test_a_dropped_or_changed_module_of_standard_is_refused(self):
+        self.assertIn("prophet is not given", self.refused(ocms=[self.sh, self.mdl]))
+        d = self.r / "chg"
+        d.mkdir(exist_ok=True)
+        chg = fake.ocm(d / "orangecat-shapes-0.6.2-abc1234.ocm", engine=15)
+        self.assertIn("is not Standard's", self.refused(ocms=[chg, self.pr, self.mdl]))
+
+    def test_a_set_that_does_not_belong_together_is_refused(self):
+        d = self.r / "bad"
+        d.mkdir(exist_ok=True)
+        bad = fake.fx_ocm(d / "orangecat-plaits-0.6.2-abc1234.ocm", engine_word=8 | 4 << 8, iface=0x1234)
+        self.refused(ocms=[self.sh, self.pr, bad])
+        self.refused(ocp=fake.ocp(d / "orangecat-plaits-0.6.2-abc1234.ocp", phash=0x1111))
+        self.assertIn("goes with its master", self.refused(ocp=None))
+        self.assertIn("nothing to add", self.refused(ocms=[self.sh, self.pr], ocp=None))
+
+    def test_dub_tape_is_taken_the_same_way(self):
+        self.assertEqual(self.add(ocms=[self.sh, self.pr, self.dub], ocp=None), ["dub"])
+        rel = json.loads((self.site / "firmware/release.json").read_text())
+        self.assertEqual(rel["ocm"][0], {"url": "../../firmware/orangecat-dub-0.6.2.ocm", "kind": 1, "module_id": 1, "sectors": 3, "name": "DUB TAPE"})
+        self.assertEqual(site_check.compare_added(self.site, self.base), ([], ["orangecat-dub-0.6.2.ocm"]))
+
+    def test_compare_added_refuses_any_other_change(self):
+        self.add()
+        rj, rs = self.site / "firmware/release.json", self.site / "firmware/releases.json"
+        good, good_rs = rj.read_text(), rs.read_text()
+        for change in (lambda d: d.update(product="FM-1_901"), lambda d: d.update(pak="../../firmware/orangecat-0.6.2.pak?x"),
+                       lambda d: d["ocm"].pop(1), lambda d: d["ocm"].reverse(), lambda d: d.update(extra=1)):
+            for both in (False, True):                  # release.json alone, and release.json with the same entry in releases.json (each check on its own)
+                d = json.loads(good)
+                change(d)
+                rj.write_text(json.dumps(d))
+                if both:
+                    rs.write_text(json.dumps([d] + json.loads(good_rs)[1:]))
+                self.assertNotEqual(site_check.compare_added(self.site, self.base)[0], [], d)
+                rs.write_text(good_rs)
+        rj.write_text(good)
+        self.assertEqual(site_check.compare_added(self.site, self.base)[0], [])
+        d = json.loads(good_rs)
+        d[0]["ocm"] = d[0]["ocm"][:1]
+        rs.write_text(json.dumps(d))
+        self.assertNotEqual(site_check.compare_added(self.site, self.base)[0], [], "releases.json's Standard entry lost a module")
+        d = json.loads(good_rs) + [{"version": "0.5.0", "product": "FM-1_900", "pkg": {"dual": "../../firmware/melodee-0.5.0.fwsc"}}]
+        rs.write_text(json.dumps(d))
+        self.assertNotEqual(site_check.compare_added(self.site, self.base)[0], [], "releases.json gained another release")
+        rs.write_text(good_rs)
+        for rel in ("firmware/orangecat-shapes-0.6.2.ocm", "firmware/orangecat-0.6.2.pak", "firmware/melodee-0.6.2.fwsc", "firmware/orangecat-0.6.2.shapes.set.json",
+                    "webapp/editor/index.html", "webapp/app/app.js"):
+            f = self.site / rel
+            data = f.read_bytes()
+            f.write_bytes(b'{"x": 1}' if f.suffix == ".json" else data + b" ")     # (a .json file is hashed by its content)
+            self.assertIn(f"changed: {rel}", site_check.compare_added(self.site, self.base)[0])
+            f.unlink()
+            self.assertIn(f"gone: {rel}", site_check.compare_added(self.site, self.base)[0])
+            f.write_bytes(data)
+        (self.site / "firmware/orangecat-0.6.2.stray.set.json").write_text("{}")
+        self.assertNotEqual(site_check.compare_added(self.site, self.base)[0], [], "a new Standard file that no added module names")
+        (self.site / "firmware/orangecat-0.6.2.stray.set.json").unlink()
+        self.assertEqual(site_check.compare_added(self.site, self.base)[0], [])
+
+    def test_the_command_line(self):
+        a = [sys.executable, str(ROOT / "tools/orangecat_site.py"), "standard-modules", str(self.site), "--package", str(self.fw), "--pak", str(self.pak),
+             "--manifest", str(self.mf), "--ocm", str(self.sh), "--ocm", str(self.pr), "--ocm", str(self.mdl), "--ocp", str(self.ocp)]
+        r = subprocess.run(a, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        snap = self.r / "snap.json"
+        snap.write_text(json.dumps(self.base))
+        r = subprocess.run([sys.executable, str(ROOT / "web/site_check.py"), str(self.site), "--compare-added", str(snap)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("orangecat-plaits-0.6.2.ocm, orangecat-plaits-0.6.2.ocp", r.stdout)
+        r = subprocess.run([sys.executable, str(ROOT / "web/site_check.py"), str(self.site), "--compare", str(snap)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, "--compare is as it was")
 
 
 if __name__ == "__main__":

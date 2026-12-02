@@ -27,6 +27,16 @@ screenshots need tools/manual_shots.py, and the manual still describes Melodee.
   Nightly entry (branch, commit, firmware version string, build date). The pack and modules are served as firmware/orangecat-nightly.pak and
   firmware/orangecat-NAME-nightly.ocm, the firmware as firmware/melodee-nightly.fwsc, the sets for the card as firmware/orangecat-nightly.*.set.json.
 
+  tools/orangecat_site.py standard-modules SITE_DIR --package FILE --pak FILE --manifest FILE --ocm FILE ... [--ocp FILE]
+
+  (Round 34) The third form adds modules to the Standard channel of a copy of the published site (web/mirror_site.py, with the Nightly), from the build that
+  made that Standard (its packages artifact): the installer page is made again with Standard's kept release entry plus the given modules (and the models'
+  master package), the Nightly carried forward unchanged. Before anything is written it refuses unless the given firmware is byte for byte Standard's,
+  the given pack is Standard's, every module Standard offers is given and is byte for byte the site's (its entry unchanged), and the set belongs together
+  (make_site.py check_set, ocp_check). Only additions: nothing of Standard is changed or dropped. The editor, the app and the manual are not written.
+  It is the fix for a shipped Standard whose page did not offer a module of its own build (0.17.0: the MACRO models module, which an owner who removed
+  it could not install again from the page).
+
 Revisions:
 # (Orange Cat 0.11.2) the installer page installs firmware, pack and module in one go
   0.13.6: "nightly": a branch build as the Nightly channel of the published site (workflow input publish_nightly).
@@ -35,7 +45,9 @@ Revisions:
   0.14.2: the web app (web/app) at webapp/app/ beside the installer and the editor; a Nightly publish puts the branch's app at
           webapp/nightly-app/ (Standard's app is left as it is, as the editor is).
   0.16.1: the pages' Controls link follows the published layout (link_controls): ../app/controls.html was a 404 after a Nightly publish.
+  Round 34: "standard-modules": modules of Standard's own build added to the published Standard (workflow input standard_modules_run), nothing else changed.
 """
+import json
 import re
 import shutil
 import sys
@@ -137,8 +149,112 @@ def nightly(out, package, branch, commit, built_at, fw_version, pak=None, ocms=(
     print(f"site: {out}: Nightly {branch} {commit[:7]} {fw_version}")
 
 
+MOD_NAME = re.compile(r"orangecat-([a-z0-9]+)-.*\.ocm")
+
+
+def _nightly_state(site):
+    """the Nightly's files (nightly.json, every file it names, its set manifests, webapp/nightly-*, the manual's nightly/) by their bytes"""
+    site = Path(site)
+    out = {}
+    for p in sorted(site.rglob("*")):
+        rel = str(p.relative_to(site))
+        if p.is_file() and ("nightly" in p.name or rel.startswith(("webapp/nightly-", "webapp/manual/nightly/"))):
+            out[rel] = p.read_bytes()
+    return out
+
+
+def _page_meta(site):
+    page = Path(site) / "webapp/installer/index.html"
+    m = re.search(r"^const meta = (\{.*\});$", page.read_text(encoding="utf-8"), re.M) if page.is_file() else None
+    return json.loads(m[1]) if m else None
+
+
+def standard_modules(out, package, pak, manifest, ocms, ocp=None):
+    """(Round 34) add modules of Standard's own build to the published Standard of a mirrored site (Standard + Nightly); see the module's doc. Every check runs
+    before the first write; returns the names of the added modules"""
+    out = Path(out)
+    fw = out / "firmware"
+
+    def refuse(msg):
+        raise SystemExit(f"standard-modules: {msg}; nothing was written")
+
+    if not (fw / "release.json").is_file():
+        refuse(f"{out} has no firmware/release.json (not a mirror of the published site)")
+    rel = json.loads((fw / "release.json").read_text())
+    version = rel["version"]
+    v = re.sub(r"[^A-Za-z0-9.-]", "-", version)
+    std_fw = fw / Path(rel["pkg"]["dual"]).name
+    if not std_fw.is_file() or std_fw.read_bytes() != Path(package).read_bytes():
+        refuse(f"{package} is not Standard's firmware ({std_fw.name}): the modules must come from the build that made Standard")
+    if not rel.get("pak") or not (fw / Path(rel["pak"]).name).is_file():
+        refuse("Standard offers no pack")
+    if (fw / Path(rel["pak"]).name).read_bytes() != Path(pak).read_bytes():
+        refuse(f"{pak} is not Standard's pack ({Path(rel['pak']).name})")
+    given = {}
+    for o in map(Path, ocms):
+        m = MOD_NAME.fullmatch(o.name)
+        if not m:
+            refuse(f"{o}: a module package is named orangecat-NAME-VERSION[-COMMIT].ocm")
+        if m[1] in given:
+            refuse(f"two modules named {m[1]}")
+        given[m[1]] = o
+    have = {}
+    for e in rel.get("ocm", []):
+        m = MOD_NAME.fullmatch(Path(make_site.ocm_url(e)).name)
+        if not m:
+            refuse(f"Standard's module {make_site.ocm_url(e)} is not named orangecat-NAME-VERSION.ocm")
+        have[m[1]] = fw / Path(make_site.ocm_url(e)).name
+    for name, path in have.items():
+        if name not in given:
+            refuse(f"Standard's module {name} is not given (only additions: every module Standard offers is given again)")
+        if not path.is_file() or path.read_bytes() != given[name].read_bytes():
+            refuse(f"{given[name]} is not Standard's {path.name}")
+    added = sorted(set(given) - set(have))
+    if rel.get("ocp"):
+        site_ocp = fw / Path(rel["ocp"]).name
+        if not ocp or not site_ocp.is_file() or site_ocp.read_bytes() != Path(ocp).read_bytes():
+            refuse(f"Standard offers the models' master {site_ocp.name}: give it again, byte for byte")
+    models = [n for n in given if (make_site.fx_info(given[n]) or (0,))[0] == 4]
+    if ocp and not models:
+        refuse("a master package (--ocp) goes with the models module (orangecat-plaits-*.ocm)")
+    if any(n in added for n in models) and not ocp:
+        refuse("the models module goes with its master package (--ocp): the page packs the pick from it")
+    if not added and (not ocp or rel.get("ocp")):
+        refuse("nothing to add: every module given is offered already")
+    make_site.check_set(pak, list(given.values()), manifest)            # (raises: the pack, the modules and the firmware's manifest belong together)
+    if ocp:
+        make_site.ocp_check(ocp, manifest)
+    # the entries make_site.main will write, in its order: Standard's own must come out as they are published
+    entries = [(n, make_site.ocm_entry(p, f"../../firmware/orangecat-{n}-{v}.ocm")) for n, p in
+               ((MOD_NAME.fullmatch(p.name)[1], p) for p in sorted(map(Path, ocms)))]
+    if [e for n, e in entries if n in have] != list(rel.get("ocm", [])):
+        refuse("Standard's module entries would not be written as published (an entry or their order differs): " + json.dumps([e for n, e in entries if n in have]))
+    info = json.loads(Path(manifest).read_text())
+    for choice in ["pack"] + list(have):                                # Standard's set manifests are written again: they must say what they say now
+        sf = fw / f"orangecat-{v}.{choice}.set.json"
+        files = {"pak": f"orangecat-{v}.pak", "fwsc": std_fw.name, **({"ocm": [f"orangecat-{choice}-{v}.ocm"]} if choice != "pack" else {})}
+        if sf.is_file() and json.loads(sf.read_text()) != {**info, "files": files}:
+            refuse(f"{sf.name} would change (the manifest is not the one Standard's sets were made with)")
+    night, night_page = _nightly_state(out), (_page_meta(out) or {}).get("nightly")
+    make_site.main(std_fw, version, out, installer_only=True, keep_release=True, pak=pak, ocms=list(given.values()), manifest=manifest, ocp=ocp)
+    link_controls(out, ("webapp/installer/index.html",))                # (the installer only: the editors and the apps are the published ones)
+    if _nightly_state(out) != night:
+        raise SystemExit("standard-modules: the Nightly's files changed (do not deploy this site)")
+    if night_page is not None and _page_meta(out).get("nightly") != night_page:
+        raise SystemExit("standard-modules: the page's Nightly entry changed (do not deploy this site)")
+    print(f"site: {out}: Standard {version} gains " + ", ".join(added + (["the models' master package"] if ocp and not rel.get("ocp") else [])))
+    return added
+
+
 if __name__ == "__main__":
     import argparse
+    if sys.argv[1:2] == ["standard-modules"]:
+        ap = argparse.ArgumentParser(prog="orangecat_site.py standard-modules")
+        ap.add_argument("out"); ap.add_argument("--package", required=True); ap.add_argument("--pak", required=True); ap.add_argument("--manifest", required=True)
+        ap.add_argument("--ocm", action="append", default=[]); ap.add_argument("--ocp")
+        a = ap.parse_args(sys.argv[2:])
+        standard_modules(a.out, a.package, a.pak, a.manifest, a.ocm, a.ocp)
+        sys.exit(0)
     if sys.argv[1:2] == ["nightly"]:
         ap = argparse.ArgumentParser(prog="orangecat_site.py nightly")
         ap.add_argument("out"); ap.add_argument("--package", required=True); ap.add_argument("--branch", required=True)
