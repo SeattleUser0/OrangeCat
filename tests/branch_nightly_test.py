@@ -423,22 +423,27 @@ class StandardModules(unittest.TestCase):
 
     def test_compare_added_refuses_any_other_change(self):
         self.add()
-        rj = self.site / "firmware/release.json"
-        good = rj.read_text()
-        for change in (lambda d: d.update(version="0.6.3"), lambda d: d.update(pak="../../firmware/orangecat-0.6.2.pak?x"),
-                       lambda d: d["ocm"].pop(1), lambda d: d["ocm"].reverse(), lambda d: d.update(product="FM-1_901")):
-            d = json.loads(good)
-            change(d)
-            rj.write_text(json.dumps(d))
-            self.assertNotEqual(site_check.compare_added(self.site, self.base)[0], [], d)
+        rj, rs = self.site / "firmware/release.json", self.site / "firmware/releases.json"
+        good, good_rs = rj.read_text(), rs.read_text()
+        for change in (lambda d: d.update(product="FM-1_901"), lambda d: d.update(pak="../../firmware/orangecat-0.6.2.pak?x"),
+                       lambda d: d["ocm"].pop(1), lambda d: d["ocm"].reverse(), lambda d: d.update(extra=1)):
+            for both in (False, True):                  # release.json alone, and release.json with the same entry in releases.json (each check on its own)
+                d = json.loads(good)
+                change(d)
+                rj.write_text(json.dumps(d))
+                if both:
+                    rs.write_text(json.dumps([d] + json.loads(good_rs)[1:]))
+                self.assertNotEqual(site_check.compare_added(self.site, self.base)[0], [], d)
+                rs.write_text(good_rs)
         rj.write_text(good)
         self.assertEqual(site_check.compare_added(self.site, self.base)[0], [])
-        rs = self.site / "firmware/releases.json"
-        good_rs = rs.read_text()
         d = json.loads(good_rs)
         d[0]["ocm"] = d[0]["ocm"][:1]
         rs.write_text(json.dumps(d))
         self.assertNotEqual(site_check.compare_added(self.site, self.base)[0], [], "releases.json's Standard entry lost a module")
+        d = json.loads(good_rs) + [{"version": "0.5.0", "product": "FM-1_900", "pkg": {"dual": "../../firmware/melodee-0.5.0.fwsc"}}]
+        rs.write_text(json.dumps(d))
+        self.assertNotEqual(site_check.compare_added(self.site, self.base)[0], [], "releases.json gained another release")
         rs.write_text(good_rs)
         for rel in ("firmware/orangecat-shapes-0.6.2.ocm", "firmware/orangecat-0.6.2.pak", "firmware/melodee-0.6.2.fwsc", "firmware/orangecat-0.6.2.shapes.set.json",
                     "webapp/editor/index.html", "webapp/app/app.js"):
