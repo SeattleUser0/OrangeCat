@@ -277,8 +277,9 @@ static const uint8_t VC_CAP[VC_N][3] = {        /* voices at once: the shared ef
     {3, 2, 2},                                  /* MODAL: four MALLET tracks, p99 2,720 off at 3 (4: 3,424), 2,816 on at 2 (3: 3,072; Release 1: 1 on) */
     {16, 15, 15},                               /* FM6: none holds four tracks (1 voice: p99 3,008, the note-ons); not in Orange Cat's set */
     {6, 4, 4},                                  /* the Prophet: p99 2,752 at 6 off (7: 3,136), 2,720 on at 4 (5: 3,040; Release 1: 3 on) */
-    {4, 3, 3},                                  /* (Round 34, the owner: "WAVE ships with stereo on ... never late halves") WAVE: PROVISIONAL, set from the four-track
-                                                 * runs in stereo on its heaviest presets (KEYS, S&H SWARM, PAD; captures/r34) */
+    {3, 3, 3},                                  /* (Round 34, the owner: "WAVE ships with stereo on ... never late halves") WAVE: the four-track sweep in stereo (captures/r34/u1,
+                                                 * OC_CORE_STATS 1d681c99's caps): 3 holds S&H SWARM and PAD (0 late, worst 2,515 / 2,419 us; 4: 165 late). KEYS's late halves are
+                                                 * single halves at the note starts that never engage the caps (any cap: 164 late; the owner: ship at 3, the start spreading next) */
 };
 #define VC_ONE 8u                               /* the cap counts the fades in eighths of a voice's half: a sounding voice 8 ... */
 #define VC_FADE_N 16u                           /* ... a stolen MODAL voice renders VC_FADE_N of the half's 128 samples (track_render_audio): 1; the others' fade is a block (32): 2 */
