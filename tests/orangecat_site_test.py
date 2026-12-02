@@ -53,7 +53,7 @@ def ocm(path, iface=IFACE, api=API, phash=PHASH, engine=14):
     return path
 
 
-def fx_ocm(path, module_id=1, kind=1, iface=IFACE, api=API, phash=PHASH, name=b"DUB"):
+def fx_ocm(path, module_id=1, kind=1, iface=IFACE, api=API, phash=PHASH, name=b"DUB", engine_word=None):
     """(Release 3 step 6) an effect module's package as tools/build.py --module writes it: format 2 (one image linked at 0, a relocation list, the starts), the engine word kind << 8,
     the image's header engine_ptr (offset 28) at a descriptor {n, module_id, version, entries, scene} (fw_fx.h)"""
     img = bytearray(0x200)
@@ -62,7 +62,7 @@ def fx_ocm(path, module_id=1, kind=1, iface=IFACE, api=API, phash=PHASH, name=b"
     img = bytes(img)
     lst = b""
     starts = [0, 3]
-    head = bytearray(struct.pack("<IHHIIIII16sIII", 0x464D434F, 2, 1, iface, api, kind << 8, 0, phash, name, 1, 100, 3))
+    head = bytearray(struct.pack("<IHHIIIII16sIII", 0x464D434F, 2, 1, iface, api, kind << 8 if engine_word is None else engine_word, 0, phash, name, 1, 100, 3))   # (Round 34) engine_word: a models module (8 | 4 << 8)
     off = (len(head) + 32 + 8 * len(starts) + 4 + 3) & ~3
     head += struct.pack("<IIII", 1, len(img), zlib.crc32(img) & 0xFFFFFFFF, off)
     head += struct.pack("<IIII", 0, off + len(img), zlib.crc32(lst) & 0xFFFFFFFF, len(starts))
@@ -71,6 +71,15 @@ def fx_ocm(path, module_id=1, kind=1, iface=IFACE, api=API, phash=PHASH, name=b"
     head += struct.pack("<I", zlib.crc32(bytes(head)) & 0xFFFFFFFF)
     head += b"\0" * (off - len(head))
     path.write_bytes(bytes(head) + img + lst)
+    return path
+
+
+def ocp(path, iface=IFACE, api=API, phash=PHASH):
+    """(Round 34) a master package of the models (tools/pick_module.py master_write) that make_site.ocp_check takes: the firmware's numbers, engine word 8 | 4 << 8, 25 items"""
+    import pick_module
+    items = [{"id": i, "key": f"m{i}", "name": f"M{i}", "regions": []} for i in range(25)]
+    man = {"hdr": {"iface": iface, "api_addr": api, "pack_hash": phash}, "engine": 8 | 4 << 8, "items": items}
+    path.write_bytes(pick_module.master_write(man, b"\0" * 64, []))
     return path
 
 
