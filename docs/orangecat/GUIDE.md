@@ -465,6 +465,11 @@ take nearly the whole budget on one track alone. This is the same on 0.6.2. Mix 
 Since 0.13.8 MACRO's FM and wave-folder sounds (FM BELL, FM BASS, FOLD PLUCK, FOLD LEAD) cost about a quarter less, so three of them fit where two did; ADDITIVE PAD
 two tracks, MALLET and GLASS BELL still one. When a track runs out of voices the oldest note fades out (a clean steal); what breaks up is the render running late.
 
+**WAVE in stereo (the Nightly).** WAVE plays in stereo: WIDE spreads its unison voices left and right. Everything after the track's own sound still takes
+it in mono, left and right added together: the track's insert effect (DUB TAPE), the reverb and delay sends, and the track's USB output. A panned DRUM-X kit
+works the same way, so a wide WAVE pad sounds narrower in its reverb and delay than dry. At full level a stereo WAVE track can come out 0.5 to 1.5 dB louder or quieter than the same sound did in mono, because the master limiter
+meets different peaks in two channels than in one. A dozen dB below full level the two are the same. Set the track's level by ear.
+
 ## The Engines table: Use and Replace (0.12.0)
 
 Each engine the unit can play has a Use button in the Engines table, with a track list beside it. Use puts that engine on that track. The unit may say no: ENGINE TOO HEAVY or NO ROOM
