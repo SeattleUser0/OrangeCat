@@ -1055,7 +1055,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         }
         if ((na == 2u || na == 5u || na == 6u) && a[1] == 6u) {
             /* (0.15.0) [flags, 6]: the cost caps (voice.c voice_cap_room), schema 15 (Release 2; 13 before: three fields a class, no third cap column): 15, then 5 x 7 bits each: engaged now, times
-             * engaged, halves engaged, extra UNISON voices refused, the shared effects ran last block, N (3: MODAL, FM6, the Prophet); then
+             * engaged, halves engaged, extra UNISON voices refused, the shared effects ran last block, N (4: MODAL, FM6, the Prophet, (Round 34) WAVE); then
              * for each: voices given up for the cap, the cap with the effects off, with them on, with a DUB TAPE instance running. Flag 1 starts the counts over.
              * [flags, 6, c, off, on] (OC_CORE_STATS builds only, the unit's runs): engine c's caps (0: as built), then the same reply */
             uint32_t k;

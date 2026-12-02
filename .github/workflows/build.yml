@@ -295,6 +295,11 @@ jobs:
         run: |
           echo "::error title=inputs::publish_nightly and standard_modules_run are two different publishes: set one of them"
           exit 1
+      - name: standard_modules_run is a branch run's (rev 31, the review)
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.standard_modules_run != ''
+        run: |
+          echo "::error title=inputs::standard_modules_run on main would publish main's build as Standard: dispatch it from a branch"
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           name: packages
