@@ -136,9 +136,11 @@ int main(int argc, char **argv)
         {   uint32_t ok;                                   /* (engines-b) the four a shipping build takes (OC_ENGINE_MODS) are a release's: a project holding one is written */
             for (uint32_t k = 0; k < NTRK; k++) trk[k].eng_req = (uint8_t)(k == 0 ? ENGI_X0X303 : k == 1 ? ENGI_SUPERSAW : k == 2 ? ENGI_BRASS : ENGI_MIXTUR);
             ok = proj_candidate_tracks() == 0;
-            trk[0].eng_req = ENGI_FMBELL;                  /* .. a measurement build's own number is not */
+            for (uint32_t k = 0; k < NTRK; k++) trk[k].eng_req = (uint8_t)(k == 0 ? ENGI_FMBELL : k == 1 ? ENGI_DDDD : k == 2 ? ENGI_AETHER : ENGI_ARC);   /* (engines-ship) */
+            ok &= proj_candidate_tracks() == 0;
+            trk[0].eng_req = ENGI_GRANULAR;                /* .. a measurement build's own number is not */
             ok &= proj_candidate_tracks() == 1;
-            printf("cand slot: tracks on X0X303 SUPERSAW BRASS MIXTUR are saved, one on FMBELL is not: %s\n", ok ? "ok" : "FAIL");
+            printf("cand slot: tracks on the eight (X0X303 SUPERSAW BRASS MIXTUR FMBELL DDDD AETHER ARC) are saved, one on GRANULAR is not: %s\n", ok ? "ok" : "FAIL");
             bad |= !ok;
             for (uint32_t k = 0; k < NTRK; k++) trk[k].eng_req = (uint8_t)(NENGINES - 1u);
         }

@@ -83,6 +83,8 @@ static const char *const N_ENGNAME[] = {"-", "-", MELODEE_LEGACY_EXTRAS ? "PHASE
     , ENGN_D10, "-", "-", "-", "-", "-", "-", "-", "-"
 #elif OC_WAVE
     , "-", "-", "-"                                /* (wave-engine) 30, 31; 32 WAVE, a module's slot */
+#elif OC_ENGINE_MODS
+    , "-"                                          /* (engines-ship) 30 ARC, a module's slot */
 #endif
 #undef ENGN_D10
 };

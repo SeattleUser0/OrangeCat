@@ -543,15 +543,16 @@ MODULES = {"shapes": {"src": "tools/module/shapes_mod.c", "sectors": 6, "starts"
            "hades": {"src": "tools/module/hades_mod.c", "sectors": 4, "starts": [0, 6], "name": "HADES"},
            "rhodes": {"src": "tools/module/rhodes_mod.c", "sectors": 12, "starts": [0], "name": "RHODES"},
            # (0.14.1, op1r-candidates) op1r's synth plugins through tools/module/op1r/op1_glue.h, proposed numbers 24.. (OC_CANDIDATES): WHEEL's geometry
-           "fmbell": {"src": "tools/module/fmbell_mod.c", "sectors": 4, "starts": [0, 6], "name": "FMBELL", "inc": ["tools/module/op1r"]},
+           "fmbell": {"src": "tools/module/fmbell_mod.c", "sectors": 1, "starts": [0, 6], "name": "FMBELL", "inc": ["tools/module/op1r"], "tail": {"sectors": 1, "starts": list(range(-6, 12))}},
            "supersaw": {"src": "tools/module/supersaw_mod.c", "sectors": 4, "starts": [0, 6], "name": "SUPERSAW", "inc": ["tools/module/op1r"], "tail": {"sectors": 1, "starts": list(range(-6, 12))}},
-           "dddd": {"src": "tools/module/dddd_mod.c", "sectors": 4, "starts": [0, 6], "name": "DDDD", "inc": ["tools/module/op1r"]},
+           "dddd": {"src": "tools/module/dddd_mod.c", "sectors": 2, "starts": [0, 6], "name": "DDDD", "inc": ["tools/module/op1r"], "tail": {"sectors": 2, "starts": list(range(-6, 11))}},
            # (engines-b, from op1r-candidates 0.3) op1r's second four, and X0X's TB-303 (proposed 47): WHEEL's geometry. (engines-b) the four built as modules
            # (SUPERSAW above, MIXTUR, BRASS, X0X303) are re-cut in a tail build as WHEEL is: the sectors they need (1, 2, 4, 3), every start of the area that holds them
-           "aether": {"src": "tools/module/aether_mod.c", "sectors": 4, "starts": [0, 6], "name": "AETHER", "inc": ["tools/module/op1r"]},
+           # (engines-ship, December 3) FMBELL, DDDD, AETHER and ARC ship too (OC_ENGINE_MODS): their own sizes, 1, 2, 1 and 3 sectors, in both geometries (no more WHEEL's 4)
+           "aether": {"src": "tools/module/aether_mod.c", "sectors": 1, "starts": [0, 6], "name": "AETHER", "inc": ["tools/module/op1r"], "tail": {"sectors": 1, "starts": list(range(-6, 12))}},
            "brassophone": {"src": "tools/module/brassophone_mod.c", "sectors": 4, "starts": [0, 6], "name": "BRASS", "inc": ["tools/module/op1r"], "tail": {"sectors": 4, "starts": list(range(-6, 9))}},
            "mixtur": {"src": "tools/module/mixtur_mod.c", "sectors": 4, "starts": [0, 6], "name": "MIXTUR", "inc": ["tools/module/op1r"], "tail": {"sectors": 2, "starts": list(range(-6, 11))}},
-           "arc": {"src": "tools/module/arc_mod.c", "sectors": 4, "starts": [0, 6], "name": "ARC", "inc": ["tools/module/op1r"]},
+           "arc": {"src": "tools/module/arc_mod.c", "sectors": 3, "starts": [0, 6], "name": "ARC", "inc": ["tools/module/op1r"], "tail": {"sectors": 3, "starts": list(range(-6, 10))}},
            "x0x303": {"src": "tools/module/x0x303_mod.c", "sectors": 4, "starts": [0, 6], "name": "X0X303", "inc": ["firmware/src/x0x"], "tail": {"sectors": 3, "starts": list(range(-6, 10))}},
            # (wave-engine) WAVE, Orange Cat's own wavetable engine (engine 32; OC_WAVE): its code and starter tables; any start of the area in a tail build
            "wave": {"src": "tools/module/wave_mod.c", "sectors": 6, "starts": [0, 4], "name": "WAVE", "inc": ["tools/module"], "tail": {"sectors": 6, "starts": list(range(-6, 7))}},   # (wave-bank) 7: the stereo kernel and the bank reader took 6 to 24,572 of 24,576 B; (November 30) 6 again: the half frames brought it to 22,568 B (2,008 B of headroom)

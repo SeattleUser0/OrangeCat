@@ -9,7 +9,7 @@
  * oscillator, a "lamp", integrated by semi-implicit Euler in its own time so the waveform holds across the keyboard, tuned by a measured 2-D table;
  * a second coupled lamp at a ratio; plasma hiss; a strike with pitch sag and random sputter; carbon asymmetry, a DC blocker, a key-tracked tilt)
  * as a loadable module translation unit, built to measure it (stage 0: feasibility). The proposed engine number is 30 (core.h ENGI_ARC; registrable
- * only in an OC_CANDIDATES build).
+ * in an OC_CANDIDATES build; engines-ship: in a shipping build too, OC_ENGINE_MODS).
  *
  * The plugin runs through tools/module/op1r/op1_glue.h (its header says what op1r's firmware gives a plugin and what the glue puts there). Here:
  *   - EDIT 1 (LAMP: CURR CARB HISS STRK) are op1r's four knobs (params[0..3], x 258): current mu (sine -> reed -> relaxation), carbon, hiss,

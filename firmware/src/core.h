@@ -242,7 +242,8 @@
 #define ENGI_X0X303 23u           /* X0X's TB-303 (tools/module/x0x303_mod.c) */
 #ifndef OC_ENGINE_MODS
 #define OC_ENGINE_MODS 0          /* (engines-b; the owner's choice after the audition of November 21) 1: the four engines X0X303 (23), SUPERSAW (25), BRASS (28) and MIXTUR (29)
-                                   * take modules in a shipping build (tools/orangecat_engines.sh): the engine table is 30 long, 20..29 retired slots but those four, each
+                                   * (engines-ship, December 3) and op1r's FMBELL (24), DDDD (26), AETHER (27) and ARC (30): eight in all
+                                   * take modules in a shipping build (tools/orangecat_engines.sh): the engine table is 31 long (33 with OC_WAVE), 20..30 retired slots but those eight, each
                                    * offered only while its module is registered (as WHEEL). The installer page offers their modules unticked. A project with one of them
                                    * loads on an older firmware as an engine past its table (refused there, as any newer engine) */
 #endif
@@ -257,15 +258,16 @@
 #endif
 #define ENGI_WAVE 32u             /* (wave-engine) WAVE (a module) */
 _Static_assert(!OC_WAVE || OC_ENGINE_MODS || OC_CANDIDATES, "OC_WAVE needs the module rows 20..29 of OC_ENGINE_MODS (or a measurement build)");
-#define ENG_MODS_SHIP(e) ((OC_ENGINE_MODS && ((e) == ENGI_X0X303 || (e) == ENGI_SUPERSAW || (e) == ENGI_BRASS || (e) == ENGI_MIXTUR)) || (OC_WAVE && (e) == ENGI_WAVE))
+#define ENG_MODS_SHIP(e) ((OC_ENGINE_MODS && ((e) == ENGI_X0X303 || (e) == ENGI_SUPERSAW || (e) == ENGI_BRASS || (e) == ENGI_MIXTUR \
+                                             || (e) == ENGI_FMBELL || (e) == ENGI_DDDD || (e) == ENGI_AETHER || (e) == ENGI_ARC)) || (OC_WAVE && (e) == ENGI_WAVE))   /* (engines-ship) and op1r's FMBELL, DDDD, AETHER, ARC */
 #define NENGINES_SHIPPED 20u        /* (0.14.2) the table every firmware without OC_CANDIDATES has: a stored engine past it is refused there */
-#define NENGINES (OC_CANDIDATES ? 48 : OC_WAVE ? 33 : OC_ENGINE_MODS ? 30 : 20)   /* 13 SLICE and 14 OBXF reserved; 15 native CZ-1; (0.14.0) 20..22 with OC_CANDIDATES; (0.14.1) 23..31; (engines-b) 32..47 */
+#define NENGINES (OC_CANDIDATES ? 48 : OC_WAVE ? 33 : OC_ENGINE_MODS ? 31 : 20)   /* 13 SLICE and 14 OBXF reserved; 15 native CZ-1; (0.14.0) 20..22 with OC_CANDIDATES; (0.14.1) 23..31; (engines-b) 32..47 */
 #define USER_NATIVE_FM 17u
 #define USER_NATIVE_CZ 18u
 #define USER_NONE 65535u
 #define ENGI_ANALOG 0u           /* retired in 1.2: never selectable (eng_ok), its stored sounds play silent */
 #define ENGI_DIGITAL 1u          /* retired: never selectable (eng_ok), its stored sounds play silent */
-#define NENG_SHOWN (NENGINES_SHIPPED - 8u + MELODEE_MACRO + (MELODEE_SHAPES || OC_MODULES) - !MELODEE_SLICE - 6u * !MELODEE_LEGACY_EXTRAS - !MELODEE_SID - !MELODEE_CZ - !MELODEE_FM6 - (!MELODEE_P5 && !OC_MODULES) - !MELODEE_DRUM + MELODEE_DRUMX + (OC_MODULES && !MELODEE_LEGACY_EXTRAS) + (3u + OP1R_NCAND) * OC_CANDIDATES + 4u * (OC_ENGINE_MODS && !OC_CANDIDATES) + OC_WAVE)   /* (Orange Cat: - SID - CZ-1 - FM6 -
+#define NENG_SHOWN (NENGINES_SHIPPED - 8u + MELODEE_MACRO + (MELODEE_SHAPES || OC_MODULES) - !MELODEE_SLICE - 6u * !MELODEE_LEGACY_EXTRAS - !MELODEE_SID - !MELODEE_CZ - !MELODEE_FM6 - (!MELODEE_P5 && !OC_MODULES) - !MELODEE_DRUM + MELODEE_DRUMX + (OC_MODULES && !MELODEE_LEGACY_EXTRAS) + (3u + OP1R_NCAND) * OC_CANDIDATES + 8u * (OC_ENGINE_MODS && !OC_CANDIDATES) + OC_WAVE)   /* (Orange Cat: - SID - CZ-1 - FM6 -
                                                  * PROPHET - DRUM + MACRO + SHAPES; 0.5.3: TRIO, the early test voice, gone; 0.14.0: + WHEEL, a module's) */   /* the engines one can pick: PRESETS, the EDIT
                                                 * layer, the editor, in the display order of engines.c ENGINE_ORDER */
 #define ENGI_SLICE 13u           /* reserved without MELODEE_SLICE: never selectable (eng_ok) */

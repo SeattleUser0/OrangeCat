@@ -8,7 +8,7 @@
  * Orange Cat, the engine candidates gate (docs/orangecat/ENGINE_CANDIDATES.md, "op1r"): aether (a tilt theremin: the key sets the note, tilting
  * the OP-1 forward or back bends it, raising its right side fades it, shaking it adds vibrato; a sine with even harmonics and a soft drive) as a
  * loadable module translation unit, built to measure it (stage 0: feasibility). The proposed engine number is 27 (core.h ENGI_AETHER; registrable
- * only in an OC_CANDIDATES build).
+ * in an OC_CANDIDATES build; engines-ship: in a shipping build too, OC_ENGINE_MODS).
  *
  * The FM-1 has no accelerometer. aether reads the OP-1's (an ADXL345, X Y Z, 1 g = 16384) through AE_ACCEL; the copy reads the part's stand-in
  * instead, three words the glue fills from the track at each note-on and each block (OP1G_PARAMS_HOOK):

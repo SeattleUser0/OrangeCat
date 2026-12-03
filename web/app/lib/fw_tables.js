@@ -5902,6 +5902,10 @@ export const FW = {
   25,
   28,
   29,
+  24,
+  26,
+  27,
+  30,
   32
  ],
  "motionParams": [
@@ -6812,6 +6816,26 @@ export const FW = {
    {
     "engine": "MIXTUR",
     "sectors": 4,
+    "starts": 3
+   },
+   {
+    "engine": "FMBELL",
+    "sectors": 1,
+    "starts": 3
+   },
+   {
+    "engine": "DDDD",
+    "sectors": 2,
+    "starts": 3
+   },
+   {
+    "engine": "AETHER",
+    "sectors": 1,
+    "starts": 3
+   },
+   {
+    "engine": "ARC",
+    "sectors": 3,
     "starts": 3
    },
    {

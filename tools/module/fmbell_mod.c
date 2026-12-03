@@ -7,7 +7,7 @@
  *
  * Orange Cat, the engine candidates gate (docs/orangecat/ENGINE_CANDIDATES.md, "op1r"): fmbell (a two-operator FM bell and e-piano: a modulator at a
  * ratio of 0.5 to 8 in half steps, its index decaying per block, feedback on the modulator) as a loadable module translation unit, built to
- * measure it (stage 0: feasibility). The proposed engine number is 24 (core.h ENGI_FMBELL; registrable only in an OC_CANDIDATES build).
+ * measure it (stage 0: feasibility). The proposed engine number is 24 (core.h ENGI_FMBELL; registrable in an OC_CANDIDATES build; engines-ship: in a shipping build too, OC_ENGINE_MODS).
  *
  * The plugin runs through tools/module/op1r/op1_glue.h (what op1r's firmware gives a plugin and what the glue puts there: its header). Here:
  *   - EDIT 1 (FM: RAT INDX DCAY FDBK) are op1r's four knobs (params[0..3], x 258); fmbell has no second page, so EDIT 2 is empty;

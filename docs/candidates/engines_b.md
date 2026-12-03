@@ -403,3 +403,33 @@ pushed too (179dab6e, the same work without WAVE).
   | AETHER | 3,780 | 1 | 4 |
   | DDDD | 4,636 | 2 | 4 |
   | WAVE | 22,568 | 6 (2,008 B of headroom) | 6 (7 before November 30; wave_engine.md 9) |
+
+## 17. FMBELL, DDDD, AETHER and ARC ship as modules (December 3, branch engines-ship)
+
+Until now these four were candidates: only an OC_CANDIDATES build registered them, the Nightly left FMBELL and DDDD out, CI did not build AETHER or ARC, and the
+build gave them WHEEL's 4 sectors. Branch engines-ship (from linux-hw 8dbd67f3) ships them as X0X303, SUPERSAW, BRASS and MIXTUR do:
+
+- **Firmware:** OC_ENGINE_MODS (already on in tools/orangecat_engines.sh) now registers eight engine modules: core.h ENG_MODS_SHIP adds FMBELL 24, DDDD 26, AETHER 27
+  and ARC 30. Each slot is retired and not offered until its module is registered (as WHEEL). ARC's 30 makes a build with OC_ENGINE_MODS but without OC_WAVE 31
+  engines long (was 30); the build set has OC_WAVE, so its table stays 33 and nothing the interface hashes changes (interface 1400ceef). ENGINE_ORDER shows the
+  four after MIXTUR, before WAVE. A project with one of them is saved (proj_candidate_tracks).
+- **Sizes:** oc_module.c's geometry rows, tools/build.py's MODULES rows and the page's planner (web/fm1place.js ENG_GEO, ENG_GEO_TAIL) give each its own size, any
+  start of the area that holds it in the tail build:
+
+  | Module | Engine | Bytes | Sectors | State a track |
+  |---|---|---|---|---|
+  | FMBELL | 24 | 2,056 | 1 | 2,332 B |
+  | DDDD | 26 | 4,636 | 2 | 10,772 B |
+  | AETHER | 27 | 3,780 | 1 | 2,760 B |
+  | ARC | 30 | 11,620 | 3 | 4,396 B |
+
+  Seven sectors for all four (X0X303 3, SUPERSAW 1, BRASS 4, MIXTUR 2 and WAVE 6 unchanged).
+- **CI and the Nightly** (.github/workflows/build.yml rev 31): AETHER and ARC are built beside the others; the four .ocm join the Nightly. web/make_site.py
+  ENGINE_OPTIONAL lists them, so the installer page offers each in a box of its own, unticked. The Standard site leaves them out until a release takes them.
+- **Browse roles:** their presets already name their roles (section 14): FMBELL BLKPUUF, DDDD FFFF, ARC BLKPPF, AETHER LLPF.
+- **The web app and editor:** fw_tables.js regenerated (the four in the module slots and the geometry), the controls guide made again (its tables id only);
+  web/app/lib/modules.js, editor_proto.js and editor.html name the four.
+- **Tests:** run_tests.sh runs each of the eight as a shipping build's module (registration, the presets against the goldens, pages and knobs, saved in a
+  project); cand_slot_test saves tracks on all eight; tests/mirror_site_test.py checks that make_site's optional engines are ENG_MODS_SHIP's and that
+  fm1place.js asks the sectors oc_module.c gives.
+- **For Session A:** the review, the on-unit run (DDDD's 10,772 B state is the largest of the four), and the default set.

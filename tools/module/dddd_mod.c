@@ -8,7 +8,7 @@
  * Orange Cat, the engine candidates gate (docs/orangecat/ENGINE_CANDIDATES.md, "op1r"): dddd (harsh noise, paraphonic: one wall for every key of the
  * part; four sources (noise, crackle, a logistic map, three ring-modulated squares) into a feedback loop with a tap per held key, a state-variable
  * filter, fold, clip and crush, random "hands" and a stutter, a DC blocker and a limiter) as a loadable module translation unit, built to measure it
- * (stage 0: feasibility). The proposed engine number is 26 (core.h ENGI_DDDD; registrable only in an OC_CANDIDATES build).
+ * (stage 0: feasibility). The proposed engine number is 26 (core.h ENGI_DDDD; registrable in an OC_CANDIDATES build; engines-ship: in a shipping build too, OC_ENGINE_MODS).
  *
  * The plugin runs through tools/module/op1r/op1_glue.h (what op1r's firmware gives a plugin and what the glue puts there: its header). Here:
  *   - EDIT 1 (WALL: SRC FDBK DSTR HAND) are op1r's four knobs (params[0..3], x 258); EDIT 2 (PAGE 2: FILT SPRD CRSH) its second page's words
