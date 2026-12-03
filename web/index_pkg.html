@@ -180,7 +180,9 @@ const TEXT = {
     untickConfirm: "{names} のチェックが外れていて、FM-1に入っています。インストールはファームウェアの後、モジュールを書き込む直前に {names} をFM-1から消し、元には戻しません（残すときはチェックを戻してください）。続けますか？",
     untickConfirmUnread: "FM-1のモジュールを読めませんでした。{names} のチェックが外れています。FM-1に入っていれば、インストールはファームウェアの後、モジュールを書き込む直前にこれを消し、元には戻しません（残すときはチェックを戻してください）。続けますか？",
     untickDeclined: "何も書き込んでいません。FM-1は元のままです。残すときはチェックを戻し、消すときはもう一度インストールを押して続けてください。",
-    untickDone: "チェックを外したので消しました：{names}。", untickFailed: "{name} を消せませんでした（{why}）。モジュールはこれ以上書き込んでいません。もう一度インストールを押してください。",
+    untickDone: "チェックを外したので消しました：{names}。", roomDone: "セットを入れる空きを作るために消しました：{names}。",
+    fitMakeRoom: "チェックしたセットは、FM-1に入っている {names} の隣には入りません。インストールは {names} をFM-1から消し、{adds} を入れます（この1回のインストールで全部行います）。消したモジュールはこのページに残ります。あとでボックスにチェックを入れれば戻せます。続けますか？",
+    fitMakeRoomWhat: "空きを作るため、インストールは {names} を消します（先に確認します）", fitMakeRoomDeclined: "インストールしませんでした。何も書き込んでいません。FM-1は元のままです。", untickFailed: "{name} を消せませんでした（{why}）。モジュールはこれ以上書き込んでいません。もう一度インストールを押してください。",
     modUntickStop: "書き込んでいません（その前に、チェックを外したモジュールを消せませんでした）",
     sampleLost: "サンプルスロットのサンプル（{name}、{n}バイト）は新しいファームウェアのスロット（{max}バイト）より長いため、失われます。FM-1からサンプルを取り出す方法はないので、残したい場合は元のWAVファイルを保管し、インストール後に短くして読み込み直してください。",
     modelsLoading: "モデルの一覧を読み込み中です。",
@@ -300,7 +302,9 @@ const TEXT = {
     untickConfirm: "You unticked {names}, which the FM-1 holds. Install removes {names} from the FM-1 (after the firmware, right before the modules are written) and does not put it back (tick it again to keep it). Continue?",
     untickConfirmUnread: "The page could not read the FM-1's modules. You unticked {names}: if the FM-1 holds it, Install removes it (after the firmware, right before the modules are written) and does not put it back (tick it again to keep it). Continue?",
     untickDeclined: "Not installed, so nothing was written: the FM-1 is as it was. Tick the module again to keep it, or press Install again and continue to remove it.",
-    untickDone: "Removed (you unticked it): {names}.", untickFailed: "{name} could not be removed ({why}): nothing more of the modules was written. Press Install again.",
+    untickDone: "Removed (you unticked it): {names}.", roomDone: "Removed to make room for the set: {names}.",
+    fitMakeRoom: "The set you ticked does not fit beside {names}, which the FM-1 holds. Install removes {names} from the FM-1 and adds {adds}, all in this one Install. The removed modules stay on this page: tick their box later to put them back. Continue?",
+    fitMakeRoomWhat: "To make room, Install removes {names} (it asks first)", fitMakeRoomDeclined: "Not installed, so nothing was written: the FM-1 is as it was.", untickFailed: "{name} could not be removed ({why}): nothing more of the modules was written. Press Install again.",
     modUntickStop: "not written: removing an unticked module before it failed",
     sampleLost: "The sample in the sample slot ({name}, {n} bytes) is longer than the new firmware's slot keeps ({max} bytes): it will be lost. The FM-1 cannot send a sample back, so keep the WAV file you made it from if you want it, and load it again, shorter, after the install.",
     modelsLoading: "The list of models is loading; Install waits for it.",
@@ -594,6 +598,29 @@ function setFitRefusal() {
   const nm = (b) => b.kind === 4 ? FX_NAMES[b.mid] || "MACRO MODELS" : b.kind ? FX_NAMES[b.mid] || "EFFECT 0x" + (b.mid >>> 0).toString(16).toUpperCase() : ENG_NAMES[b.engine] || "ENGINE #" + b.engine;
   return a.how === "blocked" ? t("fitBlocked").replace("{names}", a.blockers.map(nm).join(", ")) : t("fitNone").replace("{why}", PLACE.whyNot(st, a.plan.mods, a.plan));
 }
+/* (Round 34, the owner's change before the owner installs: "coming from Standard, the default Install must not be refused") the modules the unit holds that are in the way of
+ * the ticked set (PLACE.arrange "blocked": none of them is of the set, so none is ticked): the fewest of them whose removal lets the set go in, [{engine | mid, name}], or [] when
+ * the set fits already or removing them does not make it fit (then setFitRefusal's words stand). Install names them and what it adds, asks once, and removes them (runSet's untick
+ * path: after the firmware, right before the modules are written); their boxes stay, so each can be ticked back later */
+function makeRoom() {
+  const uv = unitPlan(), st = PLACE.fromUnit(uv);
+  if (!st) return [];
+  const arr = (u) => { const s2 = PLACE.fromUnit(u); return PLACE.arrange(s2, placeMods(0, true).map((m) => ({...m, current: unitHolds(s2, m)})), {removable: removableFx()}); };
+  const a = arr(uv);
+  if (a.how !== "blocked") return [];
+  const list = [];
+  for (const b of a.blockers) {
+    const m = b.kind ? {mid: b.mid >>> 0, name: FX_NAMES[b.mid] || (b.kind === 4 ? "MACRO MODELS" : "EFFECT 0x" + (b.mid >>> 0).toString(16).toUpperCase())} : {engine: b.engine, name: ENG_NAMES[b.engine] || "ENGINE #" + b.engine};
+    if (!list.some((x) => x.engine === m.engine && x.mid === m.mid)) list.push(m);
+  }
+  const fits = (l) => { const h = arr(PLACE.without(uv, l)).how; return h === "asis" || h === "rearrange"; };
+  if (!fits(list)) return [];
+  for (const m of [...list]) { const k = list.indexOf(m); list.splice(k, 1); if (!fits(list)) list.splice(k, 0, m); }   /* (the fewest: each put back in turn when the set still fits without it) */
+  return list;
+}
+/* what the set adds: the ticked modules the unit does not hold now, by name */
+const addNames = () => { const st = PLACE.fromUnit(unitPlan()); return placeMods(0, true).filter((m) => !(st && unitHolds(st, m))).map((m) => m.name).join(", "); };
+let roomNames = new Set();   /* the names Install removes to make room (the summary's words for them) */
 const giveWayKey = () => JSON.stringify([fxTicked(true).map((x) => x.module_id), engTicked(true).map((x) => x.engine), pickedItems(), ["stage-mod", "stage-prophet", "stage-models"].map((id) => $(id).checked),
   /* (re-review) the unit by what makes its modules different (start, engine, sectors; an effect's start, kind, id, sectors, version), not by state, why or uses, which change between reads */
   unitState && unitState.mod ? [unitState.mod.starts.map((x, i) => x.state ? [i, x.engine, Math.ceil((x.length || 0) / 4096)] : null),
@@ -769,7 +796,9 @@ function installWhat() {
   /* (Round 33) what Install removes: the unticked modules the unit holds as read, or (not read yet) the unticked ones, if it holds them */
   const un = untickedMods(writing), uv = unitView(), held = un.length && uv && uv.mod ? PLACE.heldOf(uv, un) : [];
   const rm = held.length ? ". " + t("untickWhat").replace("{names}", untickNames(held)) : un.length && !(uv && uv.mod) ? ". " + t("untickWhatUnread").replace("{names}", untickNames(un)) : "";
-  $("install-what").textContent = t("installWhat") + (parts.length ? parts.join(", ") + (ch.version ? " (" + ch.version + ")" : "") : t("installNone")) + (gone ? ". " + t("giveWayChosen").replace("{name}", gone.name || ENG_NAMES[gone.engine] || "0x" + gwKey(gone).toString(16)) : "") + rm;
+  let room = []; try { if (uv && uv.mod && !($("stage-models").checked && master) && setFitRefusal()) room = makeRoom(); } catch (_) { room = []; }   /* (Round 34) what Install removes to make room, named before the press */
+  const rr = room.length ? ". " + t("fitMakeRoomWhat").replace("{names}", untickNames(room)) : "";
+  $("install-what").textContent = t("installWhat") + (parts.length ? parts.join(", ") + (ch.version ? " (" + ch.version + ")" : "") : t("installNone")) + (gone ? ". " + t("giveWayChosen").replace("{name}", gone.name || ENG_NAMES[gone.engine] || "0x" + gwKey(gone).toString(16)) : "") + rm + rr;
 }
 ["stage-fw", "stage-pack", "stage-mod", "stage-prophet", "stage-fx", "stage-fx-opt"].forEach((id) => $(id).addEventListener("change", () => { noteUntick(id); installWhat(); }));   /* (Round 33) the player's own untick */
 const remembered = () => { try { return localStorage.getItem("oc-build"); } catch (_) { return null; } };
@@ -890,7 +919,9 @@ function summaryText(sum) {
   (sum.module.length ? sum.module : ["off"]).forEach((m) => lines.push(t("sumMod") + ": " + sumWord(m)));
   if (sum.rolledBack && sum.rolledBack.length) lines.push(t("rolledBack"));
   if (sum.dropped && sum.dropped.length) lines.push(t("droppedDone").replace("{drop}", sum.dropped.join(", ")));   /* (round 25) a module not of the set, taken off for good after the question named it */
-  if (sum.removed && sum.removed.length) lines.push(t("untickDone").replace("{names}", sum.removed.join(", ")));   /* (Round 33) the unticked modules removed */
+  const byRoom = (sum.removed || []).filter((n) => roomNames.has(n)), byTick = (sum.removed || []).filter((n) => !roomNames.has(n));
+  if (byTick.length) lines.push(t("untickDone").replace("{names}", byTick.join(", ")));   /* (Round 33) the unticked modules removed */
+  if (byRoom.length) lines.push(t("roomDone").replace("{names}", byRoom.join(", ")));   /* (Round 34) those removed to make room for the set */
   if (sum.removeFailed) lines.push(t("untickFailed").replace("{name}", sum.removeFailed.name).replace("{why}", TEXT[lang][sum.removeFailed.error] || sum.removeFailed.error));   /* (round 25) a module not of the set, taken off for good after the question named it */
   if (sum.rearrange) lines.push(t({done: "rearrangeDone", declined: "modRearrangeDeclined", stopped: "rearrangeStopped"}[sum.rearrange]));   /* (round 23) the rearrange: done, not wanted, or stopped part way (Install again finishes it) */
   return lines;
@@ -993,7 +1024,9 @@ $("go").addEventListener("click", async () => {
     /* (Round 34, the coordinator's follow-up: the Nightly's default set on a unit from Standard wrote the firmware and the pack and then refused the modules, modBlocked) with the
      * models box off the meter above does not run, so the ticked set is placed here, on the unit as read (or as the new firmware will read it, less the player's unticks: unitPlan),
      * before a byte is written: "blocked" or "none" is refused, naming the modules in the way. Nothing is removed for it (the untick-remove rule is unchanged) */
-    if (u && !modelsOn && modules.length) { const why = setFitRefusal(); if (why) { say(why); lockInstaller(false); return; } }
+    /* (Round 34, the owner's change) ... and when modules the unit holds are what is in the way (blocked), Install removes them instead, after one question (makeRoom) */
+    let room = [];
+    if (u && !modelsOn && modules.length) { const why = setFitRefusal(); if (why) { room = makeRoom(); if (!room.length) { say(why); lockInstaller(false); return; } } }
     /* (Round 31, the review) the firmware of another layout goes first and the plan is the one the meter made for it: before a byte is written the owner is told which of the
      * unit's modules stop working and may be written over (by name), and what the plan assumes of the six low sectors */
     const uv = stages.firmware ? unitView() : null;
@@ -1007,7 +1040,14 @@ $("go").addEventListener("click", async () => {
     if (unticks.length) {
       const uv0 = unitView(), read = !!(uv0 && uv0.mod);
       untick = read ? PLACE.heldOf(uv0, unticks).map(({starts, ...m}) => m) : unticks;
-      if (untick.length && !confirm(t(read ? "untickConfirm" : "untickConfirmUnread").replaceAll("{names}", untickNames(untick)))) { sayK("untickDeclined"); lockInstaller(false); return; }
+      if (untick.length && !room.length && !confirm(t(read ? "untickConfirm" : "untickConfirmUnread").replaceAll("{names}", untickNames(untick)))) { sayK("untickDeclined"); lockInstaller(false); return; }
+    }
+    /* (Round 34) one question for everything removed: what is in the way and (if any) what the player unticked, and what is added */
+    roomNames = new Set(room.map((m) => m.name));
+    if (room.length) {
+      const all = [...untick, ...room.filter((m) => !untick.some((x) => x.engine === m.engine && x.mid === m.mid))];
+      if (!confirm(t("fitMakeRoom").replaceAll("{names}", untickNames(all)).replace("{adds}", addNames()))) { sayK("fitMakeRoomDeclined"); lockInstaller(false); return; }
+      untick = all;
     }
     /* (round 25) the meter ran again on the unit as read: the effect modules are what it placed now (the one that gives way, if the choice still stands, left out) */
     fxMods = fxPick(true);

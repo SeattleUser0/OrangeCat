@@ -39,7 +39,7 @@
 //
 //   node tools/hw/cdp_install.mjs --url URL --build build-dual|build-nightly-dual [--out DIR] [--minutes 25] [--retries 1] [--expect TEXT]
 //        [--retry-wait 10] [--return-wait 20] [--probe-wait 90]   (seconds before the fresh browser that reads the unit; the second after "did not come back")
-//        [--remove fxlayer] [--ticks +reverbmodes,-fxlayer]
+//        [--remove fxlayer] [--ticks +reverbmodes,-fxlayer] [--expect-room SHAPES,WHEEL,MACRO MODELS]
 //   node tools/hw/cdp_install.mjs --url URL --stock FM-1.fwsc [--out DIR] [--minutes 25]
 //  - (Round 32, r32-ret) --midi-probe: every browser of the run records, once a second, the page's MIDIAccess ports, a fresh requestMIDIAccess's, their statechange
 //    events and the kernel's ALSA clients into OUT/midi-probe.jsonl (tools/hw/midi_probe.mjs); read only, the page's own work unchanged; the bytes the page's
@@ -242,13 +242,22 @@ const resultProblems = (s) => {
   const t = (s || "").trim().replace(/^(Result: |結果: )/, "");
   const okVal = /^(installed|already current, left as it is|not chosen|this release has none|インストールしました|すでに最新です（そのまま）|選びませんでした|このリリースにはありません)$/;
   const okLine = /^(The modules were taken off and installed again in an order that fits\.|Removed to make room, not put back|モジュールをいったん消し、入る順番で入れ直しました。|空きを作るために消しました)/;
-  return t.split(" | ").filter((part) => { const m = /^(Firmware|Pack|Module|ファームウェア|パック|モジュール): (.*)$/.exec(part); return m ? !okVal.test(m[2].trim()) : !okLine.test(part.trim()) && !untickAsked(part.trim()); });
+  return t.split(" | ").filter((part) => { const m = /^(Firmware|Pack|Module|ファームウェア|パック|モジュール): (.*)$/.exec(part); return m ? !okVal.test(m[2].trim()) : !okLine.test(part.trim()) && !untickAsked(part.trim()) && !roomAsked(part.trim()); });
 };
 // (Round 34) the page's untickDone line ("Removed (you unticked it): NAMES.", ja "チェックを外したので消しました：NAMES。") is the asked-for result when --ticks
 // unticked something (-MODULE): not a part that failed. Without a -MODULE token it stays a problem (the run did not ask for a removal)
 // (Round 34, the review of 9e206532) and only for the modules the run unticked: every name the line gives must be one of theirs (askedRemove, filled by setBoxes)
 const askedRemove = new Set();
 const BOX_MODULES = { "stage-mod": ["SHAPES", "WHEEL"], "stage-models": ["MACRO MODELS"], "stage-prophet": ["PROPHET"] };
+// (Round 34, the owner's change: the default Install from Standard removes what is in the way after one question) the page's roomDone line ("Removed to make room for the
+// set: NAMES.", ja "セットを入れる空きを作るために消しました：NAMES。") passes only when the run named those modules with --expect-room NAME,NAME (every one of them)
+const expectRoom = new Set(String(opt["expect-room"] || "").split(",").map((x) => nkey(x)).filter(Boolean));
+const roomAsked = (part) => {
+  const m = /^(?:Removed to make room for the set: (.+)\.|セットを入れる空きを作るために消しました：(.+)。)$/.exec(part);
+  if (!m) return false;
+  const names = (m[1] || m[2]).split(/,\s*|、/).map((x) => nkey(x)).filter(Boolean);
+  return names.length > 0 && names.every((n) => expectRoom.has(n));
+};
 const untickAsked = (part) => {
   const m = /^(?:Removed \(you unticked it\): (.+)\.|チェックを外したので消しました：(.+)。)$/.exec(part);
   if (!m) return false;
