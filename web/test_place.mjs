@@ -229,34 +229,42 @@ console.log("place: " + cases.length + " unit states x " + q.length + " modules 
   chk(PLACE.fromUnit({ mod: { starts: st(22), lowOk: true } }).starts.length === 18, "a unit reporting 22 starts is planned as the 18 of the area");
   console.log("place: the tail unit test (21 starts and the page's own table)");
 }
-{ /* (Round 34, the owner's decision 1: web/make_site.py NIGHTLY_DEFAULT) the Nightly's default set on a unit with the tail region. FMBELL 24, DDDD 26, AETHER 27 and ARC 30 are not
-   * shipping yet (Session B makes them tail modules: FMBELL 1, AETHER 1, DDDD 2, ARC 3 sectors, any start of the area): a FIXTURE gives the page's table their sizes here, at the
-   * end of this test (the oracle cases above are done), never the library itself. The set in the page's order (placeMods: the ticked engines in the list's order, then the
-   * effect modules): DUB TAPE 3 + FX LAYER 2 + WAVE 6 + SUPERSAW 1 + FMBELL 1 + MIXTUR 2 + X0X303 3 + AETHER 1 + DDDD 2 = 21 of 21 sectors */
+{ /* (Round 34, the owner's decision of December 3: web/make_site.py NIGHTLY_DEFAULT) the Nightly's default set on a unit with the tail region, at the library's own sizes (the
+   * seven the Nightly carries; FMBELL, AETHER and DDDD join when they ship as modules). The set in the page's order (placeMods: the ticked engines in the list's order, then the
+   * effect modules): DUB TAPE 3 + FX LAYER 2 + WAVE 6 + SUPERSAW 1 + MIXTUR 2 + X0X303 3 + BRASS 4 = 21 of 21 sectors */
   const chk = (ok, what) => { console.log("place: Nightly default set: " + what + (ok ? " ok" : " FAIL")); if (!ok) bad++; };
-  const NEW = { 24: { sectors: 1, starts: 0x3FFFF }, 26: { sectors: 2, starts: 0x3FFFF }, 27: { sectors: 1, starts: 0x3FFFF }, 30: { sectors: 3, starts: 0x3FFFF } };
-  const added = Object.keys(NEW).filter((e) => !PLACE.ENG_GEO_TAIL[e]);   // (once Session B's push gives the library their rows, those are used and must be these sizes)
-  chk(Object.keys(NEW).every((e) => added.includes(e) || PLACE.ENG_GEO_TAIL[e].sectors === NEW[e].sectors), "FMBELL, DDDD, AETHER, ARC: " + (added.length ? "the fixture's rows for " + added.join(", ") : "the library's rows") + ", Session B's sizes");
-  for (const e of added) PLACE.ENG_GEO_TAIL[e] = NEW[e];
   const E = (engine, name) => ({ engine, name }), F = (mid, sectors, name) => ({ mid, sectors, name });
-  const SET = [E(32, "WAVE"), E(25, "SUPERSAW"), E(24, "FMBELL"), E(29, "MIXTUR"), E(23, "X0X303"), E(27, "AETHER"), E(26, "DDDD"), F(1, 3, "DUB TAPE"), F(3, 2, "FX LAYER")];
+  const SET = [E(32, "WAVE"), E(25, "SUPERSAW"), E(29, "MIXTUR"), E(23, "X0X303"), E(28, "BRASS"), F(1, 3, "DUB TAPE"), F(3, 2, "FX LAYER")];
   const need = SET.reduce((n, m) => n + PLACE.sectorsOf(emptyState(true, 3), m), 0);
   chk(need === 21, "21 sectors (" + need + ")");
   const order = PLACE.goalOrder(emptyState(true, 3), SET);
-  chk(order.slice(0, 7).every((i) => SET[i].engine != null) && order.slice(7).every((i) => SET[i].engine == null), "the goal's order: the engines, then the effect modules");
+  chk(order.slice(0, 5).every((i) => SET[i].engine != null) && order.slice(5).every((i) => SET[i].engine == null), "the goal's order: the engines, then the effect modules");
   const a = PLACE.arrange(emptyState(true, 3), SET), names = (g) => g.plan.steps.map((x) => x.mod.name + "@" + x.start).join(" ");
-  chk(a.how === "asis" && a.plan.ok && a.plan.steps.length === 9 && a.plan.steps.find((x) => x.mod.name === "DUB TAPE").start === 18, "placed on an empty tail unit, DUB TAPE in the tail (" + a.how + ": " + (a.plan.ok ? names(a) : "fails at " + a.plan.failAt) + ")");
+  chk(a.how === "asis" && a.plan.ok && a.plan.steps.length === 7, "placed on an empty tail unit (" + a.how + ": " + (a.plan.ok ? names(a) : "fails at " + a.plan.failAt) + ")");
+  { // every order of the five engines in the list (the page keeps the list's order): each places (arrange tries others only for small sets; this one is 7)
+    const perms = (xs) => xs.length < 2 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r]));
+    const fails = perms(SET.slice(0, 5)).filter((es) => !PLACE.arrange(emptyState(true, 3), [...es, ...SET.slice(5)]).plan.ok);
+    chk(fails.length === 0, "every one of the 120 engine orders places (" + fails.length + " do not)");
+  }
   const low = PLACE.arrange(emptyState(false, 3), SET);
   chk(low.how === "none", "the same unit without the six low sectors (15 + 3): no place (" + low.how + ")");
   // a unit coming from Standard: SHAPES, WHEEL, a 9 sector models pick, DUB TAPE and the FX layer (the 21 sectors full). Their boxes start unticked on the Nightly, which is
   // not an untick (nothing removed, nothing asked): the set does not fit beside them, and arrange names them as what is in the way ("blocked"), never takes them off
-  let u = emptyState(true, 3);
-  for (const m of [{ engine: 14 }, { mid: 0x4D08, sectors: 9 }, { engine: 7 }, { mid: 1, sectors: 3 }, { mid: 3, sectors: 2 }]) {
-    const c = plan(u, m); u = PLACE.apply(u, m, c);
-  }
-  const held = SET.map((m) => ({ ...m, current: m.engine == null && u.starts.some((x) => x.state === 7 && x.kind && x.mid === m.mid) }));
-  const b = PLACE.arrange(u, held, { removable: [{ mid: 2 }] }), who = (b.blockers || []).map((x) => x.kind ? x.mid : x.engine).sort((p, q) => p - q).join();
+  const fromStd = (drop) => {
+    let u = emptyState(true, 3);
+    for (const m of [{ engine: 14 }, { mid: 0x4D08, sectors: 9 }, { engine: 7 }, { mid: 1, sectors: 3 }, { mid: 3, sectors: 2 }]) {
+      const c = plan(u, m); u = PLACE.apply(u, m, c);
+    }
+    for (const d of drop) u = { ...u, starts: u.starts.map((x) => (x.state === 7 && (d.engine != null ? x.engine === d.engine : x.kind && x.mid === d.mid)) ? { ...x, state: 0, engine: 0, kind: 0, mid: 0 } : x) };
+    return u;
+  };
+  const heldOf = (u) => SET.map((m) => ({ ...m, current: m.engine == null && u.starts.some((x) => x.state === 7 && x.kind && x.mid === m.mid) }));
+  let u = fromStd([]);
+  const b = PLACE.arrange(u, heldOf(u), { removable: [{ mid: 2 }] }), who = (b.blockers || []).map((x) => x.kind ? x.mid : x.engine).sort((p, q) => p - q).join();
   chk(b.how === "blocked" && who === "7,14," + 0x4D08, "a unit from Standard (SHAPES, WHEEL, the models, DUB TAPE, FX LAYER): blocked by " + who + " (" + b.how + "), nothing dropped");
-  for (const e of added) delete PLACE.ENG_GEO_TAIL[e];
+  // .. and once the player has removed SHAPES, WHEEL and the models (DUB TAPE and the FX layer stay where Standard put them): the five engines place beside them
+  u = fromStd([{ engine: 14 }, { engine: 7 }, { mid: 0x4D08 }]);
+  const c = PLACE.arrange(u, heldOf(u), { removable: [{ mid: 2 }] });
+  chk(c.plan && c.plan.ok, "from Standard with SHAPES, WHEEL and the models removed: placed (" + c.how + (c.plan && c.plan.ok ? ": " + names(c) : "") + ")");
 }
 process.exit(bad ? 1 : 0);

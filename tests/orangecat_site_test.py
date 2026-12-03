@@ -262,15 +262,15 @@ class SetSite(unittest.TestCase):
                                       {"url": "../../firmware/orangecat-reverb-0.6.2.ocm", "kind": 2, "module_id": 2, "sectors": 3, "name": "REVERB MODES", "optional": True},
                                       "../../firmware/orangecat-shapes-0.6.2.ocm",
                                       {"url": "../../firmware/orangecat-wave-0.6.2.ocm", "kind": 0, "engine": 32, "name": "WAVE", "sectors": 6, "optional": True}])
-        # the table itself: the owner's nine, 21 sectors with Session B's sizes (FMBELL 1, AETHER 1, DDDD 2) and the shipping ones' tail sizes
+        # the table itself: (Round 34, December 3) the seven the Nightly carries, 21 sectors with the shipping ones' tail sizes (tools/build.py)
         d = make_site.NIGHTLY_DEFAULT
-        self.assertEqual(sorted(d["engines"].values()), ["AETHER", "DDDD", "FMBELL", "MIXTUR", "SUPERSAW", "WAVE", "X0X303"])
+        self.assertEqual(sorted(d["engines"].values()), ["BRASS", "MIXTUR", "SUPERSAW", "WAVE", "X0X303"])
         self.assertEqual(d["modules"], {1: "DUB TAPE", 3: "FX LAYER"})
-        size = {32: 6, 25: 1, 24: 1, 29: 2, 23: 3, 27: 1, 26: 2, 1: 3, 3: 2}
+        size = {32: 6, 25: 1, 29: 2, 23: 3, 28: 4, 1: 3, 3: 2}
         self.assertEqual(sum(size[k] for g in d.values() for k in g), 21)
         entries, missing = make_site.nightly_ticks(["u", {"url": "x", "kind": 4, "module_id": 0x4D08}, {"url": "y", "kind": 0, "engine": 28}])
-        self.assertEqual(entries, ["u", {"url": "x", "kind": 4, "module_id": 0x4D08, "ticked": False}, {"url": "y", "kind": 0, "engine": 28, "ticked": False}])
-        self.assertEqual(len(missing), 9)
+        self.assertEqual(entries, ["u", {"url": "x", "kind": 4, "module_id": 0x4D08, "ticked": False}, {"url": "y", "kind": 0, "engine": 28, "ticked": True}])
+        self.assertEqual(len(missing), 6)
 
     def test_an_effect_module_that_is_not_format_2_or_has_no_id_is_refused(self):
         dub = fx_ocm(self.r / "orangecat-dub-0.6.2-abc1234.ocm", module_id=0)
