@@ -90,8 +90,8 @@ const FX_IDS = { DUBTAPE: 1, REVERBMODES: 2, FXLAYER: 3 };        // the page's 
 const hex8 = (v) => "0x" + (v >>> 0).toString(16).toUpperCase().padStart(8, "0");   // as the page lists them (#unit-fx, #fx-remove-id)
 let ticks = null;
 if (opt.ticks !== undefined) {
-  ticks = String(opt.ticks || "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => { const m = /^([+-])\s*([A-Za-z0-9 _-]+)$/.exec(x); return m && { token: x, want: m[1] === "+", name: m[2].trim() }; });
-  if (!ticks.length || ticks.some((x) => !x)) { console.error("cdp_install: --ticks is a comma list of +NAME / -NAME (e.g. +reverbmodes,-fxlayer)"); process.exit(2); }
+  ticks = String(opt.ticks || "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => { const m = /^([+~-])\s*([A-Za-z0-9 _-]+)$/.exec(x); return m && { token: x, want: m[1] === "+", toggle: m[1] === "~", name: m[2].trim() }; });
+  if (!ticks.length || ticks.some((x) => !x)) { console.error("cdp_install: --ticks is a comma list of +NAME / -NAME / ~NAME (e.g. +reverbmodes,-fxlayer,~mod)"); process.exit(2); }
   const ks = ticks.map((x) => nkey(x.name)); if (new Set(ks).size !== ks.length) { console.error("cdp_install: --ticks names a box twice: " + opt.ticks); process.exit(2); }
 }
 if ((ticks || opt.remove) && opt.stock) { console.error("cdp_install: --ticks and --remove are for --build (the stock section has no boxes)"); process.exit(2); }
@@ -246,7 +246,7 @@ const resultProblems = (s) => {
 };
 // (Round 34) the page's untickDone line ("Removed (you unticked it): NAMES.", ja "チェックを外したので消しました：NAMES。") is the asked-for result when --ticks
 // unticked something (-MODULE): not a part that failed. Without a -MODULE token it stays a problem (the run did not ask for a removal)
-const untickAsked = (part) => /(^|,)\s*-/.test(opt.ticks || "") && /^(Removed \(you unticked it\): .+\.|チェックを外したので消しました：.+。)$/.test(part);
+const untickAsked = (part) => /(^|,)\s*[-~]/.test(opt.ticks || "") && /^(Removed \(you unticked it\): .+\.|チェックを外したので消しました：.+。)$/.test(part);
 const result = { url, build: build || null, stock: opt.stock || null, out, attempts: [], ticksSpec: opt.ticks || null, removeSpec: opt.remove || null };
 // (Round 32) --ticks / --remove. The boxes as the page shows them: every #stages box "stage-*" (checked, disabled, the module names beside it), the
 // give-way radios (#give-way), what Install will write (#install-what), the meter's line (#models-room), Install enabled
@@ -296,8 +296,10 @@ const setBoxes = async (rec, resume = false) => {
   if (missing.length) {
     throw new Error(`--ticks: the page has no box or module ${missing.join(", ")} (its boxes: ${rec.ticks.initial.boxes.map((b) => b.id.replace(/^stage-/, "") + (b.modules.length ? " (" + b.modules.join(", ") + ")" : "")).join("; ")}): Install not pressed, nothing written`);
   }
-  const boxWant = {};
+  const boxWant = {}, boxToggle = {};
   for (const x of plan) {
+    if (x.toggle && x.on.kind === "module" && x.on.shared) throw new Error(`--ticks ${x.token}: ~ is for a box of its own (${x.on.box} is shared): refused`);
+    if (x.toggle) boxToggle[x.on.box] = true;
     if (x.on.kind === "module" && !x.want && x.on.shared) continue;      // the give-way choice, below
     const b = x.on.box;
     if (b in boxWant && boxWant[b] !== x.want) throw new Error(`--ticks: ${opt.ticks} wants the box ${b} both ticked and unticked: refused`);
@@ -337,6 +339,14 @@ const setBoxes = async (rec, resume = false) => {
   }
   // the boxes, clicked as the owner clicks them (one at a time, the page's own change handlers run), then the give-way choices
   for (const [b, want] of Object.entries(boxWant)) {
+    if (boxToggle[b]) {                                                   // (Round 34) ~NAME: ticked, then unticked, as the owner removes a module the unit holds (the page's
+      const r1 = await ev(`(()=>{const c=document.getElementById(${JSON.stringify(b)}); if(c.disabled) return "disabled"; if(!c.checked) c.click(); return c.checked ? "ticked" : "did not tick";})()`);   // refusal says so)
+      await sleep(400);
+      const r2 = await ev(`(()=>{const c=document.getElementById(${JSON.stringify(b)}); if(c.disabled) return "disabled"; c.click(); return c.checked ? "did not untick" : "unticked";})()`);
+      say(`--ticks: ${b} ticked and unticked again: ${r1}, ${r2}`);
+      await sleep(400);
+      continue;
+    }
     const r = await ev(`(()=>{const c=document.getElementById(${JSON.stringify(b)}); if(c.checked===${want}) return "as wanted"; if(c.disabled) return "disabled"; c.click(); return c.checked===${want} ? "clicked" : "did not change";})()`);
     say(`--ticks: ${b} ${want ? "ticked" : "unticked"}: ${r}`);
     await sleep(400);
