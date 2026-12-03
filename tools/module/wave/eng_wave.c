@@ -486,7 +486,7 @@ static void wave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     {   int32_t pre[CTL];
         for (k = 0; k < n; k++) pre[k] = out[k];
         (j.stereo ? wave_voice_st : wave_voice)(&j, out);
-        WV_HOST_TAP(t, vi, pre, out, j.stereo ? V->rbuf : 0, n);
+        WV_HOST_TAP(t, vi, pre, out, j.stereo ? V->rbuf : 0, n, &j.m);
         return;
     }
 #endif

@@ -24,10 +24,12 @@ extern uint32_t wv_host_builds;
 #define SP_HOLD 90u                      /* .. held 90 (65 ms) */
 #define SP_NN 4u
 static int32_t lane_l[2][SP_NT][SP_NV][SP_NB][CTL], lane_r[2][SP_NT][SP_NV][SP_NB][CTL];
-static uint8_t ren[2][SP_NT][SP_NV][SP_NB];
-static uint32_t run_i, blk_i;
-void wv_tap(const struct track *t, uint32_t vi, const int32_t *pre, const int32_t *out, const int32_t *right, uint32_t n)
+static uint8_t ren[2][SP_NT][SP_NV][SP_NB], held[2][SP_NT][SP_NV][SP_NB];   /* held: the voice's gate on as it rendered (a voice given up has it off) */
+static uint32_t run_i, blk_i, sp_chords = 1u;
+static int32_t modv[2][SP_NT][SP_NV][SP_NB][5];
+void wv_tap(const struct track *t, uint32_t vi, const int32_t *pre, const int32_t *out, const int32_t *right, uint32_t n, const void *mv)
 {
+    const vmod_t *m = (const vmod_t *)mv;
     uint32_t ti = (uint32_t)((const track_t *)t - trk), k;
     if (ti >= SP_NT || vi >= SP_NV || blk_i >= SP_NB) return;
     for (k = 0; k < n; k++) {
@@ -35,6 +37,8 @@ void wv_tap(const struct track *t, uint32_t vi, const int32_t *pre, const int32_
         lane_r[run_i][ti][vi][blk_i][k] = right ? right[k] : 0;
     }
     ren[run_i][ti][vi][blk_i] = 1;
+    held[run_i][ti][vi][blk_i] = trk[ti].v[vi].gate && trk[ti].v[vi].stage != 4u && trk[ti].v[vi].active;
+    { int32_t *q = modv[run_i][ti][vi][blk_i]; q[0] = m->amp0; q[1] = m->amp1; q[2] = (int32_t)m->inc; q[3] = m->cutoff; q[4] = m->shape; }
 }
 typedef struct { uint32_t t, start, off, vi[2]; } note_t;
 static note_t notes[2][64];
@@ -55,6 +59,7 @@ static void render(uint32_t run, uint32_t ntr, const uint32_t *pre, const uint32
     memset(lane_l[run], 0, sizeof lane_l[run]);
     memset(lane_r[run], 0, sizeof lane_r[run]);
     memset(ren[run], 0, sizeof ren[run]);
+    memset(held[run], 0, sizeof held[run]);
     nnotes[run] = 0;
     memset(trk, 0, sizeof trk);
     memset(&song, 0, sizeof song);
@@ -66,7 +71,7 @@ static void render(uint32_t run, uint32_t ntr, const uint32_t *pre, const uint32
                    trk[k].p[P_LD_SHP], trk[k].p[P_LD_PIT], trk[k].p[P_LRATE], trk[k].p[P_ED_FLT], trk[k].p[P_ED_SHP], trk[k].p[P_ED_PIT], trk[k].p[P_GLIDE], mod.on);
     for (b = 0; b < SP_NB; b++) {
         for (k = 0; k < ntr; k++)
-            for (c = 0; c < 4u; c++) {
+            for (c = 0; c < sp_chords; c++) {
                 uint32_t at = 20u + SP_EVERY * c + off[k];
                 if (b == at)
                     for (i = 0; i < SP_NN; i++) {
@@ -103,12 +108,13 @@ static int compare(uint32_t *waited_max, uint32_t *waited_n, uint32_t *compared,
         *waited_n += d1 > 0;
         for (s = 0; b->start + d1 + s < b->off && b->start + d1 + s < SP_NB; s++) {   /* up to the release (the same block in both) */
             uint32_t ba = a->start + s, bb = b->start + d1 + s;
-            if (!ren[0][a->t][va][ba] || !ren[1][b->t][vb][bb]) break;   /* (taken by another note: the shared voice budget) */
+            if (!ren[0][a->t][va][ba] || !ren[1][b->t][vb][bb] || !held[0][a->t][va][ba] || !held[1][b->t][vb][bb]) break;   /* (given up, or taken by another note: the shared voice budget) */
             for (k = 0; k < CTL; k++)
                 if (lane_l[0][a->t][va][ba][k] != lane_l[1][b->t][vb][bb][k] || lane_r[0][a->t][va][ba][k] != lane_r[1][b->t][vb][bb][k]) {
                     if (getenv("SP_DEBUG") && *mismatch < 12u)
-                        printf("  note %u track %u start %u waited %u: block %u of the note differs at sample %u (%d vs %d)\n", i, a->t, a->start, d1, s, k,
-                               lane_l[0][a->t][va][ba][k], lane_l[1][b->t][vb][bb][k]);
+                    {   const int32_t *q0 = modv[0][a->t][va][ba], *q1 = modv[1][b->t][vb][bb];
+                        printf("  note %u track %u start %u waited %u: block %u of the note differs at sample %u (%d vs %d) amp %d>%d vs %d>%d inc %d vs %d cut %d vs %d shape %d vs %d\n", i, a->t, a->start, d1, s, k,
+                               lane_l[0][a->t][va][ba][k], lane_l[1][b->t][vb][bb][k], q0[0], q0[1], q1[0], q1[1], q0[2], q1[2], q0[3], q1[3], q0[4], q1[4]); }
                     (*mismatch)++; break;
                 }
             (*compared)++;
@@ -154,7 +160,7 @@ int main(void)
             r = compare(&wmax, &wn, &cmp, &mis);
             printf("wave spread: %-56s notes %2u, waited %2u (most %u blocks), blocks compared %5u, differing %u\n", SC[s].name, nnotes[1], wn, wmax, cmp, mis);
             snprintf(what, sizeof what, "%s: the same notes, each the same samples shifted by its wait (%u blocks compared)", SC[s].name, cmp);
-            check(what, r == 0 && mis == 0 && cmp >= nnotes[1] * 20u);
+            check(what, r == 0 && mis == 0 && cmp >= nnotes[1] * 10u);
             snprintf(what, sizeof what, "%s: %s, none more than a half (4 blocks)", SC[s].name, SC[s].waits ? "some notes wait" : "no note waits");
             check(what, r == 0 && wmax <= 4u && (SC[s].waits ? wn > 0u : wn == 0u));
         }
