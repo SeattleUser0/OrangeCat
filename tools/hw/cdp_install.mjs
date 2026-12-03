@@ -242,8 +242,11 @@ const resultProblems = (s) => {
   const t = (s || "").trim().replace(/^(Result: |結果: )/, "");
   const okVal = /^(installed|already current, left as it is|not chosen|this release has none|インストールしました|すでに最新です（そのまま）|選びませんでした|このリリースにはありません)$/;
   const okLine = /^(The modules were taken off and installed again in an order that fits\.|Removed to make room, not put back|モジュールをいったん消し、入る順番で入れ直しました。|空きを作るために消しました)/;
-  return t.split(" | ").filter((part) => { const m = /^(Firmware|Pack|Module|ファームウェア|パック|モジュール): (.*)$/.exec(part); return m ? !okVal.test(m[2].trim()) : !okLine.test(part.trim()); });
+  return t.split(" | ").filter((part) => { const m = /^(Firmware|Pack|Module|ファームウェア|パック|モジュール): (.*)$/.exec(part); return m ? !okVal.test(m[2].trim()) : !okLine.test(part.trim()) && !untickAsked(part.trim()); });
 };
+// (Round 34) the page's untickDone line ("Removed (you unticked it): NAMES.", ja "チェックを外したので消しました：NAMES。") is the asked-for result when --ticks
+// unticked something (-MODULE): not a part that failed. Without a -MODULE token it stays a problem (the run did not ask for a removal)
+const untickAsked = (part) => /(^|,)\s*-/.test(opt.ticks || "") && /^(Removed \(you unticked it\): .+\.|チェックを外したので消しました：.+。)$/.test(part);
 const result = { url, build: build || null, stock: opt.stock || null, out, attempts: [], ticksSpec: opt.ticks || null, removeSpec: opt.remove || null };
 // (Round 32) --ticks / --remove. The boxes as the page shows them: every #stages box "stage-*" (checked, disabled, the module names beside it), the
 // give-way radios (#give-way), what Install will write (#install-what), the meter's line (#models-room), Install enabled
