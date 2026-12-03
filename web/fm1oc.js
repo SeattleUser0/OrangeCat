@@ -773,7 +773,7 @@ export function fwCurrent(id, info) {
 //                                     is left as it is (sum.firmware "current") when the unit runs that image (fwCurrent); without it, or in any doubt, it is written
 //   openUnit(): the unit's editor port as an OcLink, or null (the page looks for up to a minute)
 //   say(key, arg), progress(fraction 0..1), log(text), sleep(ms), confirmInPlace()
-//   confirmRearrange(names, drop) (round 23): asked, on a unit with the tail region, before the set's own modules (names) are taken off and put on again in the goal's order;
+//   confirmRearrange(names, drop, ids) (round 23; Round 34: ids, the moved modules as {engine} | {mid}, so the page can match them by id): asked, on a unit with the tail region, before the set's own modules (names) are taken off and put on again in the goal's order;
 //                                       without it, or when it says no, nothing is removed. (round 25) drop: the names of modules that are not of the set and are taken off
 //                                       for good (they are not put back); names may then be empty (nothing of the set moves)
 //   removable (round 25, decision B): [{engine} | {mid}] the modules not of the set that a rearrange may take off for good, when that is what makes the set fit (the page: its
@@ -910,7 +910,7 @@ export async function runSet(ctx) {
           if (arr.how !== "rearrange" || ocms.some((o) => !o.ok)) return refuse();
           const bad = await rearrangeCheck(link, probe, ocms, arr);
           if (Object.keys(bad).length) return refuse(bad);
-          if (!(ctx.confirmRearrange && await ctx.confirmRearrange(arr.remove.map((m) => m.name), arr.drop.map((d) => d.name)))) {
+          if (!(ctx.confirmRearrange && await ctx.confirmRearrange(arr.remove.map((m) => m.name), arr.drop.map((d) => d.name), arr.remove.map((m) => (m.engine != null ? { engine: m.engine } : { mid: m.mid >>> 0 }))))) {
             sum.rearrange = "declined"; sum.module = mods.map(() => ({ error: "modRearrangeDeclined" }));
             return sum;
           }

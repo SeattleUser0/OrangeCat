@@ -371,18 +371,24 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
     await answer(pg, "standard.fwsc");
     await toNightly(pg);
     pg.unitReads.data = unitAt(list);
-    let second = null;
+    let second = null, third = null;
     pg.unitReads.sum = async (ctx) => {
+      // runSet's own words for the moved modules (fm1oc.js moduleName: "engine 25" for an optional engine) and their ids, as it calls the hook
       const mv = /also takes (.+) off and puts them back/.exec(pg.confirms[0] || "");
-      second = mv ? await ctx.confirmRearrange(mv[1].split(", "), []) : "none";
+      const RUN = {SUPERSAW: [{engine: 25}, "engine 25"], WAVE: [{engine: 32}, "engine 32"], MIXTUR: [{engine: 29}, "engine 29"], X0X303: [{engine: 23}, "engine 23"], BRASS: [{engine: 28}, "engine 28"],
+        "FX LAYER": [{mid: 3}, "FX LAYER"], "DUB TAPE": [{mid: 1}, "DUB TAPE"]};
+      const got = mv ? mv[1].split(", ").map((n) => RUN[n]) : [];
+      second = mv ? await ctx.confirmRearrange(got.map((x) => x[1]), [], got.map((x) => x[0])) : "none";
+      if (mv) third = await ctx.confirmRearrange(["engine 25", "SHAPES"], [], [{engine: 25}, {engine: 14}]);   /* a rearrange the question did not name: asked */
       return {firmware: "installed", pack: "installed", module: ctx.files.modules.map(() => "installed"), removed: ctx.untick.map((m) => m.name)};
     };
     await press(pg);
     console.log(tag, JSON.stringify(pg.confirms), JSON.stringify(pg.runs[0] && pg.runs[0].untick), second);
-    assert.equal(pg.confirms.length, 1, tag + ": asked once: " + JSON.stringify(pg.confirms));
+    assert.equal(pg.confirms.length, second === true ? 2 : 1, tag + ": asked once (the second, if any, is the test's own unnamed rearrange): " + JSON.stringify(pg.confirms));
     assert.match(pg.confirms[0], /^The set you ticked does not fit beside /, tag);
     assert.equal(pg.runs.length, 1, tag + ": one Install");
     assert.ok(second === true || second === "none", tag + ": the rearrange the question named is not asked again");
+    if (second === true) { assert.equal(pg.confirms.length, 2, tag + ": another rearrange is asked"); assert.match(pg.confirms[1], /^The set you ticked does not fit beside the modules as they sit/, tag); }
     if (tag === "B") assert.ok(pg.runs[0].untick.some((m) => m.mid === 2) || !/REVERB/.test(pg.status), "B: the reverb modes, if in the way, are among the removals the question named");
   }
   // ... a ticked set that does not fit whatever is removed (every optional engine ticked: more than the area) is still refused before any write, nothing asked

@@ -620,7 +620,7 @@ function makeRoom() {
   let r = arr(PLACE.without(uv, list));
   if (r.how === "rearrange" && r.drop.length) { for (const d of r.drop.map(toMod)) if (!list.some((x) => x.engine === d.engine && x.mid === d.mid)) list.push(d); r = arr(PLACE.without(uv, list)); }
   if (r.how !== "asis" && !(r.how === "rearrange" && !r.drop.length)) return none;
-  return {list, moved: r.how === "rearrange" ? r.remove.map((m) => m.name) : []};
+  return {list, moved: r.how === "rearrange" ? r.remove.map((m) => ({name: m.name, key: m.engine != null ? "e" + m.engine : "m" + (m.mid >>> 0)})) : []};
 }
 /* what the set adds: the ticked modules the unit does not hold now, by name */
 const addNames = () => { const st = PLACE.fromUnit(unitPlan()); return placeMods(0, true).filter((m) => !(st && unitHolds(st, m))).map((m) => m.name).join(", "); };
@@ -1050,9 +1050,9 @@ $("go").addEventListener("click", async () => {
     roomNames = new Set(room.map((m) => m.name)); roomMoved = null;
     if (room.length) {
       const all = [...untick, ...room.filter((m) => !untick.some((x) => x.engine === m.engine && x.mid === m.mid))];
-      const mv = moved.length ? t("fitMakeRoomMoved").replace("{moved}", moved.join(", ")) : "";
+      const mv = moved.length ? t("fitMakeRoomMoved").replace("{moved}", moved.map((m) => m.name).join(", ")) : "";
       if (!confirm(t("fitMakeRoom").replace("{inway}", untickNames(room)).replace("{names}", untickNames(all)).replace("{adds}", addNames()).replace("{moved}", mv))) { sayK("fitMakeRoomDeclined"); lockInstaller(false); return; }
-      untick = all; roomMoved = new Set(moved.map((n) => n.toUpperCase()));
+      untick = all; roomMoved = new Set(moved.map((m) => m.key));   /* (the second review) by id: runSet names the optional engines "engine N" */
     }
     /* (round 25) the meter ran again on the unit as read: the effect modules are what it placed now (the one that gives way, if the choice still stands, left out) */
     fxMods = fxPick(true);
@@ -1084,7 +1084,7 @@ $("go").addEventListener("click", async () => {
       progress: (x) => { $("bar").value = x * 100; },
       confirmInPlace: () => confirm(t("modInPlaceConfirm")),
       /* (Round 34, the review of 87f386d5) the rearrange the room question already named (the same modules, nothing dropped) is not asked again */
-      confirmRearrange: (names, drop = []) => (roomMoved && !drop.length && names.every((n) => roomMoved.has(String(n).toUpperCase()))) || confirm(t(!drop.length ? "rearrangeConfirm" : names.length ? "rearrangeDropConfirm" : "dropConfirm").replaceAll("{names}", names.join(", ")).replaceAll("{drop}", drop.join(", "))),   /* (round 23) asked before the set's own modules are taken off a unit with the tail region and put on again in the goal's order; (round 25) drop: a module not of the set taken off for good, named */
+      confirmRearrange: (names, drop = [], ids = null) => (roomMoved && !drop.length && Array.isArray(ids) && ids.length === names.length && ids.every((m) => roomMoved.has(m.engine != null ? "e" + m.engine : "m" + (m.mid >>> 0)))) || confirm(t(!drop.length ? "rearrangeConfirm" : names.length ? "rearrangeDropConfirm" : "dropConfirm").replaceAll("{names}", names.join(", ")).replaceAll("{drop}", drop.join(", "))),   /* (round 23) asked before the set's own modules are taken off a unit with the tail region and put on again in the goal's order; (round 25) drop: a module not of the set taken off for good, named */
       removable: removableFx(),
       untick,                             /* (Round 33) the unticked modules the unit holds: removed right before the modules are written */
     });
