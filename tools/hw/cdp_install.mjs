@@ -246,7 +246,15 @@ const resultProblems = (s) => {
 };
 // (Round 34) the page's untickDone line ("Removed (you unticked it): NAMES.", ja "チェックを外したので消しました：NAMES。") is the asked-for result when --ticks
 // unticked something (-MODULE): not a part that failed. Without a -MODULE token it stays a problem (the run did not ask for a removal)
-const untickAsked = (part) => /(^|,)\s*[-~]/.test(opt.ticks || "") && /^(Removed \(you unticked it\): .+\.|チェックを外したので消しました：.+。)$/.test(part);
+// (Round 34, the review of 9e206532) and only for the modules the run unticked: every name the line gives must be one of theirs (askedRemove, filled by setBoxes)
+const askedRemove = new Set();
+const BOX_MODULES = { "stage-mod": ["SHAPES", "WHEEL"], "stage-models": ["MACRO MODELS"], "stage-prophet": ["PROPHET"] };
+const untickAsked = (part) => {
+  const m = /^(?:Removed \(you unticked it\): (.+)\.|チェックを外したので消しました：(.+)。)$/.exec(part);
+  if (!m) return false;
+  const names = (m[1] || m[2]).split(/,\s*|、/).map((x) => nkey(x)).filter(Boolean);
+  return names.length > 0 && names.every((n) => askedRemove.has(n));
+};
 const result = { url, build: build || null, stock: opt.stock || null, out, attempts: [], ticksSpec: opt.ticks || null, removeSpec: opt.remove || null };
 // (Round 32) --ticks / --remove. The boxes as the page shows them: every #stages box "stage-*" (checked, disabled, the module names beside it), the
 // give-way radios (#give-way), what Install will write (#install-what), the meter's line (#models-room), Install enabled
@@ -357,6 +365,10 @@ const setBoxes = async (rec, resume = false) => {
     const r = await ev(`(()=>{const c=document.getElementById(${JSON.stringify(radio.id)}); if(c.checked) return "as wanted"; if(c.disabled) return "disabled"; c.click(); return c.checked ? "clicked" : "did not change";})()`);
     say(`--ticks: ${x.on.module} gives way (${radio.id}): ${r}`);
     await sleep(400);
+  }
+  for (const x of plan.filter((y) => !y.want)) {                          // (the review of 9e206532) what an untick may remove: that box's modules, or that module
+    if (x.on.kind === "module") askedRemove.add(nkey(x.on.module));
+    else for (const n of [...(BOX_MODULES[x.on.box] || []), ...((rec.ticks.initial.boxes.find((b) => b.id === x.on.box) || {}).modules || [])]) askedRemove.add(nkey(n));
   }
   // the end state, judged token by token
   const end = rec.ticks.after = await boxesNow();
