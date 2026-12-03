@@ -335,7 +335,7 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
   await press(four);
   assert.equal(four.confirms.length, 1, "asked once: " + JSON.stringify(four.confirms));
   assert.equal(four.confirms[0], "The set you ticked does not fit beside SHAPES, WHEEL, MACRO MODELS, which the FM-1 holds. Install removes SHAPES, WHEEL, MACRO MODELS from the FM-1 " +
-    "and adds WAVE, SUPERSAW, MIXTUR, X0X303, BRASS, all in this one Install. The removed modules stay on this page: tick their box later to put them back. Continue?");
+    "and adds WAVE, SUPERSAW, MIXTUR, X0X303, BRASS, all in this one Install. Any removed module this page offers can be put back later by ticking its box. Continue?");
   assert.equal(four.runs.length, 1, "one Install: " + four.element("status").textContent);
   assert.equal(JSON.stringify(four.runs[0].untick), JSON.stringify([{engine: 14, name: "SHAPES"}, {engine: 7, name: "WHEEL"}, {mid: 0x4D08, name: "MACRO MODELS"}]));
   assert.equal(four.runs[0].stages.firmware, true); assert.equal(four.runs[0].stages.module, true);
@@ -355,6 +355,36 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
   assert.equal(pre.runs.length, 0, "declined: nothing written");
   assert.equal(pre.element("status").textContent, "Not installed, so nothing was written: the FM-1 is as it was.");
   assert.match(pre.element("install-what").textContent, /\. To make room, Install removes SHAPES, WHEEL, MACRO MODELS \(it asks first\)$/, pre.element("install-what").textContent);
+  // (the review of 87f386d5) units where the room alone leaves runSet a rearrange (A) or a drop (B): still ONE question, which names what is moved or dropped too; runSet's own
+  // rearrange question for the same modules is then answered by it (not asked again); a drop joins the removals
+  const unitAt = (list) => {
+    const starts = Array.from({length: 21}, () => ({state: 0, why: 0, engine: 0, length: 0})), effects = [], engines = [];
+    for (const [st, eng, len, fx] of list) {
+      starts[st] = {state: 7, why: 0, engine: fx ? 127 : eng, length: len};
+      if (fx) effects.push({id: fx.id, kind: fx.kind || 1, version: [1, 0, 0], count: 1, state: 7, why: 0, start: st, sectors: fx.sectors, resident: false, uses: 0}); else engines.push({num: eng, src: 2, state: 7, start: st});
+    }
+    return {mod: {nstarts: 21, sectors: 18, lowOk: true, starts}, engines: {engines}, fx: {effects}};
+  };
+  for (const [tag, list] of [["A", [[1, 14, 24160], [5, 25, 4096], [17, 0, 36864, {id: 0x4D08, sectors: 9, kind: 4}], [18, 0, 8192, {id: 3, sectors: 2, kind: 3}]]],
+                             ["B", [[1, 14, 24160], [2, 7, 2928], [16, 0, 36864, {id: 0x4D08, sectors: 9, kind: 4}], [17, 25, 4096], [18, 0, 4096, {id: 2, sectors: 1, kind: 2}]]]]) {
+    const pg = boot(store(), {model: "FM-1", text: "FM-1_710010300"}, {...STD, releases: [STD], nightly: NL});
+    await answer(pg, "standard.fwsc");
+    await toNightly(pg);
+    pg.unitReads.data = unitAt(list);
+    let second = null;
+    pg.unitReads.sum = async (ctx) => {
+      const mv = /also takes (.+) off and puts them back/.exec(pg.confirms[0] || "");
+      second = mv ? await ctx.confirmRearrange(mv[1].split(", "), []) : "none";
+      return {firmware: "installed", pack: "installed", module: ctx.files.modules.map(() => "installed"), removed: ctx.untick.map((m) => m.name)};
+    };
+    await press(pg);
+    console.log(tag, JSON.stringify(pg.confirms), JSON.stringify(pg.runs[0] && pg.runs[0].untick), second);
+    assert.equal(pg.confirms.length, 1, tag + ": asked once: " + JSON.stringify(pg.confirms));
+    assert.match(pg.confirms[0], /^The set you ticked does not fit beside /, tag);
+    assert.equal(pg.runs.length, 1, tag + ": one Install");
+    assert.ok(second === true || second === "none", tag + ": the rearrange the question named is not asked again");
+    if (tag === "B") assert.ok(pg.runs[0].untick.some((m) => m.mid === 2) || !/REVERB/.test(pg.status), "B: the reverb modes, if in the way, are among the removals the question named");
+  }
   // ... a ticked set that does not fit whatever is removed (every optional engine ticked: more than the area) is still refused before any write, nothing asked
   const over = boot(store(), {model: "FM-1", text: "FM-1_710010300"}, {...STD, releases: [STD], nightly: NL});
   await answer(over, "standard.fwsc");
