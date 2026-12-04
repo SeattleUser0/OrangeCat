@@ -2790,7 +2790,7 @@ function aliasOf(names, i) { const k = names ? names.indexOf(names[i]) : -1; ret
 /* the order the device shows its engines in (src/engines.c ENGINE_ORDER): the lists here follow it, the protocol keeps
    the engine numbers. engineOrder(names): the indices of names in that order, "-" (a reserved number) left out; a name
    the list does not know (another firmware) follows in index order */
-const ENGINE_ORDER = ["DRUM-X", "MACRO", "SHAPES", "PROPHET", "WHEEL", "X0X303", "SUPERSAW", "BRASS", "MIXTUR", "WAVE",   /* the Nightly's (engines.c ENGINE_ORDER as built: DRUM-X 9, MACRO 8, SHAPES 14, PROPHET 19, WHEEL 7; engines-b: the modules X0X303 23, SUPERSAW 25, BRASS 28, MIXTUR 29) */
+const ENGINE_ORDER = ["DRUM-X", "MACRO", "SHAPES", "PROPHET", "WHEEL", "X0X303", "SUPERSAW", "BRASS", "MIXTUR", "FMBELL", "DDDD", "AETHER", "ARC", "WAVE",   /* the Nightly's (engines.c ENGINE_ORDER as built: DRUM-X 9, MACRO 8, SHAPES 14, PROPHET 19, WHEEL 7; engines-b: the modules X0X303 23, SUPERSAW 25, BRASS 28, MIXTUR 29) */
   "ANALOG", "FM6", "DIGITAL", "PHASE", "CZ-1", "SID", "VOICE", "NOISE", "DRUM"];   /* then the engines a Nightly does not carry (any order; test_web.mjs checks the first five) */
 function engineOrder(names) {
   const rank = (n) => { const k = ENGINE_ORDER.indexOf(n); return k < 0 ? ENGINE_ORDER.length : k; };
@@ -3082,7 +3082,7 @@ function modSummary(info) {                           /* the state line's key fo
  * start (0, 1 or null), state (a key: ok, empty, refused, noslot, badhdr, badcrc, badtail, crashed), reason (a text key or ""), tracks (how many hold it), actions (a list of
  * "install", "replace", "remove")}. Plus a row per start that holds something no engine number can show (torn, or a header that names no engine of the list): {num: null, start,
  * state, actions: ["removeAll"]}. MODULE_SLOTS mirrors engines.c eng_module_slot. */
-const MODULE_SLOTS = [7, 14, 19, 23, 25, 28, 29, 32];   /* (wave-engine) 32 WAVE */   /* (engines-b) 23, 25, 28, 29: the four of OC_ENGINE_MODS (X0X303, SUPERSAW, BRASS, MIXTUR) */                        /* (0.12.0) 19: the Prophet, the second engine a module may supply */
+const MODULE_SLOTS = [7, 14, 19, 23, 24, 25, 26, 27, 28, 29, 30, 32];   /* (engines-ship) 24, 26, 27, 30: FMBELL, DDDD, AETHER, ARC */   /* (wave-engine) 32 WAVE */   /* (engines-b) 23, 25, 28, 29: the four of OC_ENGINE_MODS (X0X303, SUPERSAW, BRASS, MIXTUR) */                        /* (0.12.0) 19: the Prophet, the second engine a module may supply */
 function ocmReason(state, why) {                       /* the text key for why a module found was not used ("" none) */
   const st = OCM_STATE[state];
   if (st === "refused") return why === 3 ? "reasonOtherFw" : why === 4 ? "reasonTooNew" : why === 5 ? "reasonAddr" : "reasonRefused";

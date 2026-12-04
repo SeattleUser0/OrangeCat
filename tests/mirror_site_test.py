@@ -50,6 +50,23 @@ check(bool(m) and make_site.FX_OPTIONAL == {int(m[1])}, "make_site.FX_OPTIONAL i
 m = re.search(r"#define FX3_MODULE_ID (\d+)u", (ROOT / "firmware" / "src" / "fx_master.h").read_text())
 check(bool(m) and ids.get(int(m[1])) == "FX LAYER" and int(m[1]) not in make_site.FX_OPTIONAL, "the FX LAYER row is FX3_MODULE_ID of fx_master.h, and it is not optional (ticked by default on the installer page)")
 # B2 I7: Orange Cat's site run is installer_only: no manual is published, and the pages that link a manual do not (nav of the installer, the editor)
+# (engines-ship) the engine modules the site offers unticked (make_site.ENGINE_OPTIONAL) are the ones a shipping firmware registers (core.h ENG_MODS_SHIP), named as the
+# modules name themselves (tools/build.py MODULES), and the page's planner (web/fm1place.js ENG_GEO_TAIL) asks the sectors oc_module.c's tail rows give them
+core_h = (ROOT / "firmware" / "src" / "core.h").read_text()
+num = {m[1]: int(m[2]) for m in re.finditer(r"#define ENGI_([A-Z0-9_]+) (\d+)u", core_h)}
+ship = re.search(r"#define ENG_MODS_SHIP\(e\)(.*?)\n(?!\s+\|\|)", core_h, re.S)[1]
+ship_ids = {num[n] for n in re.findall(r"ENGI_([A-Z0-9_]+)", ship)}
+check(set(make_site.ENGINE_OPTIONAL) == ship_ids, f"make_site.ENGINE_OPTIONAL {sorted(make_site.ENGINE_OPTIONAL)} is core.h ENG_MODS_SHIP {sorted(ship_ids)}")
+sys.path.insert(0, str(ROOT / "tools"))
+import build as _build  # noqa: E402
+names = {spec["name"] for spec in _build.MODULES.values() if spec.get("kind", 0) == 0}
+check(all(n in names for n in make_site.ENGINE_OPTIONAL.values()), "every optional engine's name is a module's own name (tools/build.py MODULES)")
+oc_mod = re.sub(r"/\*.*?\*/", "", (ROOT / "firmware" / "src" / "oc_module.c").read_text(), flags=re.S)
+mods = re.search(r"#elif OC_ENGINE_MODS(.*?)#else", oc_mod, re.S)[1] + re.search(r"#if OC_WAVE.*?#if OC_MOD_TAIL(.*?)#else", oc_mod, re.S)[1]
+tail = {num[m[1]]: int(m[2]) for m in re.finditer(r"\{\s*ENGI_([A-Z0-9_]+),\s*(\d+)u,\s*0x3FFFFu\s*\}", mods)}
+place = (ROOT / "web" / "fm1place.js").read_text()
+geo_tail = {int(m[1]): int(m[2]) for m in re.finditer(r"(\d+): \{ sectors: (\d+), starts: 0x3FFFF \}", place.split("const ENG_GEO_TAIL")[1].split("};")[0])}
+check(set(tail) == ship_ids and all(geo_tail.get(e) == n for e, n in tail.items()), f"oc_module.c's tail rows {tail} are fm1place.js ENG_GEO_TAIL's for every shipped engine module")
 os_src = (ROOT / "tools" / "orangecat_site.py").read_text()
 check("installer_only=True" in os_src, "orangecat_site.py publishes with installer_only=True (no manual, no Melodee redirect page)")
 for page in ("web/index_pkg.html", "web/editor.html"):

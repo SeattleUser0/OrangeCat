@@ -56,7 +56,7 @@ int main(int argc, char **argv)
     np = em->npresets;
     ng = load_kv(gpath, gold, MAXJ);
     check("the header passes the registration check and names the proposed number", fw_module_check(&h) == FW_MOD_OK && h.engine == CAND_ENGINE &&
-          h.engine >= 21u && h.engine < NENGINES && NENGINES == (OC_CANDIDATES ? 48 : OC_WAVE ? 33 : 30));   /* (engines-b) 48: a measurement build (the Rhodes proposal at 47); 30: a shipping build with OC_ENGINE_MODS */
+          h.engine >= 21u && h.engine < NENGINES && NENGINES == (OC_CANDIDATES ? 48 : OC_WAVE ? 33 : 31));   /* (engines-b) 48: a measurement build (the Rhodes proposal at 47); 31: a shipping build with OC_ENGINE_MODS (engines-ship: ARC at 30) */
     if (CAND_ENGINE == ENGI_WAVE)              /* (wave-engine) WAVE: its voices' frames in its state (no hot set), eight voices, under 16 KB a track */
         check("no hot set, a part state under 16 KB, eight voices, a units hook", em->nhot == 0u && h.state_size > 4096u && h.state_size <= 16384u &&
               em->poly == 8u && em->units && np >= 3u && np <= 64u);
@@ -72,8 +72,9 @@ int main(int argc, char **argv)
     check("the slot is retired and not offered without the module", ENGINES[CAND_ENGINE] == &ENG_RETIRED && !eng_ok(CAND_ENGINE) &&
           eng_sound_idx(CAND_ENGINE) == CAND_ENGINE && !eng_ok(20u));
 #if !OC_CANDIDATES
-    check("a shipping build (OC_ENGINE_MODS): this is one of its four module engines; a measurement build's numbers (FMBELL 24, SEM 21) are no slot here",
-          ENG_MODS_SHIP(CAND_ENGINE) && !eng_module_slot(ENGI_FMBELL) && !eng_module_slot(ENGI_SEM) && !eng_ok(ENGI_FMBELL));
+    check("a shipping build (OC_ENGINE_MODS): this is one of its eight module engines; a measurement build's numbers (GRANULAR 31, SEM 21) are no slot here",
+          ENG_MODS_SHIP(CAND_ENGINE) && ENG_MODS_SHIP(ENGI_FMBELL) && ENG_MODS_SHIP(ENGI_DDDD) && ENG_MODS_SHIP(ENGI_AETHER) && ENG_MODS_SHIP(ENGI_ARC) &&
+          !eng_module_slot(ENGI_GRANULAR) && !eng_module_slot(ENGI_SEM) && !eng_ok(ENGI_GRANULAR) && !eng_ok(ENGI_SEM));
 #endif
     check("the registration takes it (a candidate's slot in this build)", eng_register(&h, em) == EM_OK && ENGINES[CAND_ENGINE] == em);
     if (em->pages) {                           /* (engines-b) the page descriptor: what the device's loader and its knob registry do with it, on the device's layout */

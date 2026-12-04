@@ -8,7 +8,7 @@
  * Orange Cat, the engine candidates gate (docs/orangecat/ENGINE_CANDIDATES.md, "op1r"): aether (a tilt theremin: the key sets the note, tilting
  * the OP-1 forward or back bends it, raising its right side fades it, shaking it adds vibrato; a sine with even harmonics and a soft drive) as a
  * loadable module translation unit, built to measure it (stage 0: feasibility). The proposed engine number is 27 (core.h ENGI_AETHER; registrable
- * only in an OC_CANDIDATES build).
+ * in an OC_CANDIDATES build; engines-ship: in a shipping build too, OC_ENGINE_MODS).
  *
  * The FM-1 has no accelerometer. aether reads the OP-1's (an ADXL345, X Y Z, 1 g = 16384) through AE_ACCEL; the copy reads the part's stand-in
  * instead, three words the glue fills from the track at each note-on and each block (OP1G_PARAMS_HOOK):
@@ -125,6 +125,18 @@ static const preset_t AETHER_PRESETS[] = {
     /* texture */
     {"SIREN" PC_FX, {127, 64, 0, 74, 30, 30, 0, 0}, {2, 80, 127, 30}, 0, 1},   /* 24 semitones at a 25 degree tilt, SWEP 30 (the round 3 render's track LFO) (round 3, kept November 25) */
 };
+/* (engines-ship) the page descriptor (fw_pages_t version 3): the rows, the pid table, HOME's four macro knobs (tools/module/cand_pages.h) */
+#include "cand_pages.h"
+static const engine_t ENG_AETHER;
+static const page_t AETHER_ROWS[] = {CAND_ROW("TILT", 0, 1, 2, 3), CAND_ROW("HOME", 4, 5, 6, 7)};
+/* (engines-ship) HOME's four knobs: the four the unit's EDIT knobs reach today (engine_t.knob: RNG, TIMB, VIB and TILT), one control each */
+static const fw_kdef_t AETHER_KDEF[4] = {
+    CAND_MACRO("RNG", CAND_T(0, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+    CAND_MACRO("TIMB", CAND_T(1, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+    CAND_MACRO("VIB", CAND_T(2, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+    CAND_MACRO("TILT", CAND_T(7, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+};
+CAND_PAGES_K(AETHER, ENG_AETHER, AETHER_ROWS, 8, AETHER_KDEF, 0, 1, 2, 7)
 static const engine_t ENG_AETHER = {
     .name = "AETHER", .page_title = {"TILT", "HOME"},
     .edit = {
@@ -137,6 +149,7 @@ static const engine_t ENG_AETHER = {
         {"RATE", F_INT, 0, 127, 0, 0, 0},
         {"TILT", F_BIPCT, -64, 63, 0, 0, 0},    /* the stand-in for the OP-1's forward tilt (Y): 0 level, 32 about 30 degrees */
     },
+    .pages = &AETHER_PAGES,
     .presets = AETHER_PRESETS, .npresets = NELEM(AETHER_PRESETS),
     .knob = {P_E0, P_E1, P_E2, P_E7}, .poly = OP1_VOICES,
     .note_on = ae_eng_note_on, .render = op1g_eng_render, .block = ae_block, .keep = 0,

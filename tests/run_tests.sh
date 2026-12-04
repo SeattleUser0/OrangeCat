@@ -579,7 +579,7 @@ module_host_candidates_b() {                      # (engines-b, Session B) op1r'
     $CC -O2 $FW -DOC_STEREO=1 -DCAND_ENGINE=ENGI_WAVE -o "$OUT/module_wave_st_test" tests/module_host_cand_test.c "$OUT/module_wave_st_tu.o" -lm ||
         { fail "compile tests/module_host_cand_test.c (wave, OC_STEREO)"; return 1; }
     step "WAVE in stereo (OC_STEREO): the right lane through the two-lane path, tests/golden_wave_stereo.txt" "$OUT/module_wave_st_test" tests/golden_wave_stereo.txt
-    for e in x0x303 supersaw brassophone mixtur; do   # (engines-b) the same four in the shipping build (OC_ENGINE_MODS, the build set's: no OC_CANDIDATES)
+    for e in x0x303 supersaw brassophone mixtur fmbell dddd aether arc; do   # (engines-b) the same four in the shipping build (OC_ENGINE_MODS, the build set's: no OC_CANDIDATES); (engines-ship) and op1r's other four
         E=$(echo $e | tr a-z A-Z); [ $E = BRASSOPHONE ] && E=BRASS
         $CC -c -O2 $FW -Itools/module/op1r -Ifirmware/src/x0x -o "$OUT/module_ship_${e}_tu.o" tests/module_host_${e}_tu.c || { fail "compile tests/module_host_${e}_tu.c (shipping)"; return 1; }
         $CC -O2 $FW -DCAND_ENGINE=ENGI_$E -o "$OUT/module_ship_${e}_test" tests/module_host_cand_test.c "$OUT/module_ship_${e}_tu.o" -lm ||
@@ -589,7 +589,7 @@ module_host_candidates_b() {                      # (engines-b, Session B) op1r'
     done
     $CC -O1 $FW -DOC_CANDIDATES=1 -o "$OUT/cand_image_pages_test" tests/cand_image_pages_test.c || { fail "compile tests/cand_image_pages_test.c"; return 1; }
     step "the candidates' page descriptors as the device's linker laid them (build/module/<name>.0.img): fw_pages_check_ex and fw_ui_check on the bytes" \
-        "$OUT/cand_image_pages_test" build/module supersaw mixtur brassophone x0x303 wave
+        "$OUT/cand_image_pages_test" build/module supersaw mixtur brassophone x0x303 fmbell dddd aether arc wave
 }
 wave_bank() {                                     # (wave-bank) WAVE's user tables: the page packs a bank, the slot takes it, WAVE plays it (in this order: each writes what the next reads)
     step "WAVE's user tables on the page (web/fm1wave.js, fm1oc.js writeBank): WAVs read, band-limited, the bank as wv_bank.h, the writer's requests" node web/test_wave_bank.mjs

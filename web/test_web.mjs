@@ -2194,7 +2194,7 @@ mockTables();
 async function engineOrderNightly() {
   const { FW } = await import("./app/lib/fw_tables.js");
   const num = FW.engineOrder || [9, 8, 14, 19, 7];
-  const MODULES = { 7: "WHEEL", 14: "SHAPES", 19: "PROPHET", 23: "X0X303", 25: "SUPERSAW", 28: "BRASS", 29: "MIXTUR", 32: "WAVE" };   /* (engines-b) the four of OC_ENGINE_MODS */   /* modules: the generated table names them "-" (not in the image) */
+  const MODULES = { 7: "WHEEL", 14: "SHAPES", 19: "PROPHET", 23: "X0X303", 25: "SUPERSAW", 28: "BRASS", 29: "MIXTUR", 32: "WAVE", 24: "FMBELL", 26: "DDDD", 27: "AETHER", 30: "ARC" };   /* (engines-b) the four of OC_ENGINE_MODS */   /* modules: the generated table names them "-" (not in the image) */
   const name = (n) => { const w = (FW.engines.find((e) => e.num === n) || {}).name; return w && w !== "-" ? w : MODULES[n]; };
   const want = num.map(name);
   const names = Array.from({ length: FW.engines.length }, (_, i) => ({ 3: "SID", 10: "DRUM", 12: "FM6", 15: "CZ-1" })[i] || (num.includes(i) ? name(i) : "-"));

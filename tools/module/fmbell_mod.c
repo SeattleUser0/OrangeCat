@@ -7,7 +7,7 @@
  *
  * Orange Cat, the engine candidates gate (docs/orangecat/ENGINE_CANDIDATES.md, "op1r"): fmbell (a two-operator FM bell and e-piano: a modulator at a
  * ratio of 0.5 to 8 in half steps, its index decaying per block, feedback on the modulator) as a loadable module translation unit, built to
- * measure it (stage 0: feasibility). The proposed engine number is 24 (core.h ENGI_FMBELL; registrable only in an OC_CANDIDATES build).
+ * measure it (stage 0: feasibility). The proposed engine number is 24 (core.h ENGI_FMBELL; registrable in an OC_CANDIDATES build; engines-ship: in a shipping build too, OC_ENGINE_MODS).
  *
  * The plugin runs through tools/module/op1r/op1_glue.h (what op1r's firmware gives a plugin and what the glue puts there: its header). Here:
  *   - EDIT 1 (FM: RAT INDX DCAY FDBK) are op1r's four knobs (params[0..3], x 258); fmbell has no second page, so EDIT 2 is empty;
@@ -66,6 +66,18 @@ static const preset_t FMBELL_PRESETS[] = {
     /* texture */
     {"FM NOISE" PC_FX, {100, 127, 0, 127, 0, 0, 0, 67}, {20, 80, 100, 70}, 0, 0},   /* (round 2, kept November 23) ratio 6.5, full index and feedback: noise */
 };
+/* (engines-ship) the page descriptor (fw_pages_t version 3): the rows, the pid table, HOME's four macro knobs (tools/module/cand_pages.h) */
+#include "cand_pages.h"
+static const engine_t ENG_FMBELL;
+static const page_t FMBELL_ROWS[] = {CAND_ROW("FM", 0, 1, 2, 3), CAND_ROW("OUT", 7, 0xFF, 0xFF, 0xFF)};
+/* (engines-ship) HOME's four knobs: the four the unit's EDIT knobs reach today (engine_t.knob), one control each */
+static const fw_kdef_t FMBELL_KDEF[4] = {
+    CAND_MACRO("RAT", CAND_T(0, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+    CAND_MACRO("INDX", CAND_T(1, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+    CAND_MACRO("DCAY", CAND_T(2, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+    CAND_MACRO("FDBK", CAND_T(3, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+};
+CAND_PAGES(FMBELL, ENG_FMBELL, FMBELL_ROWS, 8, FMBELL_KDEF)
 static const engine_t ENG_FMBELL = {
     .name = "FMBELL", .page_title = {"FM", "OUT"},
     .edit = {
@@ -76,6 +88,7 @@ static const engine_t ENG_FMBELL = {
         {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0},
         {"LEVL", F_INT, 0, 127, 64, 0, 0},     /* (engines-b) the module's level: (v / 64)^3, 64 the plugin's own */
     },
+    .pages = &FMBELL_PAGES,
     .presets = FMBELL_PRESETS, .npresets = NELEM(FMBELL_PRESETS),
     .knob = {P_E0, P_E1, P_E2, P_E3}, .poly = OP1_VOICES,
     .note_on = op1g_eng_note_on, .render = op1g_eng_render, .keep = 0,
