@@ -418,14 +418,19 @@ build gave them WHEEL's 4 sectors. Branch engines-ship (from linux-hw 8dbd67f3) 
 
   | Module | Engine | Bytes | Sectors | State a track |
   |---|---|---|---|---|
-  | FMBELL | 24 | 2,056 | 1 | 2,332 B |
-  | DDDD | 26 | 4,636 | 2 | 10,772 B |
-  | AETHER | 27 | 3,780 | 1 | 2,760 B |
-  | ARC | 30 | 11,620 | 3 | 4,396 B |
+  | FMBELL | 24 | 2,324 | 1 | 2,332 B |
+  | DDDD | 26 | 4,904 | 2 | 10,772 B |
+  | AETHER | 27 | 4,048 | 1 | 2,760 B |
+  | ARC | 30 | 11,888 | 3 | 4,396 B |
 
-  Seven sectors for all four (X0X303 3, SUPERSAW 1, BRASS 4, MIXTUR 2 and WAVE 6 unchanged).
+  Seven sectors for all four (X0X303 3, SUPERSAW 1, BRASS 4, MIXTUR 2 and WAVE 6 unchanged). The bytes include each one's page descriptor (below);
+  AETHER fills its sector to 48 B, so anything it gains takes it to 2.
 - **CI and the Nightly** (.github/workflows/build.yml rev 31): AETHER and ARC are built beside the others; the four .ocm join the Nightly. web/make_site.py
   ENGINE_OPTIONAL lists them, so the installer page offers each in a box of its own, unticked. The Standard site leaves them out until a release takes them.
+- **Page descriptors:** like the shipping four, each now carries a fw_pages_t version 3 (tools/module/cand_pages.h): its EDIT 1 and EDIT 2
+  rows and four HOME macro knobs, one control each, the four the unit's EDIT knobs reach today (FMBELL RAT INDX DCAY FDBK; DDDD SRC FDBK DSTR HAND;
+  AETHER RNG TIMB VIB TILT, through CAND_PAGES_K since its fourth knob is P_E7; ARC CURR CARB HISS STRK). 268 B each. The first full suite caught
+  their absence (cand_image_pages_test).
 - **Browse roles:** their presets already name their roles (section 14): FMBELL BLKPUUF, DDDD FFFF, ARC BLKPPF, AETHER LLPF.
 - **The web app and editor:** fw_tables.js regenerated (the four in the module slots and the geometry), the controls guide made again (its tables id only);
   web/app/lib/modules.js, editor_proto.js and editor.html name the four.

@@ -31,12 +31,15 @@ enum { CAND_LIN = 0, CAND_UP = 1, CAND_DOWN = 2 };      /* oc_knobs.c KS_LIN, KS
 #define CAND_MACRO(lbl, a, b, c, d) {lbl, 2, 0, FW_PID_NONE, {a, b, c, d}, 0}
 #define CAND_ROW(title, a, b, c, d) {title, FAM_EDIT, SC_MOD, GR_NONE, {a, b, c, d}}
 static const fw_pid_t CAND_PID[8] = {{1, P_E0}, {2, P_E1}, {3, P_E2}, {4, P_E3}, {5, P_E4}, {6, P_E5}, {7, P_E6}, {8, P_E7}};
-#define CAND_PAGES(NAME, ENG, ROWS, NPANEL, KDEF)                                                                                       \
+/* (engines-ship) CAND_PAGES_K: the same with knob[] (the old EDIT-knob map) given, for an engine whose engine_t.knob is not P_E0..P_E3 (AETHER: P_E7, TILT) */
+#define CAND_PAGES_K(NAME, ENG, ROWS, NPANEL, KDEF, K0, K1, K2, K3)                                                                    \
     static const fw_ui_t NAME##_UI = {FW_UI_MAGIC, FW_UI_WIRE, 1, 0, 4, 0, 0, KDEF};                                    \
     static const fw_pages_t NAME##_PAGES = {                                                                                           \
         .magic = FW_PAGES_MAGIC, .size = FW_PAGES_WIRE, .version = FW_PAGES_VERSION,                                    \
         .npages = (uint16_t)(sizeof ROWS / sizeof ROWS[0]), .npanel = (NPANEL), .rows = ROWS, .panel = (ENG).edit,                       \
-        .knob = {0, (NPANEL) > 1 ? 1 : 0xFF, (NPANEL) > 2 ? 2 : 0xFF, (NPANEL) > 3 ? 3 : 0xFF}, .cc = {0xFF, 0xFF, 0xFF, 0xFF},            \
+        .knob = {K0, K1, K2, K3}, .cc = {0xFF, 0xFF, 0xFF, 0xFF},                                                                      \
         .ui = &NAME##_UI, .pid = CAND_PID, .ext = 0};                                                                                 \
     _Static_assert((NPANEL) >= 1 && (NPANEL) <= 8, "the panel is the first 1..8 edit values");
+#define CAND_PAGES(NAME, ENG, ROWS, NPANEL, KDEF)                                                                                       \
+    CAND_PAGES_K(NAME, ENG, ROWS, NPANEL, KDEF, 0, (NPANEL) > 1 ? 1 : 0xFF, (NPANEL) > 2 ? 2 : 0xFF, (NPANEL) > 3 ? 3 : 0xFF)
 #endif

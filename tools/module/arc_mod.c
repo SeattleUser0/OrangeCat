@@ -101,6 +101,18 @@ static const preset_t ARC_PRESETS[] = {
     /* texture */
     {"SCREAM" PC_FX, {127, 90, 70, 110, 100, 127, 100, 100}, {0, 64, 127, 30}, 0, 1},   /* relaxation, strong coupling (chaos), sputter; MONO */
 };
+/* (engines-ship) the page descriptor (fw_pages_t version 3): the rows, the pid table, HOME's four macro knobs (tools/module/cand_pages.h) */
+#include "cand_pages.h"
+static const engine_t ENG_ARC;
+static const page_t ARC_ROWS[] = {CAND_ROW("LAMP", 0, 1, 2, 3), CAND_ROW("PAIR", 4, 5, 6, 7)};
+/* (engines-ship) HOME's four knobs: the four the unit's EDIT knobs reach today (engine_t.knob), one control each */
+static const fw_kdef_t ARC_KDEF[4] = {
+    CAND_MACRO("CURR", CAND_T(0, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+    CAND_MACRO("CARB", CAND_T(1, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+    CAND_MACRO("HISS", CAND_T(2, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+    CAND_MACRO("STRK", CAND_T(3, CAND_LIN, 127), CAND_T0, CAND_T0, CAND_T0),
+};
+CAND_PAGES(ARC, ENG_ARC, ARC_ROWS, 8, ARC_KDEF)
 static const engine_t ENG_ARC = {
     .name = "ARC", .page_title = {"LAMP", "PAIR"},
     .edit = {
@@ -113,6 +125,7 @@ static const engine_t ENG_ARC = {
         {"BRIT", F_INT, 0, 127, 0, 0, 0},       /* 0 unset (neutral, as 32) */
         {"LEVL", F_INT, 0, 127, 64, 0, 0},     /* (engines-b) the module's level: (v / 64)^3, 64 the plugin's own */
     },
+    .pages = &ARC_PAGES,
     .presets = ARC_PRESETS, .npresets = NELEM(ARC_PRESETS),
     .knob = {P_E0, P_E1, P_E2, P_E3}, .poly = OP1_VOICES,
     .note_on = op1g_eng_note_on, .render = op1g_eng_render, .keep = 0,
