@@ -163,9 +163,9 @@ ENGINE_OPTIONAL = {23: "X0X303", 25: "SUPERSAW", 28: "BRASS", 29: "MIXTUR", 32: 
 # a list that does that ticks exactly its "ticked": true entries, so everything else starts UNTICKED and stays tickable: SHAPES and WHEEL (plain URL entries), the Prophet,
 # BRASS, ARC, the reverb modes and the models module (kind 4, 0x4D08: the .ocp picker). Carried on the entries, not as a key of its own, so a Standard deploy's kept path
 # (which passes "ocm" through as published) keeps it byte for byte. DUB TAPE 3 + FX LAYER 2 + WAVE 6 + SUPERSAW 1 + FMBELL 1 + MIXTUR 2 + X0X303 3 + AETHER 1 + DDDD 2 = 21 sectors
-# (Round 34, the owner's decision of December 3) until FMBELL, AETHER and DDDD ship as modules (Session B's job; then the owner's nine: DUB TAPE, FX LAYER, WAVE, SUPERSAW,
-# FMBELL, MIXTUR, X0X303, AETHER, DDDD, BRASS back to tickable), the default is the seven the Nightly carries: 3 + 2 + 6 + 1 + 2 + 3 + 4 = 21 sectors
-NIGHTLY_DEFAULT = {"engines": {32: "WAVE", 25: "SUPERSAW", 29: "MIXTUR", 23: "X0X303", 28: "BRASS"},
+# (Round 35, the owner's pick, now that FMBELL, AETHER and DDDD ship as modules: engines-ship 70ff004c) the owner's nine; BRASS and ARC are back to tickable.
+# DUB TAPE 3 + FX LAYER 2 + WAVE 6 + SUPERSAW 1 + FMBELL 1 + MIXTUR 2 + X0X303 3 + AETHER 1 + DDDD 2 = 21 sectors (the real sizes: oc_module.c, fm1place.js ENG_GEO)
+NIGHTLY_DEFAULT = {"engines": {32: "WAVE", 25: "SUPERSAW", 24: "FMBELL", 29: "MIXTUR", 23: "X0X303", 27: "AETHER", 26: "DDDD"},
                    "modules": {1: "DUB TAPE", 3: "FX LAYER"}}
 
 

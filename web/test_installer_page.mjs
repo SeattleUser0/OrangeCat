@@ -261,14 +261,14 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
   assert.equal(JSON.stringify(two.runs[0].want || [null, null, null]), JSON.stringify([null, null, null]), "... as engine modules (no kind or module id to check)");
 }
 // d2c. (Round 34, the owner's decision 1: web/make_site.py NIGHTLY_DEFAULT) a release list whose object entries carry "ticked" (the Nightly's) names its default set: DUB TAPE,
-//      the FX layer, WAVE, SUPERSAW, MIXTUR, X0X303, BRASS start ticked (December 3: the seven the Nightly carries); SHAPES and WHEEL, the Prophet, ARC, the reverb modes and the models module start
+//      the FX layer, WAVE, SUPERSAW, FMBELL, MIXTUR, X0X303, AETHER, DDDD start ticked (Round 35: the owner's nine); SHAPES and WHEEL, the Prophet, BRASS, ARC, the reverb modes and the models module start
 //      unticked and stay tickable. Standard's list (no marks) keeps the template's defaults; going back to it sets them again. The page's own setting is never an untick
 //      (Install removes nothing for it). A default module the build does not carry has no box, and the rest is as above
 {
   const E = (e, n, sec, on) => ({url: `orangecat-${n.toLowerCase()}-nightly.ocm`, kind: 0, engine: e, name: n, sectors: sec, optional: true, ticked: on});
   const FXE = (mid, kind, n, sec, on, opt) => ({url: `orangecat-${n.toLowerCase().replace(" ", "")}-nightly.ocm`, kind, module_id: mid, name: n, sectors: sec, ...(opt ? {optional: true} : {}), ticked: on});
-  const DEF = [E(32, "WAVE", 6, true), E(25, "SUPERSAW", 1, true), E(29, "MIXTUR", 2, true), E(23, "X0X303", 3, true), E(28, "BRASS", 4, true)];
-  const OFF = [E(30, "ARC", 3, false)];
+  const DEF = [E(32, "WAVE", 6, true), E(25, "SUPERSAW", 1, true), E(24, "FMBELL", 1, true), E(29, "MIXTUR", 2, true), E(23, "X0X303", 3, true), E(27, "AETHER", 1, true), E(26, "DDDD", 2, true)];
+  const OFF = [E(28, "BRASS", 4, false), E(30, "ARC", 3, false)];
   const DUB = FXE(1, 1, "DUB TAPE", 3, true), FXL = FXE(3, 3, "FX LAYER", 2, true), REV = FXE(2, 2, "REVERB MODES", 1, false, true), MOD = FXE(0x4D08, 4, "MACRO MODELS", 9, false);
   const NL = {...NIGHTLY, ocm: ["orangecat-shapes-nightly.ocm", "orangecat-wheel-nightly.ocm", "orangecat-prophet-nightly.ocm", DUB, FXL, REV, ...DEF, ...OFF, MOD]};
   const STD = {...STANDARD, ocm: [...STANDARD.ocm, {url: "orangecat-dub-0.15.0.ocm", kind: 1, module_id: 1, name: "DUB TAPE", sectors: 3}, {url: "orangecat-wave-0.15.0.ocm", kind: 0, engine: 32, name: "WAVE", sectors: 6, optional: true}]};
@@ -284,12 +284,12 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
   for (const x of DEF) assert.equal(box("eng-opt-" + x.engine), true, x.name + ": of the default set, ticked");
   for (const x of OFF) assert.equal(box("eng-opt-" + x.engine), false, x.name + ": offered, unticked");
   for (const id of ["stage-mod", "stage-prophet", "stage-fx-opt", ...OFF.map((x) => "eng-opt-" + x.engine)]) assert.equal(page.element(id).disabled, false, id + " stays tickable");
-  assert.match(page.element("install-what").textContent, /the firmware, the asset pack, the effect modules, the engines WAVE, SUPERSAW, MIXTUR, X0X303, BRASS \(v0\.16\.0-abcdef\)$/, page.element("install-what").textContent);
+  assert.match(page.element("install-what").textContent, /the firmware, the asset pack, the effect modules, the engines WAVE, SUPERSAW, FMBELL, MIXTUR, X0X303, AETHER, DDDD \(v0\.16\.0-abcdef\)$/, page.element("install-what").textContent);
   let click = page.element("go").listeners.click();
   await page.tick();
   for (const u of [NL.pak, ...DEF.map((x) => x.url), DUB.url, FXL.url]) await answer(page, u);
   await click;
-  assert.equal(JSON.stringify(page.runs[0].modules), JSON.stringify([...DEF.map((x) => x.url), DUB.url, FXL.url]), "Install writes the default set: the five engines, DUB TAPE, the FX layer");
+  assert.equal(JSON.stringify(page.runs[0].modules), JSON.stringify([...DEF.map((x) => x.url), DUB.url, FXL.url]), "Install writes the default set: the seven engines, DUB TAPE, the FX layer");
   assert.equal((page.runs[0].untick || []).length, 0, "the boxes the page set unticked are no untick: Install removes nothing");
   // back to Standard: the template's defaults again (SHAPES and WHEEL, the effects box, the models ticked; WAVE unticked)
   page.element("build-dual").checked = true; page.element("build-nightly-dual").checked = false; page.element("build-dual").listeners.change();
@@ -303,13 +303,13 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
   assert.match(two.element("install-what").textContent, /the SHAPES and WHEEL modules/, "SHAPES ticked by the player");
   two.element("stage-mod").checked = false; two.element("stage-mod").listeners.change();
   assert.match(two.element("install-what").textContent, /removed before the modules are written, if the FM-1 holds it: WHEEL, SHAPES$/, "... and unticked by the player: an untick, named");
-  // a Nightly that does not carry one of the default set (BRASS here): no box for it, the rest of the default set ticked, nothing fails
-  const PART = {...NL, ocm: NL.ocm.filter((x) => !(x && x.engine === 28))};
+  // a Nightly that does not carry one of the default set (DDDD here): no box for it, the rest of the default set ticked, nothing fails
+  const PART = {...NL, ocm: NL.ocm.filter((x) => !(x && x.engine === 26))};
   const three = boot(store(), {model: "FM-1", text: "FM-1_710010300"}, {...STD, releases: [STD], nightly: PART});
   await answer(three, "standard.fwsc");
   await toNightly(three);
-  assert.doesNotMatch(three.element("eng-opt-list").innerHTML, /BRASS/, "the missing one has no box");
-  assert.match(three.element("install-what").textContent, /the engines WAVE, SUPERSAW, MIXTUR, X0X303 \(/, "the rest of the default set is ticked");
+  assert.doesNotMatch(three.element("eng-opt-list").innerHTML, /DDDD/, "the missing one has no box");
+  assert.match(three.element("install-what").textContent, /the engines WAVE, SUPERSAW, FMBELL, MIXTUR, X0X303, AETHER \(/, "the rest of the default set is ticked");
   assert.equal(three.element("go").disabled, false, "Install is ready");
   // (Round 34, the owner's change before the owner installs: "coming from Standard, the default Install must not be refused") a unit coming from Standard (the tail region;
   // SHAPES, WHEEL, the models, DUB TAPE, the FX layer: 21 of 21) and the Nightly's default set: the models box is off, so the meter does not run; the page names, before the press,
@@ -335,11 +335,11 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
   await press(four);
   assert.equal(four.confirms.length, 1, "asked once: " + JSON.stringify(four.confirms));
   assert.equal(four.confirms[0], "The set you ticked does not fit beside SHAPES, WHEEL, MACRO MODELS, which the FM-1 holds. Install removes SHAPES, WHEEL, MACRO MODELS from the FM-1 " +
-    "and adds WAVE, SUPERSAW, MIXTUR, X0X303, BRASS, all in this one Install. Any removed module this page offers can be put back later by ticking its box. Continue?");
+    "and adds WAVE, SUPERSAW, FMBELL, MIXTUR, X0X303, AETHER, DDDD, all in this one Install. Any removed module this page offers can be put back later by ticking its box. Continue?");
   assert.equal(four.runs.length, 1, "one Install: " + four.element("status").textContent);
   assert.equal(JSON.stringify(four.runs[0].untick), JSON.stringify([{engine: 14, name: "SHAPES"}, {engine: 7, name: "WHEEL"}, {mid: 0x4D08, name: "MACRO MODELS"}]));
   assert.equal(four.runs[0].stages.firmware, true); assert.equal(four.runs[0].stages.module, true);
-  assert.equal(four.runs[0].modules.filter((u) => /orangecat-(wave|supersaw|mixtur|x0x303|brass)-/.test(u)).length, 5, "the five engines sent: " + four.runs[0].modules);
+  assert.equal(four.runs[0].modules.filter((u) => /orangecat-(wave|supersaw|fmbell|mixtur|x0x303|aether|dddd)-/.test(u)).length, 7, "the seven engines sent: " + four.runs[0].modules);
   assert.ok(!four.runs[0].modules.some((u) => /orangecat-(shapes|wheel)-/.test(u)), "SHAPES and WHEEL are not sent");
   assert.match(four.element("status").textContent, /Removed to make room for the set: SHAPES, WHEEL, MACRO MODELS\./, four.element("status").textContent);
   assert.doesNotMatch(four.element("status").textContent, /you unticked it/);
@@ -375,7 +375,7 @@ for (const [kind, pkg, expect] of [["dual", "standard.fwsc", STANDARD], ["nightl
     pg.unitReads.sum = async (ctx) => {
       // runSet's own words for the moved modules (fm1oc.js moduleName: "engine 25" for an optional engine) and their ids, as it calls the hook
       const mv = /also takes (.+) off and puts them back/.exec(pg.confirms[0] || "");
-      const RUN = {SUPERSAW: [{engine: 25}, "engine 25"], WAVE: [{engine: 32}, "engine 32"], MIXTUR: [{engine: 29}, "engine 29"], X0X303: [{engine: 23}, "engine 23"], BRASS: [{engine: 28}, "engine 28"],
+      const RUN = {SUPERSAW: [{engine: 25}, "engine 25"], WAVE: [{engine: 32}, "engine 32"], MIXTUR: [{engine: 29}, "engine 29"], X0X303: [{engine: 23}, "engine 23"], BRASS: [{engine: 28}, "engine 28"], FMBELL: [{engine: 24}, "engine 24"], AETHER: [{engine: 27}, "engine 27"], DDDD: [{engine: 26}, "engine 26"],
         "FX LAYER": [{mid: 3}, "FX LAYER"], "DUB TAPE": [{mid: 1}, "DUB TAPE"]};
       const got = mv ? mv[1].split(", ").map((n) => RUN[n]) : [];
       second = mv ? await ctx.confirmRearrange(got.map((x) => x[1]), [], got.map((x) => x[0])) : "none";

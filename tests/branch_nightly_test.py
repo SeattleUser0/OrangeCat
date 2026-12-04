@@ -199,7 +199,7 @@ class BranchNightly(unittest.TestCase):
 
     def test_the_nightly_says_its_default_set_and_standard_is_unchanged(self):
         """(Round 34, the owner's decision 1: make_site.py NIGHTLY_DEFAULT) the Nightly's release list marks every object entry "ticked": DUB TAPE, the FX layer, WAVE, SUPERSAW,
-        MIXTUR, X0X303 and BRASS true (December 3: the seven the Nightly carries); the reverb modes, ARC, the models module (and FMBELL, AETHER, DDDD) false; SHAPES and the Prophet stay URLs
+        FMBELL, MIXTUR, X0X303, AETHER and DDDD true (Round 35: the owner's nine); the reverb modes, BRASS, ARC and the models module false; SHAPES and the Prophet stay URLs
         (unticked on the page). The site build names the modules of the default set the build does not carry. Standard's files are byte for byte the mirror's (no "ticked"
         anywhere in Standard's list), and a later Standard publish carries nightly.json byte for byte"""
         import contextlib
@@ -208,14 +208,14 @@ class BranchNightly(unittest.TestCase):
         mods = [self.bsh, self.bpr, fake.fx_ocm(a / "orangecat-dub-0.6.2-a6c6d6b.ocm"), fake.fx_ocm(a / "orangecat-fxlayer-0.6.2-a6c6d6b.ocm", module_id=3, kind=3, name=b"FXL"),
                 fake.fx_ocm(a / "orangecat-reverb-0.6.2-a6c6d6b.ocm", module_id=2, kind=2, name=b"REV"),
                 fake.fx_ocm(a / "orangecat-plaits-0.6.2-a6c6d6b.ocm", module_id=8, name=b"PLAITS", engine_word=8 | 4 << 8)]
-        mods += [fake.ocm(a / f"orangecat-{n}-0.6.2-a6c6d6b.ocm", engine=e) for n, e in (("wave", 32), ("supersaw", 25), ("mixtur", 29), ("x0x303", 23), ("brassophone", 28), ("arc", 30))]
+        mods += [fake.ocm(a / f"orangecat-{n}-0.6.2-a6c6d6b.ocm", engine=e) for n, e in (("wave", 32), ("supersaw", 25), ("mixtur", 29), ("x0x303", 23), ("brassophone", 28), ("arc", 30), ("fmbell", 24), ("aether", 27), ("dddd", 26))]
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             self.publish(ocms=mods)
         n = self.meta()["nightly"]
         ticks = {(o.get("name")): o["ticked"] for o in n["ocm"] if isinstance(o, dict)}
         self.assertEqual(ticks, {"DUB TAPE": True, "FX LAYER": True, "REVERB MODES": False, "MACRO MODELS": False, "WAVE": True, "SUPERSAW": True, "MIXTUR": True,
-                                 "X0X303": True, "BRASS": True, "ARC": False})
+                                 "X0X303": True, "BRASS": False, "ARC": False, "FMBELL": True, "AETHER": True, "DDDD": True})
         self.assertEqual(sorted(o for o in n["ocm"] if isinstance(o, str)), ["../../firmware/orangecat-prophet-nightly.ocm", "../../firmware/orangecat-shapes-nightly.ocm"])
         self.assertNotIn("::notice", err.getvalue(), "the build carries the whole default set")
         self.assertEqual(json.loads((self.site / "firmware/nightly.json").read_text())["ocm"], n["ocm"])
@@ -228,13 +228,13 @@ class BranchNightly(unittest.TestCase):
         main(self.site / "firmware/melodee-0.6.2.fwsc", "0.6.2", self.site, installer_only=True, keep_release=True)
         self.assertEqual(nj.read_bytes(), before, "a Standard publish carries the marks forward byte for byte")
         self.assertEqual(self.meta()["nightly"]["ocm"], n["ocm"])
-        # a build without BRASS: the notice names it, the rest of the default set ticked
+        # a build without DDDD: the notice names it, the rest of the default set ticked
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            self.publish(ocms=[m for m in mods if "brassophone" not in str(m)])
+            self.publish(ocms=[m for m in mods if "dddd" not in str(m)])
         on = sorted(o["name"] for o in self.meta()["nightly"]["ocm"] if isinstance(o, dict) and o["ticked"])
-        self.assertEqual(on, sorted(["DUB TAPE", "FX LAYER", "WAVE", "SUPERSAW", "MIXTUR", "X0X303"]))
-        self.assertIn("::notice title=Nightly default set::the default set names BRASS, which this build does not carry", err.getvalue())
+        self.assertEqual(on, sorted(["DUB TAPE", "FX LAYER", "WAVE", "SUPERSAW", "FMBELL", "MIXTUR", "X0X303", "AETHER"]))
+        self.assertIn("::notice title=Nightly default set::the default set names DDDD, which this build does not carry", err.getvalue())
 
     def test_a_second_nightly_replaces_the_first(self):
         self.publish()
