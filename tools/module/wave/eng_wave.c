@@ -37,6 +37,18 @@ enum { WD_POSA, WD_POSB, WD_WARPA, WD_WARPB, WD_CUT, WD_RES, WD_PITCH, WD_LVLA, 
 #define WV_OCT0 2u                           /* oct -2..2 stored 0..4 */
 #define WV_SEMI0 12u                         /* semi -12..12 stored 0..24 */
 #define WV_AMT0 127u                         /* amt -127..127 stored 0..254 */
+/* (Round 34, the owner's rule of December 3) the frame builds a note's start makes (two frames, about 65 us a pair on the unit with the rest of a start: a chord on three
+ * tracks put 24 of them in one half and the half ran late, captures/r34/d1) are limited: at most WV_BUILDS in any four blocks (a half: HALF_FRAMES / CTL) across
+ * the playing WAVE tracks. A starting note with no room waits, silent and with its state held, and starts with the same samples when room comes, A's frame then
+ * B's if that is all the room there is; it never waits more than a half (WV_HALF_BLK blocks: then it builds what it needs whatever the count). A moving
+ * position's builds (the steady load, in every half: the halves without starts ran on time) neither count nor wait. */
+#define WV_HALF_BLK 4u
+#ifdef WV_HOST_TAP                           /* (the host proof, tests/wave_spread_test.c: the limit a variable, each voice's block seen) */
+extern uint32_t wv_host_builds;
+#define WV_BUILDS wv_host_builds
+#else
+#define WV_BUILDS 12u
+#endif
 typedef struct { uint8_t src, dst, amt, pad; } wv_slot_t;          /* amt - WV_AMT0, -127..127: a full source moves the destination by that of its 0..127 range */
 typedef struct {
     uint8_t tab[2], warp[2], uni[2];
@@ -66,6 +78,13 @@ typedef struct {
     float ic1r, ic2r, lr[4];                 /* (stereo) the right lane's filter state */
     int32_t rbuf[CTL];                       /* (stereo) the voice's right lane this block (the kernel writes it; wave_post sums it on CPU0) */
     uint8_t rn;                              /* (stereo) frames in rbuf this block, 0 none */
+    /* (Round 34) a note whose frames wait for room (WV_BUILDS): it renders nothing and its state stands still, then plays the same samples, at most a half late.
+     * pend: its frames not yet both built; waited: blocks it has waited; held: its own control state as it was at the block it starts in (ENV 2, the LFOs, the
+     * noise word) and voice.c's (the amplitude envelope, the glide) as the note started, put back each block it waits */
+    uint8_t pend, waited;
+    uint8_t h_est, h_stage, h_gtick;
+    int32_t h_ev, h_lsh[2], h_env, h_env_out, h_pitch;
+    uint32_t h_lph[2], h_rng;
 } wv_voice_t;
 /* (M3) the native block (fw_pages.h native: byte i = panel entry i): eight bytes that stand for the edit values (the panel's entries 0..7 are the track's
  * P_E0..P_E7, for HOME's macro knobs' pids; no row shows these bytes and nothing reads them), then the patch. It lives in the part (the arena): the owner's
@@ -78,11 +97,15 @@ typedef struct {
     uint32_t magic;
     wv_native_t nb;                          /* (M3) the track's patch as it plays and is edited */
     wv_voice_t v[WV_NV];
+    uint32_t tick;                           /* (Round 34) blocks this part has had (wave_block) */
+    uint8_t win[WV_HALF_BLK];                /* frames its starting notes built in each of its last four blocks, this one at tick % 4 */
+    uint8_t room;                            /* frames a starting note may still build this block (WV_BUILDS less every playing WAVE track's last four blocks) */
 } wv_part_t;
 
 static wv_part_t *wave_part(const track_t *t);
 static const wv_patch_t *wave_patch(const track_t *t);
 static const wv_patch_t *wave_patch_held(const track_t *t);
+static wv_part_t *wave_part_held(const track_t *t);
 
 static inline int32_t wv_lerp(int32_t a, int32_t b, uint32_t f15) { return a + (((b - a) * (int32_t)f15) >> 15); }   /* (an arithmetic shift: no divide in the sample loop) */
 /* 2^x for x in about -12 .. 12 (a five-term polynomial on the fraction: 1e-5 relative) */
@@ -340,6 +363,8 @@ static void wave_note_on(track_t *t, voice_t *v)
     V->ic1r = V->ic2r = 0.0f;
     V->lr[0] = V->lr[1] = V->lr[2] = V->lr[3] = 0.0f;
     V->rn = 0;
+    V->pend = 1; V->waited = 0;                          /* (Round 34) its frames are built at its first block, or as room comes (WV_BUILDS) */
+    V->h_env = v->env; V->h_env_out = v->env_out; V->h_stage = v->stage; V->h_gtick = v->gtick; V->h_pitch = v->pitch_cur;
 }
 
 static void wave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -356,6 +381,10 @@ static void wave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     if (!S || vi >= WV_NV || n > CTL) return;
     V = &S->v[vi];
     V->gate = v->gate != 0;
+    if (V->pend) {                                       /* (Round 34) what this block moves, kept: put back if the note waits */
+        V->h_est = V->est; V->h_ev = V->ev; V->h_rng = V->rng;
+        V->h_lph[0] = V->lph[0]; V->h_lph[1] = V->lph[1]; V->h_lsh[0] = V->lsh[0]; V->h_lsh[1] = V->lsh[1];
+    }
     V->blk++;
     src[WS_ENV2] = wv_env2(V, P);
     src[WS_LFO1] = wv_lfo(V, P, 0);
@@ -383,15 +412,32 @@ static void wave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         c = V->cached[o] & 0xFFFFFFu;
         need[o] = V->cached[o] == ~0u || (V->cached[o] >> 24) != lev[o] || V->ctab[o] != ti[o] || (c > pos16[o] ? c - pos16[o] : pos16[o] - c) >= 64u;   /* 1/1024 of the table */
     }
-    if (need[0] && need[1] && V->cached[0] != ~0u && V->cached[1] != ~0u)
+    if (!V->pend && need[0] && need[1] && V->cached[0] != ~0u && V->cached[1] != ~0u)
         need[(V->blk & 1u) ^ 1u] = 0;                    /* both moved: one a block (A on even blocks, B on odd) */
     for (o = 0; o < 2u; o++)
         if (need[o]) {
             wv_src_t src;
+            if (V->pend && !S->room && V->waited < WV_HALF_BLK && V->gate) continue;   /* (Round 34) no room: this frame waits (a released note, or one a half late, builds) */
             wv_source(ti[o], &src);
             wv_cache(V, o, &src, pos16[o], lev[o]);
             V->ctab[o] = (uint8_t)ti[o];
+            need[o] = 0;
+            if (V->pend) {                               /* (Round 34) a start's build counts (a moving position's are the steady load: they neither count nor wait) */
+                if (S->room) S->room--;
+                if (S->win[S->tick % WV_HALF_BLK] < 255u) S->win[S->tick % WV_HALF_BLK]++;
+            }
         }
+    if (V->pend) {
+        if (need[0] || need[1]) {                        /* (Round 34) waiting: nothing this block, and everything as if it had not come (the next block is its first) */
+            V->est = V->h_est; V->ev = V->h_ev; V->rng = V->h_rng;
+            V->lph[0] = V->h_lph[0]; V->lph[1] = V->h_lph[1]; V->lsh[0] = V->h_lsh[0]; V->lsh[1] = V->h_lsh[1];
+            V->blk--;
+            v->env = V->h_env; v->env_out = V->h_env_out; v->stage = V->h_stage; v->gtick = V->h_gtick; v->pitch_cur = V->h_pitch;
+            V->waited++;
+            return;
+        }
+        V->pend = 0;
+    }
     for (o = 0; o < 2u; o++) {
         V->uni[o] = P->uni[o] < 1u ? 1u : P->uni[o] > WV_UNI ? (uint8_t)WV_UNI : P->uni[o];
         {   /* the copies' increments: DTUN spreads them over up to +-50 cents, evenly */
@@ -436,6 +482,14 @@ static void wave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
                 int32_t x = u > 1 ? (int32_t)((2 * (int32_t)k - (u - 1)) * w / (u - 1)) : 0;
                 j.pan[o][k] = (int16_t)clamp(o ? -x : x, -32767, 32767);
             }
+#ifdef WV_HOST_TAP                                       /* (the host proof: the kernel at once, not batched, so its block is seen alone; integer sums: the same mix) */
+    {   int32_t pre[CTL];
+        for (k = 0; k < n; k++) pre[k] = out[k];
+        (j.stereo ? wave_voice_st : wave_voice)(&j, out);
+        WV_HOST_TAP(t, vi, pre, out, j.stereo ? V->rbuf : 0, n, &j.m);
+        return;
+    }
+#endif
     if (audio_batch_active) {
         audio_batch_push(j.stereo ? wave_voice_st : wave_voice, &j, sizeof j, out, n, AP_WAVE);
         return;
@@ -451,6 +505,23 @@ static void wave_block(track_t *t)
     S->lane.magic = FW_STEREO_MAGIC;
     S->lane.on = 0;
     for (uint32_t i = 0; i < WV_NV; i++) S->v[i].rn = 0;
+    {   /* (Round 34) this block's room: WV_BUILDS less the frames built in the last four blocks by every WAVE track with a voice playing (its state is held: reading
+         * it takes nothing) and this one */
+        uint32_t used = 0, k, b;
+        S->tick++;
+        S->win[S->tick % WV_HALF_BLK] = 0;
+        for (k = 0; k < NPART; k++) {
+            const track_t *q = &trk[k];
+            wv_part_t *Q = 0;
+            if (q == t) Q = S;
+            else if (q->engine == ENGI_WAVE)
+                for (b = 0; b < NVOICE; b++)
+                    if (q->v[b].active) { Q = wave_part_held(q); break; }
+            if (Q)
+                for (b = 0; b < WV_HALF_BLK; b++) used += Q->win[b];
+        }
+        S->room = (uint8_t)(used < WV_BUILDS ? WV_BUILDS - used : 0u);
+    }
 }
 static void wave_post(track_t *t, int32_t *out, uint32_t n, uint32_t rendered)
 {

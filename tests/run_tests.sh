@@ -582,6 +582,11 @@ module_host_candidates_b() {                      # (engines-b, Session B) op1r'
     # (Round 35) a track OFF keeps its state given back while another track plays (the budget asked WAVE's units, and WAVE's part was taken again)
     $CC -O2 $FW -DOC_STEREO=1 -Itests -o "$OUT/wave_off_test" tests/wave_off_test.c "$OUT/module_wave_st_tu.o" -lm || { fail "compile tests/wave_off_test.c"; return 1; }
     step "WAVE on tracks OFF: the state stays given back while another track plays, taken again at ON" "$OUT/wave_off_test"
+    for st in 1 0; do                              # (Round 34) WAVE's start-build limit (eng_wave.c WV_BUILDS): each note the same samples, shifted at most a half; stereo and mono
+        $CC -c -O2 $FW -UOC_STEREO -DOC_STEREO=$st -Itools/module -Itests -o "$OUT/wave_spread_tu_$st.o" tests/wave_spread_tu.c || { fail "compile tests/wave_spread_tu.c (OC_STEREO=$st)"; return 1; }
+        $CC -O2 $FW -UOC_STEREO -DOC_STEREO=$st -Itests -o "$OUT/wave_spread_test_$st" tests/wave_spread_test.c "$OUT/wave_spread_tu_$st.o" -lm || { fail "compile tests/wave_spread_test.c (OC_STEREO=$st)"; return 1; }
+        step "WAVE's start-build limit (OC_STEREO=$st): chords on three and four tracks, each note the same samples as without it, shifted by its wait, at most a half" "$OUT/wave_spread_test_$st"
+    done
     for e in x0x303 supersaw brassophone mixtur fmbell dddd aether arc; do   # (engines-b) the same four in the shipping build (OC_ENGINE_MODS, the build set's: no OC_CANDIDATES); (engines-ship) and op1r's other four
         E=$(echo $e | tr a-z A-Z); [ $E = BRASSOPHONE ] && E=BRASS
         $CC -c -O2 $FW -Itools/module/op1r -Ifirmware/src/x0x -o "$OUT/module_ship_${e}_tu.o" tests/module_host_${e}_tu.c || { fail "compile tests/module_host_${e}_tu.c (shipping)"; return 1; }
