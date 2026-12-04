@@ -2002,7 +2002,7 @@ function makeMockDevice(opt = {}) {
   ENG.push(...Array.from({length:3},()=>({name:"-",titles:["-","-"],edit:Array(8).fill(NONE),presets:[]})),
     {name:"PROPHET",titles:["FILTER/TUNE","PW/MIX"],edit:[D("CUT",F.INT,-63,63,0),D("RES",F.INT,-63,63,0),D("TUNA",F.SEMI,-24,24,0),D("TUNB",F.SEMI,-24,24,0),D("PWA",F.INT,-63,63,0),D("PWB",F.INT,-63,63,0),D("MIXA",F.INT,-63,63,0),D("MIXB",F.INT,-63,63,0)],presets:[P("INIT PROPHET",Array(8).fill(0),[0,0,127,0],0),   // + Sequential's 200 v1.03 programs
       ...P5_FACTORY.map((b)=>P(P5.name(b),Array(8).fill(0),[0,0,127,0],0))]});
-  /* (engines-b) 20..29: the Nightly's OC_ENGINE_MODS table (X0X303 23, SUPERSAW 25, BRASS 28, MIXTUR 29 are module slots, "-" without their module, as WHEEL's 7) */
+  /* (engines-b) 20..29: the Nightly's OC_ENGINE_MODS table (X0X303 23, SUPERSAW 25, BRASS 28, MIXTUR 29 and, engines-ship, FMBELL 24, DDDD 26, AETHER 27, ARC 30 are module slots, "-" without their module, as WHEEL's 7) */
   ENG.push(...Array.from({length:13},()=>({name:"-",titles:["-","-"],edit:Array(8).fill(NONE),presets:[]})));   /* (wave-engine) + 30, 31, 32 WAVE (a module slot) */
   const FM6_E = ENG.findIndex((e) => e.name === "FM6"), FM6_BANK = 0;
   /* the mock's demo sequences (the device powers on empty; it has no pattern library): absolute notes, 0 rest;

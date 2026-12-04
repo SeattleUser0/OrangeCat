@@ -11,6 +11,7 @@
 //   node tools/hw/oc_install.mjs pack FILE.pak          install the asset pack (the unit refuses another build's)
 //   node tools/hw/oc_install.mjs erase-pack             erase the pack (PACK MISSING until it is installed again)
 //   node tools/hw/oc_install.mjs remove ENGINE          (0.13.8) remove one engine's module (MOD_REMOVE ENGINE; 127, the whole area, is refused here)
+//   node tools/hw/oc_install.mjs fx-remove ID           (Round 35) remove one effect or models module by its id (the page's removeFx; 0x4D08: MACRO's models)
 //   node tools/hw/oc_install.mjs backup FILE.json       (0.14.1) a full backup through the page's own code (web/fm1backup.js captureBackup, as the
 //                                                       installer page runs it before an update): BACKUP_LIST and BACKUP_GET only, read back with readBackup
 //   node tools/hw/oc_install.mjs pack-unchecked FILE    (0.13.8, a test of the firmware's own check) the page's pack install without its packProblem check:
@@ -22,7 +23,7 @@ import { readFileSync, writeFileSync, existsSync } from "fs";
 import { spawn } from "child_process";
 import { createInterface } from "readline";
 import { fileURLToPath } from "url";
-import { OcLink, OCM, ocReq, OC_CMD, probeUnit, installPack, installModule, installFx, parsePackInfo, parseModInfo, parseFxInfo } from "../../web/fm1oc.js";
+import { OcLink, OCM, ocReq, OC_CMD, probeUnit, installPack, installModule, installFx, removeFx, parsePackInfo, parseModInfo, parseFxInfo } from "../../web/fm1oc.js";
 import { captureBackup, readBackup } from "../../web/fm1backup.js";
 import { matchedRequest } from "./bk_request.mjs";
 
@@ -78,6 +79,13 @@ async function main() {
       const a = await link.ask([OC_CMD.MOD_REMOVE, [e]], { timeout: 12000 });
       console.log("remove rc", a && a[0]);
       console.log(JSON.stringify(parseModInfo(await link.ask(ocReq.modInfo(), { timeout: 1000, retries: 1 }))));
+    } else if (what === "fx-remove") {
+      // (Round 35) one effect / models module out of the unit by its id (the page's removeFx: FX_REMOVE, as Install's untick path and the Remove button send it)
+      const id = Number(file);
+      if (!Number.isInteger(id) || id <= 0 || id > 0xFFFF) throw new Error("fx-remove wants one module id (e.g. 19720 or 0x4D08 for MACRO's models)");
+      await removeFx(link, id);
+      console.log("fx-remove rc 0");
+      console.log(JSON.stringify((await probeUnit(link, { fx: true })).fx));
     } else if (what === "backup") {
       if (!file || existsSync(file)) throw new Error("backup wants a new file name (an existing file is never overwritten)");
       const ask = matchedRequest(m.input, m.output);   // (Round 32) a late reply never answers the next request (tools/hw/bk_request.mjs)

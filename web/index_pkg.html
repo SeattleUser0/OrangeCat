@@ -440,7 +440,7 @@ const fxTicked = (locked = false) => { const on = (id) => $(id).checked && (lock
  * DUB TAPE, the FX layer, the reverb modes; they are all effect modules on this page). giveWay: the chosen module id; giveWayOn: the meter found the ticked set does not fit and
  * the choice is one that makes it fit. fxPick (what the meter counts and Install writes) leaves the chosen module out only then. */
 let giveWay = null, giveWayOn = false, giveWaySig = "";   /* giveWaySig (review of 5e7f2a40): what was ticked, and the unit as read, when the choice was made: any change clears it */
-/* (engines-b, the owner's choice of November 21) the engine modules the release list marks {kind: 0, engine, optional: true} (make_site.py ENGINE_OPTIONAL: X0X303, SUPERSAW, BRASS, MIXTUR):
+/* (engines-b, the owner's choice of November 21) the engine modules the release list marks {kind: 0, engine, optional: true} (make_site.py ENGINE_OPTIONAL: X0X303, SUPERSAW, BRASS, MIXTUR; then WAVE; engines-ship: FMBELL, DDDD, AETHER, ARC):
  * one box each, UNTICKED by default; a ticked one counts in the room meter, the placement and Install, and may be the module that gives way. gwKey: the give-way choice's key, an
  * effect module's id or 0x10000 | an engine's number (never sent to the unit) */
 const engOpt = () => offered().ocm.filter((u) => u && typeof u === "object" && typeof u.url === "string" && u.kind === 0 && u.engine > 0 && u.optional === true);
