@@ -183,7 +183,9 @@ static uint32_t voices_busy(void)                       /* budget units of all p
     for (p = 0; p < NPART; p++) {
         for (i = n = 0; i < NVOICE; i++)
             n += trk[p].v[i].active && trk[p].v[i].stage != 4u;
-        u += part_units(&trk[p]) ? (n ? part_units(&trk[p]) : 0u) : n * voice_units(&trk[p]);
+        if (n)                                          /* ((Round 35) only a part with voices: an engine's units hook may reach its state (the WAVE module's
+                                                         * patch), and from here, the audio interrupt, that took it again on a track OFF or released) */
+            u += part_units(&trk[p]) ? part_units(&trk[p]) : n * voice_units(&trk[p]);
     }
     return u;
 }
