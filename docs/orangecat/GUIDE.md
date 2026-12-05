@@ -470,7 +470,7 @@ it in mono, left and right added together: the track's insert effect (DUB TAPE),
 works the same way, so a wide WAVE pad sounds narrower in its reverb and delay than dry. At full level a stereo WAVE track can come out 0.5 to 1.5 dB louder or quieter than the same sound did in mono, because the master limiter
 meets different peaks in two channels than in one. A dozen dB below full level the two are the same. Set the track's level by ear.
 Up to two WAVE tracks play cleanly; more can thin out or click on busy steps.
-Very dense chords on all four tracks can leave no room for DUB TAPE; the screen shows DUB FULL.
+DUB TAPE may not start beside DDDD chords on all four tracks; it shows DUB FULL.
 
 ## The Engines table: Use and Replace (0.12.0)
 
