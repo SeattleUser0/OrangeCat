@@ -472,6 +472,7 @@ meets different peaks in two channels than in one. A dozen dB below full level t
 Up to two WAVE tracks play cleanly; more can thin out or click on busy steps.
 WAVE on two tracks with DDDD on two can click on busy chords; use one of each, or fewer chords, until the next Nightly.
 DUB TAPE may not start beside DDDD chords on all four tracks; it shows DUB FULL.
+DDDD chords on all four tracks can click now and then (about once in half a minute).
 
 ## The Engines table: Use and Replace (0.12.0)
 
