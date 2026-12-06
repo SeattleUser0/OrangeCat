@@ -27,6 +27,7 @@ This is the list of changes a player can see or that touch the data on the unit,
 - **WAVE on two tracks with DDDD on two can click on busy chords;** use one of each, or fewer chords, until the next Nightly.
 - **DUB TAPE may not start beside DDDD chords on all four tracks;** it shows DUB FULL.
 - **DDDD chords on all four tracks can click now and then** (about once in half a minute).
+- **DUB TAPE can drop out for a moment beside WHEEL on all four tracks.**
 - **On Linux the page can miss the FM-1 coming back after a firmware write** ("The FM-1 did not come back after the write"). Reload the page and press Install again: what is already written is left as it is, and the rest is written (tried on the unit, November 30).
 
 ## Release 3: Orange Cat 0.17.0 (the Standard, released November 30, 2026)
