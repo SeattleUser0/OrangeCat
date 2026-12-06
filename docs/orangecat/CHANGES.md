@@ -10,7 +10,7 @@ This is the list of changes a player can see or that touch the data on the unit,
 *Session B's engines and WAVE, merged after Release 3 (BUILD.md 7.45 and the next section). In the Nightly only; the Standard stays 0.17.0.*
 
 **New engines, as modules you can choose on the installer page** (each has its own box, unticked; the room meter counts a ticked one):
-- **X0X303**, an acid bass line voice; **SUPERSAW**, the detuned saw stack; **BRASS** and **MIXTUR**, two of the op1r engines; each with four knobs and its own presets.
+- **X0X303**, an acid bass line voice; **SUPERSAW**, the detuned saw stack; **BRASS**, **MIXTUR**, **FMBELL**, **AETHER** and **DDDD**, op1r engines; each with four knobs and its own presets.
 - **WAVE**, Orange Cat's own wavetable engine (engine 32), with its sound pages and factory presets.
 - **Your own wavetables for WAVE:** the page's "WAVE: your own wavetables" box loads WAV files (Serum's files work) into the FM-1's **sample slot**. Whatever the slot holds, a sample or older tables, is replaced. WAVE's presets USER TABLE A and B play them.
 
@@ -23,7 +23,9 @@ This is the list of changes a player can see or that touch the data on the unit,
 
 **Known limits**
 - **Going back to 0.17.0 or older:** a project that uses one of the new engines is refused by the older firmware as a whole (it stays in storage and opens again on this Nightly). User presets of the new engines show as OLD FORMAT there; the older firmware overwrites one only after you confirm.
-- WAVE's stereo output is not in this Nightly (it is built and tested, off by default).
+- **WAVE plays in stereo.** When the audio is busy it plays fewer voices, so chords on several WAVE tracks can thin out. Up to two WAVE tracks play cleanly; more can thin out or click on busy steps.
+- **WAVE on two tracks with DDDD on two can click on busy chords;** use one of each, or fewer chords, until the next Nightly.
+- **DUB TAPE may not start beside DDDD chords on all four tracks;** it shows DUB FULL.
 - **On Linux the page can miss the FM-1 coming back after a firmware write** ("The FM-1 did not come back after the write"). Reload the page and press Install again: what is already written is left as it is, and the rest is written (tried on the unit, November 30).
 
 ## Release 3: Orange Cat 0.17.0 (the Standard, released November 30, 2026)
