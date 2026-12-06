@@ -199,10 +199,13 @@ static uint32_t eng_state_size(uint32_t e)
 /* (wave-engine M3) a module engine's native block as the track's user preset stores it (mod_rec.h): the firmware keeps this copy, never the block itself (the
  * module's state). on: there is one (a user preset with the extension was loaded or saved on the track; a factory preset's load, another engine's sound: off).
  * mod_ext_pend bit k: the module's state on track k is new or about to be (a load, an engine change, a release), so the copy is given to it at the track's next
- * block (voice.c mod_ext_apply, in the audio interrupt, once the state is held). In the pool: 61 bytes a track */
+ * block (voice.c mod_ext_apply, in the audio interrupt, once the state is held). 62 bytes a track, in .bss (Round 36): in .pool it moved .audio_text and the arena
+ * after it up by its 248 bytes, the one layout change found behind WHEEL x4 + DUB's worst half on the unit, 2,650 us every take against Standard's 2,460
+ * (DUB FULL in 8 of 8 takes, Standard 1 of 8: captures/r35/std4; the timing builds, whose layout differs, showed no kernel slower: captures/r36/cs1); to be
+ * proven on the unit */
 #include "mod_rec.h"
 typedef struct { uint8_t on, eng, n; uint8_t b[MXR_BODY_MAX]; } mod_ext_t;
-static mod_ext_t mod_ext[NTRK] __attribute__((section(".pool")));
+static mod_ext_t mod_ext[NTRK];
 static volatile uint8_t mod_ext_pend;
 /* (M3) track tr's stored copy: n bytes of engine e's block (n 0: none), the state told at its next block; with the audio IRQ off (mod_ext_apply reads it there) */
 static void mod_ext_set(uint32_t tr, uint32_t e, const uint8_t *b, uint32_t n)
