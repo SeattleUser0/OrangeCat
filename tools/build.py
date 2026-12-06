@@ -329,6 +329,11 @@ def build_app(stub):
         raise SystemExit("resident audio requires MELODEE_SIZE=1 for the verified IR placement pass")
     elf = OUT / "melodee.elf"
     extra_ld = ["--defsym=AUDIO_RESIDENT=1"] if os.environ.get("MELODEE_RAM_AUDIO") == "1" else []
+    xpad = os.environ.get("OC_XIP_PAD", "0")   # (Round 36) a measurement switch: bytes of padding after fw_api_t (app.ld), so only the firmware's flash code moves
+    if not re.fullmatch(r"[0-9]{1,5}", xpad) or int(xpad) % 4 or int(xpad) > 16384:
+        raise SystemExit(f"OC_XIP_PAD={xpad!r}: a multiple of 4 from 0 to 16384")
+    if int(xpad):
+        extra_ld.append(f"--defsym=OC_XIP_PAD={int(xpad)}")
     tc("pi32v2/bin/ld", "--gc-sections", *extra_ld, "-T", FW / "app.ld", OUT / "crt0.o", OUT / "fm1_vec.o", OUT / "fm1_isr.o",
        OUT / "melodee.o", "-o", elf)
     for sect in ("text.bin", "data.bin", "ramtext.bin", "dsptext.bin", "dsptables.bin", "audiotext.bin"):

@@ -25,8 +25,9 @@ SECTIONS
 {
     /* (Orange Cat 0.10.0, step 1) fw_api_t, the services table of loadable engines, sits 0x100 bytes into the body (FW_API_ADDR,
      * tools/gen_fw_api_id.py; tools/build.py checks the symbol). Moving the location counter back is an error, so the entry code
-     * must stay under 0x100 bytes. */
-    .text : { KEEP(*(.text.crt0)) . = ORIGIN(XIP) + 0x100; _fwapi = .; KEEP(*(.fwapi)) *(.text*) *(.rodata*) . = ALIGN(4); _etext = .; } > XIP
+     * must stay under 0x100 bytes. (Round 36) OC_XIP_PAD (tools/build.py --defsym, a measurement switch, 0 unless set): that many bytes after the table,
+     * so the firmware's flash code moves against the modules' fixed addresses and nothing else changes (the WHEEL x4 + DUB layout question) */
+    .text : { KEEP(*(.text.crt0)) . = ORIGIN(XIP) + 0x100; _fwapi = .; KEEP(*(.fwapi)) . = . + (DEFINED(OC_XIP_PAD) ? OC_XIP_PAD : 0); *(.text*) *(.rodata*) . = ALIGN(4); _etext = .; } > XIP
     .ram_text : { _rt_start = .; KEEP(*(.ram_text*)) . = ALIGN(4); _rt_end = .; } > RAMTEXT AT > XIP
     _rt_load = LOADADDR(.ram_text);
     .dsp_text : { _dsp_start = .; *(.dsp_text*) . = ALIGN(4); _dsp_end = .; } > RAMTEXT AT > XIP
