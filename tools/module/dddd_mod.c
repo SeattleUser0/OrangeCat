@@ -61,6 +61,8 @@ typedef struct {                           /* dddd.c's file-scope state in op1r,
 } dddd_part_t;
 #define OP1G_PART_STATE dddd_part_t
 #define OP1G_LEVEL_SLOT 7                  /* (engines-b) P_E7 is its LEVL (op1_glue.h): 64 the plugin's own level */
+static int dddd_quiet(void *self, uint32_t vi, const vmod_t *m);
+#define OP1G_QUIET(self, vi, m) dddd_quiet((self), (vi), (m))   /* (Round 36) a chord's voices under the leader: no call, no samples (below) */
 #include "op1r/op1_glue.h"
 _Static_assert(sizeof(((dddd_part_t *)0)->last_call) == OP1_VOICES * sizeof(uint32_t), "dddd's per-voice arrays are OP1_VOICES long");
 #define dd (OP1G_OWN(self)->dd)
@@ -75,6 +77,23 @@ _Static_assert(sizeof(((dddd_part_t *)0)->last_call) == OP1_VOICES * sizeof(uint
 #define alive_seen (OP1G_OWN(self)->alive_seen)
 #define level (OP1G_OWN(self)->level)
 #include "op1r/plugins/dddd/dddd.c"
+/* (Round 36, the DDDD chord clicks) dd_render_voice's path for a voice a lower voice leads, done here so the glue skips the call, its 128 zeros
+ * and their samples (on the unit about 48 us a half for each such voice: a chord's three cost what a second wall would). The same steps in the
+ * same order: the call counted, the voice seen and its pitch kept (OP1_PITCH_INC[0] is m->inc, the glue's fill), then the leader test with the
+ * count already advanced. The leader: the count taken back, and the plugin's own call does it all again. */
+static int dddd_quiet(void *self, uint32_t vi, const vmod_t *m)
+{
+    int v = (int)vi, u;
+    calls++;
+    for (u = 0; u < v; u++)
+        if (alive(u)) {
+            last_call[v] = calls; alive_seen[v] = 1;
+            voice_inc[v] = (uint32_t)(int32_t)m->inc;
+            return 1;
+        }
+    calls--;
+    return 0;
+}
 #undef dd
 #undef calls
 #undef last_call

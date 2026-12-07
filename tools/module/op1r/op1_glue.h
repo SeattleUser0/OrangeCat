@@ -75,6 +75,9 @@ typedef struct {
     int16_t params[8];                       /* the plugin's params */
     uint8_t left[OP1_VOICES];                /* samples of buf not yet played (0: render the next block) */
     uint8_t gate[OP1_VOICES];                /* the key down as the glue last saw it (note_off) */
+#ifdef OP1G_QUIET
+    uint8_t quiet[OP1_VOICES];               /* (Round 36) this block of the voice is silence the plugin would have written (OP1G_QUIET, below) */
+#endif
 #ifdef OP1G_PART_STATE
     OP1G_PART_STATE own;
 #endif
@@ -207,6 +210,15 @@ static inline __attribute__((always_inline)) void op1g_render(track_t *t, voice_
         uint32_t left = P->left[vi], take;
         const int16_t *b;
         if (!left) {
+#ifdef OP1G_QUIET                            /* (Round 36) a paraphonic plugin's voice that renders silence this block (dddd: a lower voice leads): the module's
+                                             * hook does the plugin's own bookkeeping for that call, and the glue skips the fill, the call and the samples (each
+                                             * would add voice_amp(0) = 0: the output is the same, bit for bit) */
+            P->quiet[vi] = (uint8_t)(OP1G_QUIET(self, vi, m) != 0);
+            if (P->quiet[vi]) {
+                left = OP1_BLOCK;
+                goto op1g_take;
+            }
+#endif
             int32_t e = clamp(m->amp1, 0, 32767);
             for (k = 0; k < OP1_BLOCK; k++) {
                 P->inc[k] = (int32_t)m->inc;
@@ -216,7 +228,17 @@ static inline __attribute__((always_inline)) void op1g_render(track_t *t, voice_
             E->render(self, P->buf[vi], P->params);
             left = OP1_BLOCK;
         }
+#ifdef OP1G_QUIET
+    op1g_take:
+#endif
         take = left < n - i ? left : n - i;
+#ifdef OP1G_QUIET
+        if (P->quiet[vi]) {                  /* silence: nothing to add */
+            i += take;
+            P->left[vi] = (uint8_t)(left - take);
+            continue;
+        }
+#endif
         b = P->buf[vi] + (OP1_BLOCK - left);
 #ifdef OP1G_LEVEL_SLOT
         if (g == 4096)
