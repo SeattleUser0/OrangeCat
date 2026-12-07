@@ -35,7 +35,7 @@ is 3.3 to 11): us a voice per 128-frame half buffer (2,901 us). MACRO's unit is 
 | BRASS (28) | a sine through an envelope-driven phase warp, envelope bend, a vibrato that fades in | 15,404 B, 4 sectors | 2,332 B | **12,548 B** (its warp table at every fourth column and op1r's sine) | brass_render 141 | 25.4 to 26.9 | 160 to 215 | 2 |
 | MIXTUR (29) | four phase-locked dividers (undertones 1..24), two resonant formant band-passes | 4,392 B, 2 sectors | 2,356 B | none | mx_render 440 | 16.4 to 16.7 | 105 to 135 | 2 |
 | FMBELL (24) | two-operator FM, index decay, feedback | 1,620 B, 1 | 2,332 B | none | fm_render 47 | 14.5 to 14.9 | **100 (measured)** | 2 |
-| DDDD (26) | a paraphonic noise wall: one per part, the lowest voice renders it | 4,288 B, 2 | **10,772 B** | none | dd_render 380 | 14 to 28 (the part's / 4) | **620 the part (measured)** | the part's cost (4 a track: FW_MOD_COST_PART) |
+| DDDD (26) | a paraphonic noise wall: one per part, the lowest voice renders it | 4,288 B, 2 | **10,780 B** | none | dd_render 380 | 14 to 28 (the part's / 4) | **620 the part (measured)** | the part's cost (4 a track: FW_MOD_COST_PART) |
 | ARC (30) | two coupled Van der Pol oscillators, hiss, strike, carbon | 11,212 B, 3 | 4,396 B | none | arc_render 1,461 | 26.0 to 27.7 | 165 to 220 | 3 |
 | AETHER (27) | the tilt theremin: a sine with even harmonics and a drive; the accelerometer is a TILT control | 2,696 B, 1 | 2,748 B | none | ae_render 100 | 15.1 (poly) | 95 to 120 | 2 |
 
@@ -419,7 +419,7 @@ build gave them WHEEL's 4 sectors. Branch engines-ship (from linux-hw 8dbd67f3) 
   | Module | Engine | Bytes | Sectors | State a track |
   |---|---|---|---|---|
   | FMBELL | 24 | 2,324 | 1 | 2,332 B |
-  | DDDD | 26 | 4,904 | 2 | 10,772 B |
+  | DDDD | 26 | 4,904 | 2 | 10,780 B |
   | AETHER | 27 | 4,048 | 1 | 2,760 B |
   | ARC | 30 | 11,888 | 3 | 4,396 B |
 
@@ -437,4 +437,4 @@ build gave them WHEEL's 4 sectors. Branch engines-ship (from linux-hw 8dbd67f3) 
 - **Tests:** run_tests.sh runs each of the eight as a shipping build's module (registration, the presets against the goldens, pages and knobs, saved in a
   project); cand_slot_test saves tracks on all eight; tests/mirror_site_test.py checks that make_site's optional engines are ENG_MODS_SHIP's and that
   fm1place.js asks the sectors oc_module.c gives.
-- **For Session A:** the review, the on-unit run (DDDD's 10,772 B state is the largest of the four), and the default set.
+- **For Session A:** the review, the on-unit run (DDDD's 10,780 B state (Round 36: 10,772 then) is the largest of the four), and the default set.

@@ -3900,7 +3900,7 @@ commands). The candidates' tables, the inventory and the tolerance: docs/orangec
 | The glue (tools/module/op1r/op1_glue.h, op1_plugin.h): op1r's voice object over voice_t ph[2] and s[8], its 128-frame blocks kept per voice, OP1_PITCH_INC, OP1_VOICE_ENV, velocity, params from EDIT 1 and EDIT 2, note_off at the key up, voice_amp, OP1_SINE over SINE[1025]; the part's state for file-scope statics; its own __udivdi3 | **Done** |
 | fmbell (engine 24): 1,620 B, state 2,332 B a track; op1r's own sine: every sample equal; ours: -79 dB at the defaults, the feedback settings within op1r's own spread (chaotic in op1r itself). Proposed: go with limits | **Done** (CI); unit **Not started** |
 | supersaw (engine 25): 1,672 B, 2,332 B; ours within 4 LSB, -90 to -94 dB (SUB 0: equal). Proposed: go | **Done** (CI); unit **Not started** |
-| dddd (engine 26): 4,288 B, 10,772 B a track (its 8 KB loop); every sample equal to op1r's render. Proposed: go with limits (its cost is a part's, not a voice's) | **Done** (CI); unit **Not started** |
+| dddd (engine 26): 4,288 B, 10,772 B a track (its 8 KB loop; 10,780 B since Round 36's quiet flags); every sample equal to op1r's render. Proposed: go with limits (its cost is a part's, not a voice's) | **Done** (CI); unit **Not started** |
 | aether (27), brassophone (28), mixtur (29), arc (30): the inventory says what each needs (aether: the OP-1's accelerometer, which the FM-1 has not got; mixtur and arc: their portable C path, mixtur's clamp renamed) | **Not started** (the next session) |
 | granular (31): the slot's sampler recording, read per sample | **Blocked** (whether Orange Cat's sample slot can stand in: a question for the user) |
 | op1r's six effects: 176 KB of FX scratch each | not candidates |
@@ -5834,3 +5834,18 @@ The owner's study item (December 7): run the voice render, DUB, the bus effects 
 - Only the per-sample loops need RAM; each module's split into hot and cold code would come from a per-function profile on the unit (the stats build's profile ids), and is likely well under the upper bounds above.
 
 **A smaller first step** that ends the sensitivity for the fixed set only: the bus effects' per-sample kernels (not their control path) and DUB's kernel in RAM, measured first on the unit with the pad sweep (captures/r36/xp.sh): a placement that holds at every pad is the pass mark.
+
+### 7.57 Round 36: DDDD's chord voices (December 7, 2026; c76e73be; on the unit)
+
+The owner's question: do a DDDD chord's three silent voices (dddd.c: the lowest sounding voice renders the wall, the others write zeros) still run their per-voice steps, and is that the chord click? On the unit, profile images (OC_CORE_STATS=1 MELODEE_AUDIO_PROFILE=1) of 7bba18c6 and of c76e73be, the nine engines, no DUB, 20 s a row, 2 takes (captures/r36/dv2, dv3; HALF = the audio interrupt's half, 2.9 ms):
+
+| Row | 7bba18c6: late, worst, HALF mean | c76e73be: late, worst, HALF mean |
+|---|---|---|
+| DDDD x4 SCREAM, four-note chord every step | 0 / 0, 2,681 / 2,487 us, 1,738 us | 0 / 0, 2,101 / 2,074 us, 1,368 us |
+| DDDD x4, one note every step | 0 / 0, 1,825 / 1,696 us, 1,161 us | 0 / 0, 1,702 / 1,627 us, 1,111 us |
+| WAVE x2 + DDDD x2, realistic (chords on steps 1 and 9) | 4 / 14, 3,131 / 3,230 us, 1,507 us | 4 / 6, 3,051 / 3,002 us, 1,472 us |
+| the same, DDDD's chords as one note | 0 / 0, 2,447 / 2,493 us, 1,471 us | 0 / 0, 2,357 / 2,737 us, 1,456 us |
+
+- **Yes, they did.** Each voice under the leader cost about 48 us a half (1,738 against 1,160 for twelve such voices): the glue's per-block fill, the plugin call and 128 samples of voice_amp(0). c76e73be (op1_glue.h's OP1G_QUIET hook, dddd_mod.c's dddd_quiet) skips them with the plugin's own bookkeeping kept; bit for bit the same output (the golden lines, and the review's differential run: 2,000 seeds, 399 M samples, no difference). The steady cost of the three is down by two thirds (now about 21 us a voice a half: its envelope, pitch and modulation steps in voice.c, which the voice keeps: the leader can change).
+- **Not enough for the gate.** WAVE x2 + DDDD x2 realistic is still late (4 and 6 halves). The worst half of a chord step is about 650 us above the same step with one DDDD note: about 100 us of it at the note starts (EVENTS: allocation and attack, about 16 us a note), the rest in the render of the block where the chord starts. The guide lines stay. Next: what that first block costs (the new voices' first steps, the leader's new taps, dd_reset_loop's 8 KB clear when nothing was sounding) on the unit, then the fix there.
+- DDDD's part state is 10,780 B a track now (10,772 before: the quiet flags).

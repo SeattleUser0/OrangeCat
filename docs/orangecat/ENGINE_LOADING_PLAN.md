@@ -1239,7 +1239,7 @@ ENGINE_CANDIDATES.md has each one's full table). Starts are the firmware's (oc_m
 | RHODES (23, proposed) | 138,888 B | 34 | none fits | | | 109,560 B read per sample: no |
 | FMBELL (24, proposed; op1r) | 1,620 B | 1 | 4, at 0 or 6 | yes | yes | 0 B (SINE: the base set) |
 | SUPERSAW (25, proposed; op1r) | 1,672 B | 1 | 4, at 0 or 6 | yes | yes | 0 B (SINE: the base set) |
-| DDDD (26, proposed; op1r) | 4,288 B | 2 | 4, at 0 or 6 | yes | yes | 0 B (its loop is the part's state, 10,772 B a track) |
+| DDDD (26, proposed; op1r) | 4,288 B | 2 | 4, at 0 or 6 | yes | yes | 0 B (its loop is the part's state, 10,780 B a track since Round 36) |
 
 Three modules at once: SHAPES at 0 and one 4-sector module at 6 fill sectors 0 to 9 (two sectors free, no start there); the Prophet at 4 and one at 0
 fill 0 to 11. Two of the small ones (WHEEL, SEM, HADES) take 0 and 6. The firmware's own hot set (SINE, 2,052 B of arena at boot) is the base every
