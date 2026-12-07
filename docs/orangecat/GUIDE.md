@@ -470,7 +470,7 @@ it in mono, left and right added together: the track's insert effect (DUB TAPE),
 works the same way, so a wide WAVE pad sounds narrower in its reverb and delay than dry. At full level a stereo WAVE track can come out 0.5 to 1.5 dB louder or quieter than the same sound did in mono, because the master limiter
 meets different peaks in two channels than in one. A dozen dB below full level the two are the same. Set the track's level by ear.
 Up to two WAVE tracks play cleanly; more can thin out or click on busy steps.
-WAVE on two tracks with DDDD on two can click on busy chords; use one of each, or fewer chords, until the next Nightly.
+WAVE on two tracks with DDDD on two plays chords on the same step cleanly. When both start chords at once, some WAVE notes can start up to 2.9 ms later (one audio half) so the audio keeps up; you are unlikely to hear it.
 DUB TAPE may not start beside DDDD chords on all four tracks; it shows DUB FULL.
 DDDD chords on all four tracks can click now and then (about once in half a minute).
 DUB TAPE can drop out for a moment beside WHEEL on all four tracks.

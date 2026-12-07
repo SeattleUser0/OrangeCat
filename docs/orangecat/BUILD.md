@@ -5849,3 +5849,35 @@ The owner's question: do a DDDD chord's three silent voices (dddd.c: the lowest 
 - **Yes, they did.** Each voice under the leader cost about 48 us a half (1,738 against 1,160 for twelve such voices): the glue's per-block fill, the plugin call and 128 samples of voice_amp(0). c76e73be (op1_glue.h's OP1G_QUIET hook, dddd_mod.c's dddd_quiet) skips them with the plugin's own bookkeeping kept; bit for bit the same output (the golden lines, and the review's differential run: 2,000 seeds, 399 M samples, no difference). The steady cost of the three is down by two thirds (now about 21 us a voice a half: its envelope, pitch and modulation steps in voice.c, which the voice keeps: the leader can change).
 - **Not enough for the gate.** WAVE x2 + DDDD x2 realistic is still late (4 and 6 halves). The worst half of a chord step is about 650 us above the same step with one DDDD note: about 100 us of it at the note starts (EVENTS: allocation and attack, about 16 us a note), the rest in the render of the block where the chord starts. The guide lines stay. Next: what that first block costs (the new voices' first steps, the leader's new taps, dd_reset_loop's 8 KB clear when nothing was sounding) on the unit, then the fix there.
 - DDDD's part state is 10,780 B a track now (10,772 before: the quiet flags).
+
+### 7.58 Round 36: the DDDD chord clicks, the cause and the fix (December 7, 2026; c996b35e; on the unit)
+
+*Where the chord step's extra time went.* A host probe (the real voice path, DDDD SCREAM on two tracks, a step every 125 ms, each half timed by its place after the step) showed no spike on the PC: a chord step's first half costs what its later ones do (+1.5 us), and DDDD's once-a-chord work (the 8 KB loop clear, the four tap divisions) is a few us. So the unit's extra is the unit's own. Two causes fit, cold code from flash or several tracks' starts in one half, and the patterns tell them apart with no code change (dv4: the c76e73be profile image, imgq; six rows, two takes; `captures/r36/dv4.py`, `chain18.sh`):
+
+| Row (dv4, c76e73be) | late | worst |
+|---|---|---|
+| WAVE x2 + DDDD x2, realistic (both chords on steps 1 and 9) | 3 / 5 | 2,933 / 3,072 us |
+| DDDD single notes | 0 / 1 | 2,888 / 2,744 us |
+| DDDD's chords on steps 5 and 13 (off WAVE's) | 0 / 0 | 2,823 / 2,783 us |
+| DDDD chords on every step (the code always warm) | 4 / 3 | 2,975 / 2,969 us |
+| DDDD alone / WAVE alone, realistic | 0 / 0, 0 / 1 | 1,367 / 1,405, 2,199 / 2,239 us |
+
+Off WAVE's steps the chords are clean; warm code does not help. **The cause: both engines' starts in one half** (EVENTS max 453 us against 350 with single DDDD notes, and the first blocks of the new voices).
+
+*The fix (c996b35e).* WAVE's start-build limit (Round 34: at most 12 frame builds a half across the WAVE tracks; a note with no room waits, the same samples, at most a half) now also counts the other engines' note starts in its last four blocks, one build each. Each WAVE part counts them by the voices' ages (voice.c's one clock, `v->age = ++vage` at every start, steal or retrigger), newer than the newest it counted, and adds only its own count. Nothing changes when no other engine starts notes in the half. `wv_part_t` 11,892 B a track (+8 B). tests/wave_spread_test.c: one KEYS chord with an engine-0 chord on its block waits (limit 10), with theirs 8 blocks later or alone it does not; every note the same samples, shifted by its wait (stereo and mono). Review CLEAR (`captures/r36/review-c996b35e.ok`; a deliberately wrong count, every playing voice, fails the new test); SAN=1 suite PASSED, 298 jobs, 11,057 s.
+
+*On the unit (dv5: c996b35e's profile image, imgw, WAVE and DDDD modules of c996b35e; the same rows):*
+
+| Row (dv5, c996b35e) | late | worst |
+|---|---|---|
+| **WAVE x2 + DDDD x2, realistic** | **0 / 0** | 2,832 / 2,867 us |
+| DDDD single notes | 0 / 0 | 2,615 / 2,807 us |
+| DDDD's chords off WAVE's | 0 / 0 | 2,769 / 2,881 us |
+| DDDD chords on every step (stress) | 0 / 1 | 2,828 / 2,813 us |
+| DDDD alone / WAVE alone, realistic | 0 / 0, 0 / 0 | 1,400 / 1,399, 2,271 / 2,239 us |
+
+**The gate is met:** no late halves on WAVE x2 + DDDD x2 with the realistic pattern; the guide's line for it is replaced (GUIDE.md, CHANGES.md: a WAVE note of such a step can start up to 2.9 ms later). The stress row (a DDDD chord on every step beside WAVE's chords) had one late half in one take: recorded, not a gate row. The worst halves stay within 30 to 70 us of the 2.9 ms mark: little margin is left in this configuration. Back on Standard 0.17.0-50df0 after: starts as before, data 50 of 50 objects identical.
+
+*Limits and notes (the review's).* A WAVE part that starts fresh (first play, OFF and ON, an engine change) counts the other engines' sounding voices once as starts: a WAVE note then may wait up to a half (the same samples). A POLY slide on another track (seq.c sets the age) counts as a start. UNISON counts each voice. wave_block now reads every track's voices once a block per WAVE part on CPU0 (small; inside the dv5 numbers). Not added yet: the reviewer's two extra host scenarios (an engine-0 chord held from well before WAVE's; one 2 blocks before), for the next round's suite.
+
+*The unit run's frame.* The first try back to Standard stopped before the page wrote anything: one read of the module starts came back empty, the removal loop skipped DDDD, and the page refused the models with DDDD in place. DDDD removed by hand and the frame's back steps run again (`back19.sh`): Standard, restore, compare as above. The starts reader in `dv2.sh` now retries an empty read.

@@ -13,6 +13,8 @@ This is the list of changes a player can see or that touch the data on the unit,
 - **X0X303**, an acid bass line voice; **SUPERSAW**, the detuned saw stack; **BRASS**, **MIXTUR**, **FMBELL**, **AETHER** and **DDDD**, op1r engines; each with four knobs and its own presets.
 - **WAVE**, Orange Cat's own wavetable engine (engine 32), with its sound pages and factory presets.
 - **Your own wavetables for WAVE:** the page's "WAVE: your own wavetables" box loads WAV files (Serum's files work) into the FM-1's **sample slot**. Whatever the slot holds, a sample or older tables, is replaced. WAVE's presets USER TABLE A and B play them.
+- **WAVE beside DDDD chords:** WAVE on two tracks with DDDD on two no longer clicks when both play chords on the same step. Some WAVE notes of such a step can start up to 2.9 ms later (one audio half); before, the audio itself ran late and clicked.
+- **DDDD chords cost less:** one note of a DDDD chord plays the sound for the whole chord; the other notes of the chord no longer do work of their own. The sound is the same, sample for sample, and four DDDD tracks playing chords take about a fifth less of the FM-1's time (BUILD.md 7.57).
 
 **Presets**
 - A sound on X0X303, SUPERSAW, BRASS, MIXTUR or WAVE can now be saved as a user preset (before, a sound on an engine numbered 16 or up could not be saved at all). WAVE's user presets keep its whole patch.
@@ -24,7 +26,6 @@ This is the list of changes a player can see or that touch the data on the unit,
 **Known limits**
 - **Going back to 0.17.0 or older:** a project that uses one of the new engines is refused by the older firmware as a whole (it stays in storage and opens again on this Nightly). User presets of the new engines show as OLD FORMAT there; the older firmware overwrites one only after you confirm.
 - **WAVE plays in stereo.** When the audio is busy it plays fewer voices, so chords on several WAVE tracks can thin out. Up to two WAVE tracks play cleanly; more can thin out or click on busy steps.
-- **WAVE on two tracks with DDDD on two can click on busy chords;** use one of each, or fewer chords, until the next Nightly.
 - **DUB TAPE may not start beside DDDD chords on all four tracks;** it shows DUB FULL.
 - **DDDD chords on all four tracks can click now and then** (about once in half a minute).
 - **DUB TAPE can drop out for a moment beside WHEEL on all four tracks.**
