@@ -39,7 +39,7 @@ enum { WD_POSA, WD_POSB, WD_WARPA, WD_WARPB, WD_CUT, WD_RES, WD_PITCH, WD_LVLA, 
 #define WV_AMT0 127u                         /* amt -127..127 stored 0..254 */
 /* (Round 34, the owner's rule of December 3) the frame builds a note's start makes (two frames, about 65 us a pair on the unit with the rest of a start: a chord on three
  * tracks put 24 of them in one half and the half ran late, captures/r34/d1) are limited: at most WV_BUILDS in any four blocks (a half: HALF_FRAMES / CTL) across
- * the playing WAVE tracks. A starting note with no room waits, silent and with its state held, and starts with the same samples when room comes, A's frame then
+ * the playing WAVE tracks, and (Round 36) one each for the other engines' note starts in those blocks. A starting note with no room waits, silent and with its state held, and starts with the same samples when room comes, A's frame then
  * B's if that is all the room there is; it never waits more than a half (WV_HALF_BLK blocks: then it builds what it needs whatever the count). A moving
  * position's builds (the steady load, in every half: the halves without starts ran on time) neither count nor wait. */
 #define WV_HALF_BLK 4u
@@ -100,6 +100,8 @@ typedef struct {
     uint32_t tick;                           /* (Round 34) blocks this part has had (wave_block) */
     uint8_t win[WV_HALF_BLK];                /* frames its starting notes built in each of its last four blocks, this one at tick % 4 */
     uint8_t room;                            /* frames a starting note may still build this block (WV_BUILDS less every playing WAVE track's last four blocks) */
+    uint8_t oth[WV_HALF_BLK];                /* (Round 36) note starts on the other engines' tracks in each of its last four blocks, this one at tick % 4 */
+    uint32_t seen;                           /* (Round 36) the newest voice age (voice.c's one clock for every part) it has counted */
 } wv_part_t;
 
 static wv_part_t *wave_part(const track_t *t);
@@ -519,6 +521,27 @@ static void wave_block(track_t *t)
                     if (q->v[b].active) { Q = wave_part_held(q); break; }
             if (Q)
                 for (b = 0; b < WV_HALF_BLK; b++) used += Q->win[b];
+        }
+        {   /* (Round 36, WAVE x2 + DDDD x2: a DDDD chord on WAVE's chord step put both tracks' starts in one half, and the half ran late, captures/r36/dv4: DDDD's
+             * chords two steps off WAVE's, 0 late) the other engines' note starts in the last four blocks take room too, one build each (a start of theirs, about 16
+             * us of allocation and attack and its voice's first block, about a build's 30): counted by the voices' ages, newer than the newest this part counted,
+             * this block's included (the events run before the tracks). Each WAVE part counts them for itself and adds only its own count: never twice. A part that
+             * was not called for a while (its track OFF) counts the voices started meanwhile once: at most one half of waiting, as any wait */
+            uint32_t newest = S->seen, o = 0;
+            for (k = 0; k < NPART; k++) {
+                const track_t *q = &trk[k];
+                if (q->engine == ENGI_WAVE) continue;
+                for (b = 0; b < NVOICE; b++) {
+                    const voice_t *w = &q->v[b];
+                    if (w->active && (int32_t)(w->age - S->seen) > 0) {
+                        o++;
+                        if ((int32_t)(w->age - newest) > 0) newest = w->age;
+                    }
+                }
+            }
+            S->seen = newest;
+            S->oth[S->tick % WV_HALF_BLK] = (uint8_t)(o < 255u ? o : 255u);
+            for (b = 0; b < WV_HALF_BLK; b++) used += S->oth[b];
         }
         S->room = (uint8_t)(used < WV_BUILDS ? WV_BUILDS - used : 0u);
     }

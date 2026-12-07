@@ -8,6 +8,7 @@
  * waits more than a half (4 blocks); without the limit none waits; with one track's chord alone (8 builds) none waits either (the limit only when hit); with
  * three and four tracks some do. Mono and stereo builds (the right lane compared too). (Round 35) Every scenario again with four chords: a note that
  * retriggers a voice whose earlier note waited may differ (counted apart, blocks "inherited"); every other note matches, and with chords a block apart all do.
+ * (Round 36) The other engines' note starts take room: one WAVE chord with an engine-0 track's chord on its block waits, with theirs 8 blocks later it does not.
  *
  *   build/host/wave_spread_test
  */
@@ -27,6 +28,7 @@ extern uint32_t wv_host_builds;
 static int32_t lane_l[2][SP_NT][SP_NV][SP_NB][CTL], lane_r[2][SP_NT][SP_NV][SP_NB][CTL];
 static uint8_t ren[2][SP_NT][SP_NV][SP_NB], held[2][SP_NT][SP_NV][SP_NB];   /* held: the voice's gate on as it rendered (a voice given up has it off) */
 static uint32_t run_i, blk_i, sp_chords = 1u;
+static uint32_t sp_oth, sp_oth_off;      /* (Round 36) tracks after the WAVE ones on a built-in engine (0), their chords sp_oth_off blocks after the WAVE tracks' first */
 static int32_t modv[2][SP_NT][SP_NV][SP_NB][5];
 void wv_tap(const struct track *t, uint32_t vi, const int32_t *pre, const int32_t *out, const int32_t *right, uint32_t n, const void *mv)
 {
@@ -66,6 +68,7 @@ static void render(uint32_t run, uint32_t ntr, const uint32_t *pre, const uint32
     memset(&song, 0, sizeof song);
     host_tracks_init();
     for (k = 0; k < ntr; k++) host_preset(&trk[k], ENGI_WAVE, pre[k]);
+    for (k = ntr; k < ntr + sp_oth && k < NPART; k++) host_preset(&trk[k], 0u, 0u);
     if (getenv("SP_DEBUG") && run == 0)
         for (k = 0; k < ntr; k++)
             printf("  track %u: LD_AMP %d LD_FLT %d LD_SHP %d LD_PIT %d LRATE %d ED_FLT %d ED_SHP %d ED_PIT %d GLIDE %d mod.on %d\n", k, trk[k].p[P_LD_AMP], trk[k].p[P_LD_FLT],
@@ -88,6 +91,12 @@ static void render(uint32_t run, uint32_t ntr, const uint32_t *pre, const uint32
                     }
                 if (b == at + SP_HOLD)
                     for (i = 0; i < SP_NN; i++) input_off(&trk[k], CH[i] + 12u * (k & 1u));
+            }
+        for (k = ntr; k < ntr + sp_oth && k < NPART; k++)
+            for (c = 0; c < sp_chords; c++) {
+                uint32_t at = 20u + SP_EVERY * c + sp_oth_off;
+                if (b == at) for (i = 0; i < SP_NN; i++) input_on(&trk[k], CH[i] + 7u, 100);
+                if (b == at + SP_HOLD) for (i = 0; i < SP_NN; i++) input_off(&trk[k], CH[i] + 7u);
             }
         blk_i = b;
         mix_block(out, CTL);
@@ -153,7 +162,7 @@ int main(void)
     check("WAVE registers", eng_register(&h, em) == EM_OK);
     {
         const uint32_t K = preset_named(em, "WAVE KEYS"), W = preset_named(em, "S&H SWARM"), P = preset_named(em, "WAVE PAD");
-        static const struct { const char *name; uint32_t ntr, pre[SP_NT], off[SP_NT]; int waits, apart; } SC[] = {
+        static const struct { const char *name; uint32_t ntr, pre[SP_NT], off[SP_NT]; int waits, apart; uint32_t oth, oth_off, lim; } SC[] = {
             {"one track, KEYS: a four-note chord alone", 1, {0}, {0}, 0},
             {"three tracks, KEYS, chords on the same block", 3, {0}, {0, 0, 0}, 1},
             {"three tracks, SWARM, chords on the same block", 3, {1, 1, 1}, {0, 0, 0}, 1},
@@ -161,6 +170,12 @@ int main(void)
             {"four tracks, KEYS, chords on the same block", 4, {0}, {0, 0, 0, 0}, 1},
             {"four tracks, PAD, chords on the same block", 4, {2, 2, 2, 2}, {0, 0, 0, 0}, 1},
             {"four tracks, KEYS SWARM PAD KEYS, chords a block apart", 4, {0, 1, 2, 0}, {0, 1, 2, 3}, 1, 1},
+            /* (Round 36) the other engines' starts take room: one KEYS chord (8 builds) and one track of engine 0 (4 starts), the limit 10 in this pair (one KEYS
+             * chord alone, 8, does not wait at 10): theirs on its block, it waits; theirs a half and more later (8 blocks), it does not. (Two such tracks would
+             * pass the shared voice budget: WAVE's voices given up, nothing left to wait) */
+            {"one KEYS track (limit 10) and one track of engine 0, chords on the same block", 1, {0}, {0}, 1, 0, 1, 0, 10},
+            {"one KEYS track (limit 10) and one track of engine 0, theirs 8 blocks later", 1, {0}, {0}, 0, 0, 1, 8, 10},
+            {"one KEYS track (limit 10): its chord alone", 1, {0}, {0}, 0, 0, 0, 0, 10},
         };
         const uint32_t map[3] = {K, W, P};
         for (uint32_t s = 0, nc = 1; s < NELEM(SC); s += nc == 4u, nc = nc == 4u ? 1u : 4u) {   /* every scenario with one chord, then four */
@@ -170,8 +185,9 @@ int main(void)
             sp_chords = nc;
             snprintf(name, sizeof name, "%s%s", SC[s].name, nc == 4u ? ", four chords" : "");
             for (k = 0; k < SP_NT; k++) pre[k] = map[SC[s].pre[k]];
+            sp_oth = SC[s].oth; sp_oth_off = SC[s].oth_off;
             wv_host_builds = 255u; render(0, SC[s].ntr, pre, SC[s].off);
-            wv_host_builds = 12u; render(1, SC[s].ntr, pre, SC[s].off);
+            wv_host_builds = SC[s].lim ? SC[s].lim : 12u; render(1, SC[s].ntr, pre, SC[s].off);
             r = compare(&wmax, &wn, &cmp, &mis, &inh);
             printf("wave spread: %-70s notes %2u, waited %2u (most %u blocks), blocks compared %5u, differing %u, inherited (retrigger) blocks %u\n", name, nnotes[1], wn, wmax, cmp, mis, inh);
             snprintf(what, sizeof what, "%s: the same notes, each the same samples shifted by its wait (%u blocks compared)%s", name, cmp,
