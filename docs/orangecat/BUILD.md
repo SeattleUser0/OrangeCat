@@ -5881,3 +5881,14 @@ Off WAVE's steps the chords are clean; warm code does not help. **The cause: bot
 *Limits and notes (the review's).* A WAVE part that starts fresh (first play, OFF and ON, an engine change) counts the other engines' sounding voices once as starts: a WAVE note then may wait up to a half (the same samples). A POLY slide on another track (seq.c sets the age) counts as a start. UNISON counts each voice. wave_block now reads every track's voices once a block per WAVE part on CPU0 (small; inside the dv5 numbers). Not added yet: the reviewer's two extra host scenarios (an engine-0 chord held from well before WAVE's; one 2 blocks before), for the next round's suite.
 
 *The unit run's frame.* The first try back to Standard stopped before the page wrote anything: one read of the module starts came back empty, the removal loop skipped DDDD, and the page refused the models with DDDD in place. DDDD removed by hand and the frame's back steps run again (`back19.sh`): Standard, restore, compare as above. The starts reader in `dv2.sh` now retries an empty read.
+
+*The plain image (dv6).* The stats builds lay out flash differently, so the gate rows were run again on c996b35e's plain image (no switches; image 42d6cd90…, WAVE and DDDD modules equal to dv5's), three takes each:
+
+| Row (dv6, plain c996b35e) | late | worst |
+|---|---|---|
+| **WAVE x2 + DDDD x2, realistic** | **0 / 0 / 0** | 2,762 / 2,795 / 2,718 us |
+| DDDD single notes | 0 / 0 / 0 | 2,771 / 2,314 / 2,826 us |
+| DDDD chords on every step (stress) | 0 / 0 / 0 | 2,720 / 2,755 / 2,743 us |
+| WAVE alone, realistic | 0 / 0 / 0 | 2,180 / 2,138 / 2,194 us |
+
+The gate holds on the plain image, the stress row included. Back on Standard 0.17.0-50df0 after: starts as before, data 50 of 50 objects identical (the WAVE install step's harness timed out once with the module installed; the rows ran on it).
