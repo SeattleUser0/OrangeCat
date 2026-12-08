@@ -51,23 +51,34 @@ def play_row(u, name, take):
             vo.append(u.trk_off()["voices"])
     u.play(PLAY_S, BPM, during)
     end = u.stats()
-    return {"row": name, "take": take, "late": end["late"], "worst_us": end["worst_us"], "margin_us": HALF_US - end["worst_us"],
+    if end.get("schema") != 8 or "r" not in st:              # (schema 2: a reset clears Worst only, so Late would count since boot)
+        raise SystemExit(f"timing_rows: row {name} take {take}: the stats window was not reset on schema 8 ({end.get('schema')}, reset {'r' in st}): not judgeable")
+    return {"row": name, "take": take, "late": end["late"], "worst_us": end["worst_us"], "margin_us": end.get("budget_us", HALF_US) - end["worst_us"],
             "load_pct": end.get("load_pct"), "voices_max": [max(v[i] for v in vo) for i in range(4)] if vo else None}
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    judged = set(JUDGED)
-    if "--judge" in sys.argv:
-        judged |= set(sys.argv[sys.argv.index("--judge") + 1].split(","))
-        args = [a for a in args if a != sys.argv[sys.argv.index("--judge") + 1]]
+    argv, judged, args = sys.argv[1:], set(JUDGED), []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--judge" or a.startswith("--judge="):
+            val = a.split("=", 1)[1] if "=" in a else (argv[i + 1] if i + 1 < len(argv) else "")
+            if not val: raise SystemExit("timing_rows: --judge needs ROW[,ROW]")
+            judged |= set(val.split(","))
+            i += 1 if "=" in a else 2
+            continue
+        if a.startswith("--"): raise SystemExit(f"timing_rows: unknown flag {a!r}")
+        args.append(a); i += 1
     if len(args) < 2:
         print(__doc__); return 2
     out, label = args[0], args[1]
     rows = (args[2] if len(args) > 2 else "W2D2,D4").split(",")
     takes = int(args[3]) if len(args) > 3 else 3
-    for r in rows:
+    for r in rows + sorted(judged):
         if r not in ROWS: raise SystemExit(f"timing_rows: no row {r!r} (rows: {', '.join(ROWS)})")
+    if takes < 1: raise SystemExit("timing_rows: TAKES must be 1 or more")
+    if not judged & set(rows): raise SystemExit(f"timing_rows: no judged row among {rows} (judged: {sorted(judged)}); add one or --judge")
     os.makedirs(out, exist_ok=True)
     logf = os.path.join(out, f"timing-{label}.log")
 
