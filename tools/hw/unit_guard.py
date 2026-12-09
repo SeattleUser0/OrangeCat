@@ -442,18 +442,20 @@ class Guard:
             for k in range(4):
                 if f"bank:{k}" in d:
                     self.guard(f"pattern of track {k + 1}", lambda k=k: self.u.req(73, [k, 1, self.banks0[k]]))
-            if "snapshot" in d:
-                self.guard("sounds and steps", lambda: self.u.putback(self.snap))
-            if "params" in d:
-                for t in range(4):
-                    def pt(t=t):
-                        self.u.select(t)
-                        order = [p for p in range(self.pcount) if p != self.echo] + ([self.echo] if self.echo is not None else [])
-                        for p in order:
-                            v = self.params[t][p]
-                            if r14(self.u.req(2, [0, p])[2:4]) != v:
-                                self.u.req(3, [0, p, *v14(v)])
-                    self.guard(f"parameters of track {t + 1}", pt)
+            def sounds_and_params(tag=""):
+                if "snapshot" in d:
+                    self.guard("sounds and steps" + tag, lambda: self.u.putback(self.snap))
+                if "params" in d:
+                    for t in range(4):
+                        def pt(t=t):
+                            self.u.select(t)
+                            order = [p for p in range(self.pcount) if p != self.echo] + ([self.echo] if self.echo is not None else [])
+                            for p in order:
+                                v = self.params[t][p]
+                                if r14(self.u.req(2, [0, p])[2:4]) != v:
+                                    self.u.req(3, [0, p, *v14(v)])
+                        self.guard(f"parameters of track {t + 1}" + tag, pt)
+            sounds_and_params()
             if "globals" in d:
                 for g, v in self.glob.items():
                     self.guard(f"global {g}", lambda g=g, v=v: self.setg(g, v))
@@ -462,6 +464,16 @@ class Guard:
             if "snapshot" in d:
                 self.guard("selection", lambda: self.u.select(self.snap["selected"]))
             self.guard("verify", self.verify)
+            if self.mismatch:                            # (Round 36 dv7: track 1's preset and four knobs read back wrong once) one more pass, then verify again
+                self.say(f"second pass of the sounds and parameters (first verify: {self.verified.get('mismatches')})")
+                self.first_verify = self.verified
+                time.sleep(1.0)
+                sounds_and_params(" (second pass)")
+                if "off" in d:
+                    self.guard("OFF bits (second pass)", lambda: self.u.trk_off(self.off0))
+                if "snapshot" in d:
+                    self.guard("selection (second pass)", lambda: self.u.select(self.snap["selected"]))
+                self.guard("verify (second pass)", self.verify)
         finally:
             for s, h in old.items():
                 signal.signal(s, h)
@@ -481,14 +493,18 @@ class Guard:
             raise RuntimeError(f"ED_SET global {g} to {v}: the unit answered {got}")
 
     def hold(self):
-        """the unit is not as it was: the keep-alive goes on (no autosave of what is there) until the operator has restored the backup"""
-        self.say(f"THE UNIT IS NOT AS IT WAS. RESTORE THE BACKUP NOW: {self.backup} (web/editor.html, Complete backup > Restore backup). "
-                 f"This script keeps the unit from autosaving meanwhile; press Ctrl-C here after the restore.")
+        """the unit is not as it was: say so and fail the run. (Round 36 dv7) This waited for an operator's Ctrl-C with no end, which hung an
+        unattended run for 38 hours (the owner's rule: no test waits on him). Now it waits at most UG_HOLD_S seconds (default 0: not at all)
+        with the keep-alive going (no autosave of what is there), then returns: the caller fails and its frame restores the backup."""
+        limit = float(os.environ.get("UG_HOLD_S", "0"))
+        self.say(f"THE UNIT IS NOT AS IT WAS: the run fails. Restore the backup: {self.backup} (oc_install.mjs / unit_objects.py restore, or "
+                 f"web/editor.html, Complete backup > Restore backup)." + (f" Holding the keep-alive for {limit:.0f} s first." if limit > 0 else ""))
+        end = time.monotonic() + limit
         try:
-            while True:
+            while time.monotonic() < end:
                 time.sleep(1.0)
         except KeyboardInterrupt:
-            self.say("stopped after the hold")
+            self.say("stopped during the hold")
 
     def verify(self):
         u, d, bad = self.u, set(self.done), []

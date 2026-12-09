@@ -412,14 +412,15 @@ class Proof:
             print("rise_proof: restore complete", flush=True)
 
     def hold(self):
-        """the unit is not as it was: the keep-alive goes on (no autosave of what is there) until the owner of the run has restored the backup"""
-        print(f"rise_proof: THE UNIT IS NOT AS IT WAS. RESTORE THE BACKUP NOW: {getattr(self, 'backup', '?')} (web/editor.html, Complete backup > "
-              f"Restore backup). This script keeps the unit from autosaving meanwhile; press Ctrl-C here after the restore.", flush=True)
+        """the unit is not as it was: say so and fail (Round 36: no unbounded wait for an operator; UG_HOLD_S seconds at most, default 0)"""
+        limit = float(os.environ.get("UG_HOLD_S", "0"))
+        print(f"rise_proof: THE UNIT IS NOT AS IT WAS: the run fails. Restore the backup: {getattr(self, 'backup', '?')}.", flush=True)
+        end = time.monotonic() + limit
         try:
-            while True:
+            while time.monotonic() < end:
                 time.sleep(1.0)
         except KeyboardInterrupt:
-            print("rise_proof: stopped after the hold", flush=True)
+            print("rise_proof: stopped during the hold", flush=True)
 
     def verify(self):
         u, d, bad = self.u, set(self.done), []
