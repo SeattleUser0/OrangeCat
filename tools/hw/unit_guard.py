@@ -445,7 +445,7 @@ class Guard:
                     self.guard(f"pattern of track {k + 1}", lambda k=k: self.u.req(73, [k, 1, self.banks0[k]]))
             def sounds_and_params(tag=""):
                 if "snapshot" in d:
-                    self.guard("sounds and steps" + tag, lambda: self.u.putback(self.snap))
+                    self.guard("sounds and steps" + tag, self.put_sounds)
                 if "params" in d:
                     for t in range(4):
                         def pt(t=t):
@@ -485,6 +485,25 @@ class Guard:
         else:
             self.say("restore complete")
         return not (self.left or self.mismatch)
+
+    def put_sounds(self):
+        """fm1hw.putback, with the unit's answer read: (Round 36 dv9) a track whose engine is a module that is not installed (the test frame
+        removed it: WHEEL, engine 7) comes back as another preset of that engine with its knobs at the defaults ([7, 2, 0] for preset 0): it
+        cannot be put back until the module is; such a track is named in `absent` and left to the frame's backup restore"""
+        u, snap = self.u, self.snap
+        self.absent = {}
+        for t, tr in enumerate(snap["tracks"]):
+            u.select(t)
+            r = u.req(8, [tr["engine"], tr["preset"] & 127, tr["preset"] >> 7])
+            got = (r[1] | (r[2] << 7 if len(r) > 2 else 0)) if len(r) > 1 else None
+            if r[0] != tr["engine"] or got != tr["preset"]:
+                self.absent[t] = {"engine": tr["engine"], "asked": tr["preset"], "reply": list(r[:4])}
+            u.req(28, [t, *v14(tr["level"]), tr["mute"]])
+            for i, st in enumerate(tr["steps"]):
+                u.req(30, [t, i, *st])
+        u.select(snap["selected"])
+        if self.absent:
+            self.say(f"tracks the unit cannot put back here (engine not installed?): {self.absent}: left to the backup restore")
 
     def setg(self, g, v):
         if self.u.get_global(g) == v:
@@ -539,10 +558,20 @@ class Guard:
                         bad.append(f"track {t + 1} parameter {p} ({u.desc(0, p)}): {v} (was {self.params[t][p]})")
             if "snapshot" in d:
                 u.select(self.snap["selected"])
+        absent = getattr(self, "absent", {}) or {}
+        def on_absent(b):                                # a difference on a track the unit could not put back (its engine missing): the preset, the engine's knobs (116 up)
+            for t in absent:
+                if b.startswith(f"track {t + 1} preset:") or (b.startswith(f"track {t + 1} parameter ") and int(b.split()[3]) >= 116):
+                    return True
+            return False
+        left_to_backup = [b for b in bad if on_absent(b)]
+        bad = [b for b in bad if not on_absent(b)]
         self.mismatch = bool(bad)
         for b in bad:
             self.say(f"MISMATCH {b}")
-        self.verified = {"verify": "ok" if not bad else "MISMATCH", "mismatches": bad}
+        for b in left_to_backup:
+            self.say(f"NOT PUT BACK HERE (engine not installed; the backup restore puts it back): {b}")
+        self.verified = {"verify": "ok" if not bad else "MISMATCH", "mismatches": bad, "left_to_backup": left_to_backup, "absent": absent}
         return self.verified
 
     def close(self):
