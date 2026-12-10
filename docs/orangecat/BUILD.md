@@ -5892,3 +5892,15 @@ Off WAVE's steps the chords are clean; warm code does not help. **The cause: bot
 | WAVE alone, realistic | 0 / 0 / 0 | 2,180 / 2,138 / 2,194 us |
 
 The gate holds on the plain image, the stress row included. Back on Standard 0.17.0-50df0 after: starts as before, data 50 of 50 objects identical (the WAVE install step's harness timed out once with the module installed; the rows ran on it).
+
+*The standing timing rows (December 8 and 9).* `tools/hw/timing_rows.py` is added to the standing checks on the unit, beside `seqtest.py`: every Nightly and release image that carries WAVE and DDDD runs it (`timing_rows.py OUT LABEL W2D2,D4 3`). **W2D2** (WAVE KEYS x2 + DDDD SCREAM x2, the realistic pattern, 3 takes of 20 s) is judged: any late half fails the image. **D4** (DDDD SCREAM x4, realistic) is recorded. It plays on pattern bank 7 under `unit_guard` (backup, save, restore, verify), refuses a row whose engine is not installed, requires the schema 8 stats (a reset that clears Late), and exits 1 unless the judged rows pass and the restore verifies. On the plain c996b35e image, three runs:
+
+| Run | W2D2 late | W2D2 worst | D4 late | D4 worst |
+|---|---|---|---|---|
+| dv7 | 0 / 0 / 0 | 2,728 / 2,746 / 2,790 us | 0 / 0 / 0 | 1,978 / 2,004 / 2,001 us |
+| dv8 | 0 / 0 / 0 | 2,706 / 2,733 / 2,764 us | 0 / 0 / 0 | 1,971 / 1,969 / 1,979 us |
+| dv10 | 0 / 0 / 0 | 2,751 / 2,779 / 2,726 us | 1 / 0 / 0 | 2,003 / 1,977 / 2,004 us |
+
+W2D2's least margin is 112 us of the 2,902 us half. **DDDD x4 had one late half in nine takes of 20 s** (about once in three minutes): the guide's line for it stays, with that rate (it said once in half a minute on r35). DUB TAPE beside dense DDDD and beside WHEEL x4 was not measured on r36: those lines stay as they are.
+
+*Two hangs in the unit frame, and their fixes.* (1) dv7 hung for 38 hours after its rows had passed: `unit_guard.hold()`, reached on a failed verify, waited for an operator's Ctrl-C with no end (against the unattended rule). It now waits at most `UG_HOLD_S` seconds (default 0) and the run fails; the same in `rise_proof.py` (f02fe6bd). The failed verify itself: track 1 of the owner's project plays WHEEL (engine 7), which the frame removes to make room; writing WHEEL preset 0 back then answers `[7, 2, 0]` (preset 2, the knobs at their defaults) until the module returns. `unit_guard` now names such a track and leaves it to the frame's backup restore instead of failing (2c57d2fe); a second pass runs before any mismatch is reported. (2) dv9's first try: `oc_install.mjs` printed "module installed" and then waited 20 minutes for `midi_bridge.py`, stuck in rtmidi's `inp.close()`; the bridge now exits at once when its input ends and the installer kills a bridge still there 3 s after close (6b706bd3). The frame scripts give every device step a timeout (the installer 5 minutes, the flash 20, the row script 40, the restore 40), and a background wait with no new output for 30 minutes is reported as a failure. After every run: Standard 0.17.0-50df0, the module starts as before, the owner's data 50 of 50 objects identical.

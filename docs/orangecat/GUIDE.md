@@ -472,7 +472,7 @@ meets different peaks in two channels than in one. A dozen dB below full level t
 Up to two WAVE tracks play cleanly; more can thin out or click on busy steps.
 WAVE on two tracks with DDDD on two plays chords on the same step cleanly. When both start chords at once, some WAVE notes can start up to 2.9 ms later (one audio half) so the audio keeps up; you are unlikely to hear it.
 DUB TAPE may not start beside DDDD chords on all four tracks; it shows DUB FULL.
-DDDD chords on all four tracks can click now and then (about once in half a minute).
+DDDD chords on all four tracks can click rarely (about once in three minutes of playing).
 DUB TAPE can drop out for a moment beside WHEEL on all four tracks.
 
 ## The Engines table: Use and Replace (0.12.0)

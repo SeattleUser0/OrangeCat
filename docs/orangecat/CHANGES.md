@@ -27,7 +27,7 @@ This is the list of changes a player can see or that touch the data on the unit,
 - **Going back to 0.17.0 or older:** a project that uses one of the new engines is refused by the older firmware as a whole (it stays in storage and opens again on this Nightly). User presets of the new engines show as OLD FORMAT there; the older firmware overwrites one only after you confirm.
 - **WAVE plays in stereo.** When the audio is busy it plays fewer voices, so chords on several WAVE tracks can thin out. Up to two WAVE tracks play cleanly; more can thin out or click on busy steps.
 - **DUB TAPE may not start beside DDDD chords on all four tracks;** it shows DUB FULL.
-- **DDDD chords on all four tracks can click now and then** (about once in half a minute).
+- **DDDD chords on all four tracks can click rarely** (about once in three minutes of playing).
 - **DUB TAPE can drop out for a moment beside WHEEL on all four tracks.**
 - **On Linux the page can miss the FM-1 coming back after a firmware write** ("The FM-1 did not come back after the write"). Reload the page and press Install again: what is already written is left as it is, and the rest is written (tried on the unit, November 30).
 
