@@ -412,9 +412,24 @@ class Proof:
             print("rise_proof: restore complete", flush=True)
 
     def hold(self):
-        """the unit is not as it was: say so and fail (Round 36: no unbounded wait for an operator; UG_HOLD_S seconds at most, default 0)"""
+        """the unit is not as it was: (Round 36) the complete backup written back (unit_objects.py restore) with the keep-alive still going,
+        so the autosave never stores the test state; then the run fails. It never waits for an operator (it waited for Ctrl-C until Round 36)"""
+        bk = getattr(self, "backup", None)
+        print(f"rise_proof: THE UNIT IS NOT AS IT WAS: the run fails. Writing the backup back: {bk}", flush=True)
+        if bk and os.path.exists(bk):
+            try:
+                self.u and self.u.close()
+            except Exception:
+                pass
+            self.u = None
+            out = os.path.dirname(bk)
+            try:
+                r = subprocess.run([sys.executable, os.path.join(HERE, "unit_objects.py"), out, "rise-autorestore", "restore", "--backup", bk, "--confirm", "RESTORE"],
+                                   capture_output=True, text=True, timeout=2400)
+                print(f"rise_proof: backup written back: rc {r.returncode}" + ("" if r.returncode == 0 else f" (NOT CLEAN): {(r.stdout or '')[-300:]}"), flush=True)
+            except subprocess.TimeoutExpired:
+                print("rise_proof: writing the backup back timed out after 2400 s: restore it by hand", flush=True)
         limit = float(os.environ.get("UG_HOLD_S", "0"))
-        print(f"rise_proof: THE UNIT IS NOT AS IT WAS: the run fails. Restore the backup: {getattr(self, 'backup', '?')}.", flush=True)
         end = time.monotonic() + limit
         try:
             while time.monotonic() < end:

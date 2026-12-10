@@ -19,8 +19,8 @@ independent reviews), taken out of it so seqtest.py, hiss.py and soak/qual_soak.
                          (only those that differ; DUB's ECHO last: the line is sized when ECHO turns on, from the times then), those globals
                          (only where they differ: a global write goes to the settings sector), the OFF bits, the selection; then it reads
                          everything back and prints MISMATCH for each difference and LEFT TO PUT BACK for each step that never succeeded. On
-                         either, the keep-alive goes on (no autosave of what is there) until the operator has restored the backup and pressed
-                         Ctrl-C.
+                         either (Round 36) the guard writes its complete backup back itself (unit_objects.py restore) with the keep-alive
+                         going, so no autosave stores the test state, and the run fails; it never waits for an operator.
 If the script dies without its restore (kill -9, the PC off), the autosave can write the test music into the current slot 5 s later: restore
 the backup then (web/editor.html, Complete backup > Restore backup).
 """
@@ -492,11 +492,15 @@ class Guard:
         cannot be put back until the module is; such a track is named in `absent` and left to the frame's backup restore"""
         u, snap = self.u, self.snap
         self.absent = {}
+        installed = set(u.info()["engines"])             # the engines the unit lists now (a module removed is not among them)
+        self.p_e0 = u.info()["p_e0"]
         for t, tr in enumerate(snap["tracks"]):
             u.select(t)
             r = u.req(8, [tr["engine"], tr["preset"] & 127, tr["preset"] >> 7])
             got = (r[1] | (r[2] << 7 if len(r) > 2 else 0)) if len(r) > 1 else None
-            if r[0] != tr["engine"] or got != tr["preset"]:
+            if r[0] != tr["engine"] or got != tr["preset"] or (len(r) > 3 and r[3]):
+                if tr["engine"] in installed:            # (an installed engine that answers another preset, or refuses: a real fault, raised and retried)
+                    raise RuntimeError(f"track {t + 1}: engine {tr['engine']} preset {tr['preset']} answered {list(r[:4])}")
                 self.absent[t] = {"engine": tr["engine"], "asked": tr["preset"], "reply": list(r[:4])}
             u.req(28, [t, *v14(tr["level"]), tr["mute"]])
             for i, st in enumerate(tr["steps"]):
@@ -513,12 +517,30 @@ class Guard:
             raise RuntimeError(f"ED_SET global {g} to {v}: the unit answered {got}")
 
     def hold(self):
-        """the unit is not as it was: say so and fail the run. (Round 36 dv7) This waited for an operator's Ctrl-C with no end, which hung an
-        unattended run for 38 hours (the owner's rule: no test waits on him). Now it waits at most UG_HOLD_S seconds (default 0: not at all)
-        with the keep-alive going (no autosave of what is there), then returns: the caller fails and its frame restores the backup."""
+        """the unit is not as it was: (Round 36) the guard writes its own complete backup back (unit_objects.py restore, as web/editor.html's
+        Restore backup does) with the keep-alive still going, so the unit's autosave never stores the test state; then the run fails. Until
+        Round 36 this waited for an operator's Ctrl-C with no end (dv7 hung 38 hours; no test waits on the owner). UG_HOLD_S: seconds more
+        of keep-alive after it (default 0)."""
+        self.say(f"THE UNIT IS NOT AS IT WAS: the run fails. Writing the backup back: {self.backup}")
+        self.autorestore = None
+        if self.backup and os.path.exists(self.backup):
+            try:
+                self.u and self.u.close()
+            except Exception:
+                pass
+            self.u = None
+            cmd = [sys.executable, os.path.join(HERE, "unit_objects.py"), self.out, f"{self.label}-autorestore", "restore", "--backup", self.backup, "--confirm", "RESTORE"]
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=2400)
+                tail = (r.stdout or "")[-600:]
+                self.autorestore = {"rc": r.returncode, "tail": tail}
+                self.say(f"backup written back: rc {r.returncode}" + ("" if r.returncode == 0 else f" (NOT CLEAN; see {self.out}): {tail[-300:]}"))
+            except subprocess.TimeoutExpired:
+                self.autorestore = {"rc": None, "tail": "timed out after 2400 s"}
+                self.say("writing the backup back timed out after 2400 s: restore it by hand")
+        else:
+            self.say("no backup file: nothing to write back; the unit's autosave may store what is there")
         limit = float(os.environ.get("UG_HOLD_S", "0"))
-        self.say(f"THE UNIT IS NOT AS IT WAS: the run fails. Restore the backup: {self.backup} (oc_install.mjs / unit_objects.py restore, or "
-                 f"web/editor.html, Complete backup > Restore backup)." + (f" Holding the keep-alive for {limit:.0f} s first." if limit > 0 else ""))
         end = time.monotonic() + limit
         try:
             while time.monotonic() < end:
@@ -561,7 +583,7 @@ class Guard:
         absent = getattr(self, "absent", {}) or {}
         def on_absent(b):                                # a difference on a track the unit could not put back (its engine missing): the preset, the engine's knobs (116 up)
             for t in absent:
-                if b.startswith(f"track {t + 1} preset:") or (b.startswith(f"track {t + 1} parameter ") and int(b.split()[3]) >= 116):
+                if b.startswith(f"track {t + 1} preset:") or (b.startswith(f"track {t + 1} parameter ") and int(b.split()[3]) >= getattr(self, "p_e0", 116)):
                     return True
             return False
         left_to_backup = [b for b in bad if on_absent(b)]
@@ -571,7 +593,8 @@ class Guard:
             self.say(f"MISMATCH {b}")
         for b in left_to_backup:
             self.say(f"NOT PUT BACK HERE (engine not installed; the backup restore puts it back): {b}")
-        self.verified = {"verify": "ok" if not bad else "MISMATCH", "mismatches": bad, "left_to_backup": left_to_backup, "absent": absent}
+        self.verified = {"verify": "ok" if not bad else "MISMATCH", "mismatches": bad, "left_to_backup": left_to_backup, "absent": absent,
+                         "first_pass": getattr(self, "first_verify", None)}
         return self.verified
 
     def close(self):
