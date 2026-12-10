@@ -7,6 +7,7 @@ stdin: one SysEx frame a line, hex (F0 .. F7), sent as is; stdout: each SysEx fr
 The port is the first whose name matches the FM-1 (as tools/hw/fm1hw.py finds it).
 """
 import re
+import os
 import sys
 import threading
 
@@ -33,9 +34,10 @@ def main():
         b = bytes.fromhex(line.strip())
         if len(b) >= 2 and b[0] == 0xF0 and b[-1] == 0xF7:
             out.send(mido.Message("sysex", data=b[1:-1]))
-    inp.close()
-    out.close()
-    return 0
+    # (Round 36) stdin closed: leave at once. inp.close() can block for good joining rtmidi's callback thread (seen twice: oc_install.mjs printed
+    # "module installed" and then waited 20 minutes for this process); the ports are released when the process ends.
+    sys.stdout.flush()
+    os._exit(0)
 
 
 if __name__ == "__main__":

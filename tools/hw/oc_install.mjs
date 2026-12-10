@@ -40,7 +40,7 @@ function bridge() {
       if (input.onmidimessage) input.onmidimessage({ data: Uint8Array.from(Buffer.from(line, "hex")) });
     });
   });
-  return { input, output, ready, close: () => { py.stdin.end(); } };
+  return { input, output, ready, close: () => { py.stdin.end(); setTimeout(() => { if (py.exitCode === null && py.signalCode === null) { console.error("oc_install: the MIDI bridge did not exit: killed"); py.kill("SIGKILL"); } }, 3000).unref(); } };
 }
 
 async function main() {

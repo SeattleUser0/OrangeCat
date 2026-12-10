@@ -398,7 +398,8 @@ class Guard:
                     if r[1]:
                         raise SystemExit(f"{self.tool}: motion play off refused on track {t + 1}: {r}")
         saved = {"saved": True, "version": info["version"], "backup": self.backup, "banks": self.banks0, "bank": bank, "off": self.off0,
-                 "globals": self.glob, "motion_bank": getattr(self, "motion", None)}
+                 "globals": self.glob, "motion_bank": getattr(self, "motion", None),
+                 "tracks": [{k: tr[k] for k in ("engine", "preset", "level", "mute")} for tr in self.snap["tracks"]] if getattr(self, "snap", None) else None}
         return saved
 
     def restore(self):
@@ -523,7 +524,7 @@ class Guard:
             for t, (now, was) in enumerate(zip(trs, self.snap["tracks"])):
                 for key in ("engine", "preset", "level", "mute"):
                     if now[key] != was[key]:
-                        bad.append(f"track {t + 1} {key}: {now[key]} (was {was[key]})")
+                        bad.append(f"track {t + 1} {key}: {now[key]} (was {was[key]}; engine {now['engine']}, was {was['engine']})")
                 for i, s in enumerate(was["steps"]):
                     if u.get_step(t, i) != s:
                         bad.append(f"track {t + 1} step {i + 1} differs")
