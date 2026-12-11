@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FW } from "../lib/fw_tables.js";
+import { ENGINE_UI } from "../lib/fw_engines.js";
 import { createHash } from "node:crypto";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -29,7 +30,7 @@ export const SRC = JSON.parse(readFileSync(join(HERE, "controls_src.json"), "utf
 /* (Round 32) the version of the Nightly the guide describes, pinned beside its build and commit in controls_src.json: VERSION moves on (0.17.0)
  * while the guide still describes v0.16.0-6872dc, so it is not read from VERSION */
 export const NIGHTLY_VERSION = SRC.nightly.version;
-export const TABLES_ID = createHash("sha256").update(JSON.stringify(FW)).digest("hex").slice(0, 8);
+export const TABLES_ID = createHash("sha256").update(JSON.stringify([FW, ENGINE_UI])).digest("hex").slice(0, 8);
 /* the order the guide shows the families in, and their names: every family of the firmware that has pages must be here */
 export const FAMILY_ORDER = ["FX", "ENV", "LFO", "SCL", "EDIT", "GLO", "TRK", "SAVE", "ARP", "SEQ"];
 const FAMILY_TITLE = {
@@ -69,6 +70,7 @@ export function rangeOf(d) {
     case 11: return "OFF or ON";
     case 13: return `${min} to ${max} steps`;
     case 17: return "DARK, FULL, THIN";
+    case 14: return `${min - Math.trunc((min + max) / 2)} to ${sgn(max - Math.trunc((min + max) / 2))}`;
     case 18: return "L100 to C to R98";
     case 19: return "-12.0 to +11.8 st";
     case 20: case 21: return "a division or a time";
@@ -139,6 +141,74 @@ function dubKeysTable() {
   return { t: "table", head: ["Key", "Does", "Same by MIDI"], rows };
 }
 
+/* ------------------------------------------------------------------------------------------------ the engines */
+/* browse.c's categories (ui_browser.c BR_CAT), in the order the guide gives the roles */
+const ROLES = [[1, "Bass"], [2, "Lead"], [5, "Keys"], [9, "Organ"], [3, "Pad"], [4, "Pluck"], [13, "Bells"], [10, "Strings"], [11, "Brass"], [12, "Wind"], [6, "Drums"], [7, "FX (textures)"], [8, "Other"], [0, "No category"]];
+/* an engine's own pages: the Sound (or Kit) sheet's rows and a drum kit's Lanes; SLIDE and the shared sheets are under "The pages" */
+export const ownRows = (e) => e.sheets.filter((s) => s.name === "Sound" || s.name === "Kit" || s.name === "Lanes").flatMap((s) => s.rows).filter((r) => r.title !== "SLIDE");
+export const sheetNames = (e) => e.sheets.filter((s) => !["Sound", "Kit", "Lanes", "Env", "Mod", "FX", "Voice", "Trk mod"].includes(s.name));
+const cellRange = (c) => rangeOf({ fmt: c.fmt, min: c.min, max: c.max, names: c.names });
+/* the sentences for one page ("WAVE MOD 1" for a row that repeats another) */
+const pageSrc = (src, title) => (typeof src.pages[title] === "string" ? src.pages[src.pages[title]] : src.pages[title]);
+
+export function engineProblems(engines = ENGINE_UI, srcs = SRC.engines) {
+  const p = [];
+  for (const e of engines) {
+    const src = srcs[e.name];
+    if (!src) { p.push(`engine ${e.name} has no section in controls_src.json`); continue; }
+    if (!src.one) p.push(`engine ${e.name}: no line saying what it is`);
+    const want = (what, labels, has) => {
+      for (const l of labels) if (!(has || {})[l]) p.push(`engine ${e.name}, ${what}: ${l} has no sentence`);
+      for (const l of Object.keys(has || {})) if (!labels.includes(l)) p.push(`engine ${e.name}, ${what}: the firmware has no knob ${l}`);
+    };
+    want("HOME", e.knobs.filter(Boolean), src.home);
+    const rows = ownRows(e);
+    for (const r of rows) want(r.title, r.cells.filter(Boolean).map((c) => c.label), pageSrc(src, r.title));
+    for (const t of Object.keys(src.pages)) if (!rows.some((r) => r.title === t)) p.push(`engine ${e.name}: the firmware has no page ${t}`);
+  }
+  for (const n of Object.keys(srcs)) if (!engines.some((e) => e.name === n)) p.push(`controls_src.json describes engine ${n}, which the firmware does not have`);
+  return p;
+}
+function engineSections(B, sec) {
+  sec("The engines");
+  B.push(...textBlocks(SRC.enginesText));
+  /* in the sentences' order (the new engines first); one without sentences still gets its tables, and engineProblems names it */
+  const order = Object.keys(SRC.engines);
+  const at = (e) => (order.indexOf(e.name) + 1 || order.length + 1);
+  for (const e of [...ENGINE_UI].sort((a, b) => at(a) - at(b))) {
+    const src = SRC.engines[e.name] || { one: "", box: "", home: {}, pages: {}, extra: [] };
+    sec(e.name, 3);
+    B.push({ t: "p", text: `${src.one} On the installer page: ${src.box}.` });
+    B.push({ t: "table", head: ["HOME knob", "Does"], rows: e.knobs.map((l, i) => [`KNOB ${i + 1} ${l}`, src.home[l] || ""]).filter((r, i) => e.knobs[i]) });
+    const rows = [];
+    for (const r of ownRows(e)) {
+      const has = pageSrc(src, r.title) || {};
+      r.cells.forEach((c, i) => { if (c) rows.push([r.title, `KNOB ${i + 1} ${c.label} (${cellRange(c)})`, has[c.label] || ""]); });
+    }
+    B.push({ t: "table", head: ["Page", "Knob (range)", "Does"], rows });
+    const more = sheetNames(e).flatMap((s) => s.rows.map((r) => `${s.name} sheet, ${r.title}: ${r.cells.filter(Boolean).map((c) => c.label).join(", ")}.`));
+    if (more.length) B.push({ t: "ul", items: more });
+    if (src.extra.length) B.push({ t: "ul", items: src.extra });
+    const used = new Set(), roles = [];
+    for (const [cat, name] of ROLES) {
+      const names = e.presets.filter((x) => x.cat === cat).map((x) => x.name);
+      names.forEach((n) => used.add(n));
+      if (names.length) roles.push(names.length > 16 ? [name, `${names.length} sounds: ${names.slice(0, 10).join(", ")}, and more`] : [name, names.join(", ")]);
+    }
+    if (e.presets.some((x) => !used.has(x.name))) throw new Error(`gen_controls: ${e.name} has a preset of a category with no role (add it to ROLES)`);
+    B.push({ t: "p", text: `Factory sounds (${e.presets.length}), by role:` });
+    B.push({ t: "table", head: ["Role", "Sounds"], rows: roles });
+  }
+}
+
+/* the Nightly's known limits, word for word from the release notes (CHANGES.md, without its bold marks) */
+export function knownLimits(md = readFileSync(join(ROOT, "docs", "orangecat", "CHANGES.md"), "utf8")) {
+  const nightly = md.split(/^## /m).find((s) => s.startsWith("The Nightly after "));
+  const part = nightly && nightly.split(/^\*\*Known limits\*\*\s*$/m)[1];
+  if (!part) throw new Error("gen_controls: CHANGES.md has no Known limits under 'The Nightly after ...'");
+  return part.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.slice(2).replace(/\*\*/g, "").trim());
+}
+
 export function build() {
   const problems = [];
   const B = [];                                    /* blocks: {t:'h2', text, id}, p, ul, table */
@@ -155,8 +225,11 @@ export function build() {
     B.push(...textBlocks(b.text));
     if (b.gen === "homeKnobs") { B.push({ t: "p", text: "HOME's four knobs by engine:" }); B.push(homeKnobsTable()); }
     if (b.gen === "dubKeys") { B.push({ t: "p", text: "The keys:" }); B.push(dubKeysTable()); }
+    if (b.gen === "limits") B.push({ t: "ul", items: knownLimits() });
   };
   for (const b of SRC.before) addBlock(b);
+
+  engineSections(B, sec);
 
   /* the layers */
   sec("Shortcut layers: GLO, SCL, ARP and FX held");
@@ -219,7 +292,7 @@ export function build() {
 
 /* the checks of the sentences against the firmware's tables */
 export function coverage() {
-  const p = [];
+  const p = engineProblems();
   const keys = pageKeys();
   const exempt = Object.keys(SRC.exempt);
   for (const e of exempt) if (!keys.includes(e)) p.push(`exempt page ${e} is not a firmware page any more`);

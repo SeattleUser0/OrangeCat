@@ -363,6 +363,10 @@ web_tests() {                                     # the editor mock's tables mus
         if build web_tables web_tables $BS_ENG -DMELODEE_USB_AUDIO=1 $FW -Itests; then
             mkdir -p "$OUT/web" && "$OUT/web_tables" > "$OUT/web/fw_tables.json" || fail "tests/web_tables.c: the tables"
         fi
+        # (the guides) every engine's sheets, knobs and presets as the firmware shows them, for web/app/lib/fw_engines.js and the guides
+        if [ $TABLES = 1 ]; then
+            CC="$CC" sh tests/web_engines.sh "$OUT" || fail "tests/web_engines.c: the engines"
+        fi
         step "web app: the project codec (every fixture byte for byte), Unit, Sounds, Project, Arrange, Steps, Settings against the mock" node web/app/test/run.mjs
         if [ -f FM-1_v15.fwsc ]; then
             build v15_ldr ldr_test &&

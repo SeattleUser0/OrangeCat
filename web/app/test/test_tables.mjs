@@ -8,6 +8,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ok } from "./t.mjs";
 import { check } from "../tools/gen_fw_tables.mjs";
+import { check as checkEngines } from "../tools/gen_engines.mjs";
 import { FW } from "../lib/fw_tables.js";
 import { PAGE_STATUS, UNPAGED_TP, UNPAGED_GP, VIRTUAL_IDS } from "../lib/app_coverage.js";
 import { LAYOUT } from "../lib/layout.js";
@@ -19,6 +20,10 @@ export async function run() {
     const p = check(built);
     ok(!p.length, "tables: lib/fw_tables.js is what the firmware writes now (pages, parameters, knobs, menu, layers)" + (p.length ? ` (${p.join("; ")}: run node web/app/tools/gen_fw_tables.mjs build/host/web)` : ""));
   } else console.log("tables: build/host/web not built (tests/run_tests.sh builds it): the drift check skipped");
+  if (existsSync(join(built, "engines.json"))) {
+    const p = checkEngines(built);
+    ok(!p.length, "tables: lib/fw_engines.js is what the firmware shows now for every engine" + (p.length ? ` (${p.join("; ")}: run node web/app/tools/gen_engines.mjs build/host/web)` : ""));
+  }
 
   const key = (p) => p.scope + ":" + p.title, keys = new Set(FW.pages.map(key));
   const missing = [...keys].filter((k) => !(k in PAGE_STATUS)), stale = Object.keys(PAGE_STATUS).filter((k) => !keys.has(k));

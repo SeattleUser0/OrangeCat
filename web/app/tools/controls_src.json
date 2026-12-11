@@ -1,6 +1,11 @@
 {
   "title": "Orange Cat controls",
-  "nightly": { "version": "0.16.0", "build": "6872dc", "commit": "6872dc4d", "date": "November 17, 2026" },
+  "nightly": {
+    "version": "0.17.0",
+    "build": "3a292e",
+    "commit": "3a292ef6",
+    "date": "December 9, 2026"
+  },
   "intro": [
     "What every knob, button and key does on the unit, page by page. It describes the Nightly build: the new interface with HOME's pictures, the four knobs and the EDIT sheets, with the FX order SENDS first and the track's own effects last.",
     "Names are the ones on the screen and the panel: KNOB 1 to KNOB 4, SELECT, PRESETS, ALGORITHM, EDIT, HOME, SEQ, GLO, FX, ARP, SCL, ENV, LFO, REC, PLAY, SAVE, OCT- and OCT+. The 27 keys run from F3 to G5. Keys are named by note: F3, F#3, C4.",
@@ -16,6 +21,19 @@
     "LANES 2@TRACK": "the old DRUM lane levels: the DRUM engine is not in this build"
   },
   "before": [
+    {
+      "id": "standard",
+      "title": "Standard 0.17.0 and this Nightly",
+      "text": [
+        "The Standard is Orange Cat 0.17.0, released November 30, 2026. This guide describes the Nightly, which is the Standard plus the work done since. What the Nightly has and the Standard does not:",
+        "- More engines as modules: WAVE (with your own wavetables), FMBELL, SUPERSAW, X0X303, MIXTUR, AETHER, DDDD and BRASS. ARC is offered too.",
+        "- A new installer default: WAVE, SUPERSAW, FMBELL, MIXTUR, X0X303, AETHER and DDDD are ticked, with DUB TAPE and FX LAYER. SHAPES, WHEEL, PROPHET, the MACRO models, BRASS, ARC and REVERB MODES start unticked.",
+        "- Saving a user preset on the new engines.",
+        "- MACRO's five FM keys sounds (FM EPIANO, FM EPIANO 2, FM KEYS A, B and C) and WHEEL's ORGAN BASS.",
+        "- Unticking a module on the installer page removes it from the FM-1.",
+        "A project that uses one of the new engines does not open on the Standard: see \"Known limits\"."
+      ]
+    },
     {
       "id": "everywhere",
       "title": "Controls that work the same everywhere",
@@ -633,7 +651,7 @@
         null
       ],
       "extra": [
-        "A knob with a long name list (MODL) opens a picker card. Other engines (modules) have their own labels and show only for that engine."
+        "A knob with a long name list (MODL) opens a picker card. The engine modules have their own labels: see \"The engines\"."
       ]
     },
     "EDIT 2": {
@@ -843,7 +861,7 @@
         },
         {
           "label": "SOUND",
-          "what": "The sound in the list (the same as the PRESETS encoder). One sound a click; it wraps at both ends, on a fast turn too. Only sounds that can play are listed, in every list (ALL, FAV, RECENT and the categories): a user sound, a RECENT entry or a MACRO sound whose engine or model module is not installed is hidden. Nothing is deleted: it comes back when the module is installed. A track whose sound is hidden keeps it (the screen says MODULE MISSING); the first click from it goes to its neighbour in the list's order, not to the list's other end. A fast turn loads when it rests."
+          "what": "The sound in the list (the same as the PRESETS encoder). One sound a click; it wraps at both ends, on a fast turn too. Only sounds that can play are listed, in every list (ALL, FAV, RECENT and the categories): a user sound, a RECENT entry or a MACRO sound whose engine or model module is not installed is hidden. Nothing is deleted: it comes back when the module is installed. A track whose sound is hidden keeps it (for SHAPES, WHEEL, PROPHET and MACRO models the screen says MODULE MISSING; the other engines show no message); the first click from it goes to its neighbour in the list's order, not to the list's other end. A fast turn loads when it rests."
         },
         {
           "label": "FAV",
@@ -1194,6 +1212,29 @@
       ]
     },
     {
+      "id": "dubrec",
+      "title": "Recording HOLD, DIVE, RISE and KICK",
+      "text": [
+        "You need DUB TAPE installed and a track with ECHO above 0.",
+        "- Open the DUB page: tap HOME on HOME until DUB shows (it appears when the selected track's ECHO is above 0).",
+        "- While DUB is on the screen the keys of the fourth octave perform: C#4 is KICK, D#4 is HOLD, G#4 is DIVE, A#4 is RISE, B4 is CUT. The white keys C4 to A4 throw the echo at 10, 30, 50, 70, 85 and 100 % of SEND.",
+        "- To record: arm the track with REC, press PLAY, then play the keys. Each press and release is recorded in the pattern (up to 128 in a pattern) and plays back with it. The screen says BLACK: RECORDED.",
+        "- To take it back, hold EDIT (undo). The recorded keys do not show on the NOTES, TRACKER or GRID pages."
+      ]
+    },
+    {
+      "id": "install",
+      "title": "Installing",
+      "text": [
+        "Have the FM-1 on normally, not in update mode. Save a complete backup in the editor first. Connect the FM-1 to the computer by USB, stop the sequencer, open the installer page, choose Nightly and press Install. Choose Standard to go back.",
+        "Coming from the Standard, Install asks one question, because the set the page ticks does not fit beside SHAPES, WHEEL and the MACRO models that the Standard put on the FM-1. The question names what Install removes from the FM-1 and what it adds, all in this one Install. Answer yes to go on, or no and nothing is written.",
+        "- Ticking and unticking engines: tick a box and Install adds that engine; untick a box the FM-1 holds and Install removes it, after naming it and asking. A box that starts unticked never removes anything. A removed module is not put back until you tick it and install again.",
+        "- The room meter under the boxes counts what fits. SHAPES, WHEEL and the MACRO models do not fit beside the whole default set: untick engines you do not want to make room.",
+        "- The box \"WAVE: your own wavetables\" loads your WAV files (Serum's files work) into the FM-1's sample slot. Whatever the slot holds is replaced. The presets USER TABLE A and B play them.",
+        "A song whose engine is not installed still opens, and nothing in it is lost: the track keeps its engine, its sound and its notes, but it is silent until you install the engine again. PRESETS does not list that engine's sounds meanwhile. SHAPES, WHEEL and PROPHET show MODULE MISSING; a missing MACRO model shows it too and plays VA instead. The other engine modules, WAVE to BRASS, show no message: if a track has gone quiet, check that its engine is installed."
+      ]
+    },
+    {
       "id": "grid",
       "title": "GRID keys",
       "text": [
@@ -1292,6 +1333,14 @@
         "- The choice belongs to what you ticked and to the unit as the page read it. Tick or untick something, or read the unit again (Install reads it first), and the page asks again.",
         "- Rather keep every effect? Leave a model or a wave bank out of the MACRO pick until the room meter says it fits."
       ]
+    },
+    {
+      "id": "limits",
+      "title": "Known limits",
+      "text": [
+        "The Nightly's known limits, as the release notes list them."
+      ],
+      "gen": "limits"
     }
   ],
   "menu": {
@@ -1342,5 +1391,432 @@
     "GLO + OCT+ turns the selected track OFF or ON, and GLO's footer reads TRK OFF where it said DONE; older notes have no track OFF.",
     "Both FM-1 flash chips are supported (Puya P25Q80 and UCUN UC25HQ80); older notes and older firmware know only the Puya chip, and a UC25HQ80 unit on them loses its saves at power-off.",
     "A muted track says MUTE on HOME's main screen, an OFF one OFF and a frozen one FROZEN; older notes say a muted track is only grey and that HOME's first page is chosen in the menu."
+  ],
+  "engines": {
+    "WAVE": {
+      "one": "Two wavetable oscillators in stereo with a filter, a second envelope, two LFOs and four modulation slots, and room for your own wavetables.",
+      "box": "a module, ticked by default",
+      "home": {
+        "MORPH": "Moves both oscillators through their tables.",
+        "WARP": "Warps both oscillators and closes the filter a little.",
+        "TONE": "Filter cutoff and resonance together.",
+        "WIDE": "Wider unison detune, a little less sub."
+      },
+      "pages": {
+        "EDIT 1": {
+          "POSA": "Where oscillator A reads in its table.",
+          "POSB": "Where oscillator B reads in its table.",
+          "WRPA": "How much A is warped.",
+          "WRPB": "How much B is warped."
+        },
+        "EDIT 2": {
+          "CUT": "Filter cutoff.",
+          "RES": "Filter resonance.",
+          "DTUN": "Detune between the unison copies.",
+          "SUB": "A sine an octave under A."
+        },
+        "WAVE OSC A": {
+          "TAB A": "A's wavetable: BASIC, PULSE, VOWEL, BRIGHT, or your USER 1 to 16.",
+          "WARP A": "How A is warped: BEND, SYNC or MIRROR.",
+          "UNI A": "Copies of A in unison.",
+          "LVL A": "A's level."
+        },
+        "WAVE OSC B": {
+          "TAB B": "B's wavetable.",
+          "WARP B": "How B is warped.",
+          "UNI B": "Copies of B in unison.",
+          "LVL B": "B's level."
+        },
+        "WAVE TUNE": {
+          "OCT A": "A's octave.",
+          "SEMI A": "A's semitones.",
+          "OCT B": "B's octave.",
+          "SEMI B": "B's semitones."
+        },
+        "WAVE FILTER": {
+          "FILTER": "The filter: LP, BP, HP, NOTCH or LADDER.",
+          "KEYTRK": "How far the cutoff follows the key you play.",
+          "NOISE": "Noise mixed in.",
+          "LEVEL": "The sound's level."
+        },
+        "WAVE ENV 2": {
+          "ATTACK": "The second envelope's attack.",
+          "DECAY": "Its decay.",
+          "SUSTN": "Its sustain.",
+          "RELEAS": "Its release. This envelope moves what the MOD pages send it to; the volume uses the ENV page."
+        },
+        "WAVE LFO": {
+          "RATE 1": "LFO 1's speed.",
+          "SHAPE1": "Triangle, saw, square or sample and hold. The KEY ones restart on each note.",
+          "RATE 2": "LFO 2's speed.",
+          "SHAPE2": "LFO 2's shape."
+        },
+        "WAVE MOD 1": {
+          "SRC": "What does the moving: ENV 2, LFO 1, LFO 2, how hard the note is (VELO) or which key (KEY).",
+          "DEST": "What it moves: a position, a warp, the cutoff, resonance, pitch or a level.",
+          "AMT": "How much, up or down."
+        },
+        "WAVE MOD 2": "WAVE MOD 1",
+        "WAVE MOD 3": "WAVE MOD 1",
+        "WAVE MOD 4": "WAVE MOD 1",
+        "WAVE STEREO": {
+          "WIDTH": "How far the unison copies spread left and right. The reverb and delay sends, DUB TAPE and the USB track outputs take the sound in mono."
+        }
+      },
+      "extra": [
+        "Stereo. Up to eight notes on a track (about six with no unison, three with both oscillators at four copies), fewer when the audio is busy.",
+        "Your own wavetables: load WAV files with the installer page's \"WAVE: your own wavetables\" box (1 to 16 tables of 2 to 64 frames). Whatever the FM-1's sample slot holds is replaced."
+      ]
+    },
+    "FMBELL": {
+      "one": "Two-operator FM: bells, glass, electric piano and FM bass.",
+      "box": "a module, ticked by default",
+      "home": {
+        "RAT": "The ratio between the two operators: the character of the tone.",
+        "INDX": "How much FM: brighter as you turn up.",
+        "DCAY": "How fast the brightness dies away.",
+        "FDBK": "Feedback: grit and noise."
+      },
+      "pages": {
+        "EDIT 1": {
+          "RAT": "Ratio, 0.5 to 8 in half steps.",
+          "INDX": "FM amount.",
+          "DCAY": "How fast the brightness decays.",
+          "FDBK": "Operator feedback."
+        },
+        "EDIT 2": {
+          "LEVL": "The sound's level; the middle is as made."
+        }
+      },
+      "extra": []
+    },
+    "SUPERSAW": {
+      "one": "A stack of detuned saws with a sub, for wide leads and pads.",
+      "box": "a module, ticked by default",
+      "home": {
+        "WIDTH": "Detune: wider as you turn up, with the sub slightly down.",
+        "MRPH": "From saw toward pulse.",
+        "SUB": "A sine an octave down.",
+        "DRIVE": "Drive, with a little more sub."
+      },
+      "pages": {
+        "EDIT 1": {
+          "DTUN": "How far the saws are detuned.",
+          "MRPH": "From saw to pulse.",
+          "SUB": "The level of the sine an octave down.",
+          "DRIV": "Drive."
+        },
+        "EDIT 2": {
+          "LEVL": "The sound's level; the middle is as made."
+        }
+      },
+      "extra": []
+    },
+    "X0X303": {
+      "one": "A one-voice acid bass line in the 303 style, with accent and slide.",
+      "box": "a module, ticked by default",
+      "home": {
+        "CUT": "Filter cutoff.",
+        "RES": "Filter resonance.",
+        "ENV": "How far the envelope opens the filter, and how long it lasts.",
+        "ACID": "Drive, accent and a little resonance: the squelch."
+      },
+      "pages": {
+        "EDIT 1": {
+          "CUT": "Filter cutoff.",
+          "RES": "Resonance.",
+          "ENV": "How far the envelope opens the filter.",
+          "DEC": "How long the envelope takes to close."
+        },
+        "EDIT 2": {
+          "ACC": "How much an accented note stands out.",
+          "WAVE": "Saw (0) or square (1).",
+          "DRIV": "Drive.",
+          "SLID": "How long a slide takes."
+        }
+      },
+      "extra": [
+        "An accent is a hard-hit note (velocity 120 or more); accented sequencer steps are. The FM-1's keys do not accent.",
+        "Overlapping notes, or SLIDE on a step, slide without a new attack.",
+        "The 303 has its own envelope: the ENV pages, glide, pitch bend, the LFO on pitch and microtonal scales do not reach it."
+      ]
+    },
+    "MIXTUR": {
+      "one": "A subharmonic organ in the manner of the Mixtur-Trautonium: the key you play is the top note, and undertones sit below it.",
+      "box": "a module, ticked by default",
+      "home": {
+        "VOWEL": "Moves the two formants apart or together: vowel colors.",
+        "BRITE": "Brighter.",
+        "RES": "Formant resonance.",
+        "SIZE": "Moves both formants together: a bigger or smaller body."
+      },
+      "pages": {
+        "EDIT 1": {
+          "DIVA": "The first undertone: off, or which division of the key (1 to 24; about five knob values a step).",
+          "DIVB": "The second undertone.",
+          "DIVC": "The third.",
+          "DIVD": "The fourth."
+        },
+        "EDIT 2": {
+          "F1": "First formant, about 180 to 4000 Hz.",
+          "F2": "Second formant, about 500 to 5700 Hz.",
+          "RES": "Formant resonance; 0 is the usual amount.",
+          "LEVL": "The sound's level; the middle is as made."
+        }
+      },
+      "extra": []
+    },
+    "AETHER": {
+      "one": "A theremin voice. The FM-1 has no tilt sensor, so the TILT knob stands in for tilting it.",
+      "box": "a module, ticked by default",
+      "home": {
+        "RNG": "How far TILT bends the pitch.",
+        "TIMB": "From a pure sine toward a reedy tone.",
+        "VIB": "Vibrato made by moving TILT.",
+        "TILT": "The bend itself: turn it as you would tilt a theremin."
+      },
+      "pages": {
+        "EDIT 1": {
+          "RNG": "Bend range, 1 to 24 semitones.",
+          "TIMB": "Sine to reedy.",
+          "VIB": "Vibrato from the movement of TILT.",
+          "LEVL": "The sound's level; the middle is as made."
+        },
+        "EDIT 2": {
+          "SWEP": "0 is off; above it TILT sweeps by itself, faster as you turn up.",
+          "FULL": "How much tilt gives the full range (0 is 30 degrees).",
+          "RATE": "Vibrato speed, 3 to 8 Hz (0 is 4.25).",
+          "TILT": "The tilt, down or up."
+        }
+      },
+      "extra": [
+        "Meant to be played one note at a time."
+      ]
+    },
+    "DDDD": {
+      "one": "A wall of noise that all your keys share: drones, crackle and screams.",
+      "box": "a module, ticked by default",
+      "home": {
+        "SRC": "What makes the noise: from noise to crackle, chaos and metal.",
+        "FDBK": "Feedback; past about 80 % it screams.",
+        "DSTR": "Distortion: fold, then clip, then crush.",
+        "HAND": "Random movement; it stutters at the top."
+      },
+      "pages": {
+        "EDIT 1": {
+          "SRC": "Noise, crackle, chaos, metal.",
+          "FDBK": "Feedback.",
+          "DSTR": "Fold, clip, crush.",
+          "HAND": "Random movement."
+        },
+        "EDIT 2": {
+          "FILT": "Filter: low-pass, then band-pass, then high-pass.",
+          "SPRD": "Spreads the taps apart.",
+          "CRSH": "Sample-rate crush.",
+          "LEVL": "The sound's level; the middle is as made."
+        }
+      },
+      "extra": [
+        "All keys play one wall; the newest four add their own echo taps to it."
+      ]
+    },
+    "ARC": {
+      "one": "A singing arc lamp: reedy, hissing, unstable tones, with an optional second lamp.",
+      "box": "a module, offered unticked",
+      "home": {
+        "CURR": "Current: from a sine through a reed to a scream.",
+        "CARB": "Adds even harmonics.",
+        "HISS": "Hiss.",
+        "STRK": "The strike: the pitch sags and ignites, and sputters while you hold."
+      },
+      "pages": {
+        "EDIT 1": {
+          "CURR": "Sine, reed, scream.",
+          "CARB": "Even harmonics.",
+          "HISS": "Hiss.",
+          "STRK": "Pitch sag and ignition burst."
+        },
+        "EDIT 2": {
+          "RATI": "The second lamp's pitch against the first, half to double (0 is the same).",
+          "COUP": "How much of the second lamp; 0 is off.",
+          "BRIT": "Brightness; 0 is neutral.",
+          "LEVL": "The sound's level; the middle is as made."
+        }
+      },
+      "extra": []
+    },
+    "BRASS": {
+      "one": "A brass voice: swelling horns, tubas and stabs.",
+      "box": "a module, offered unticked",
+      "home": {
+        "BRITE": "Brighter as you turn up.",
+        "SWEEP": "How far the envelope opens the sound.",
+        "VIB": "Vibrato depth, and a little faster.",
+        "BLARE": "Brightness and sweep together."
+      },
+      "pages": {
+        "EDIT 1": {
+          "STRT": "Where the sound starts: turned up it is a plain sine.",
+          "SWP": "How far the envelope opens it.",
+          "VIBD": "Vibrato depth.",
+          "VIBR": "Vibrato speed. Vibrato fades in once the note holds."
+        },
+        "EDIT 2": {
+          "LEVL": "The sound's level; the middle is as made."
+        }
+      },
+      "extra": []
+    },
+    "MACRO": {
+      "one": "The main synth engine: 25 sound models, each shaped by HARM, TIMB and MRPH. VA is built in; the others come in the MACRO models module you pick on the installer page.",
+      "box": "built in",
+      "home": {
+        "HARM": "Harmonics; what it does depends on the model.",
+        "TIMB": "Timbre, by model.",
+        "MRPH": "Morph, by model.",
+        "PLUCK": "Right for a plucked, woody sound; left for a swell."
+      },
+      "pages": {
+        "EDIT 1": {
+          "MODL": "The sound model.",
+          "HARM": "Harmonics.",
+          "TIMB": "Timbre.",
+          "MRPH": "Morph."
+        },
+        "EDIT 2": {
+          "AUX": "Blends to the model's second output.",
+          "LPG": "A low-pass gate; 0 is off.",
+          "DECY": "The length of a second envelope each note starts.",
+          "TMOD": "How much that envelope moves TIMB, up or down."
+        }
+      },
+      "extra": []
+    },
+    "DRUM-X": {
+      "one": "A drum kit of eight synthesized sounds, each blending between two patches.",
+      "box": "built in",
+      "home": {
+        "MRPH": "Blends every sound from patch A to patch B.",
+        "TUNE": "Tunes the whole kit up or down.",
+        "TONE": "Darker or brighter.",
+        "DECY": "Longer or shorter."
+      },
+      "pages": {
+        "EDIT 1": {
+          "MRPH": "Patch A to patch B.",
+          "TUNE": "Up or down 12 semitones.",
+          "TONE": "Color.",
+          "DECY": "Length."
+        },
+        "EDIT 2": {
+          "NOIS": "Noise in each sound.",
+          "FM": "A short FM strike on each hit.",
+          "FOLD": "Wavefolder on each sound.",
+          "DRV": "Soft clip on the whole kit."
+        },
+        "LANES": {
+          "BD LV": "The level of the picked sound (the first card names it).",
+          "TUNE": "Its tuning.",
+          "DECAY": "Its length.",
+          "PAN": "Its place, left to right."
+        },
+        "LANES 2": {
+          "BD LY": "Its second oscillator: an edge up to a clang.",
+          "PUNCH": "Drives the hit.",
+          "ATK+": "Fades the hit in.",
+          "BEND": "Glides each hit up or down."
+        },
+        "LANES 3": {
+          "TONE": "A band-pass on the hats, rim and bell.",
+          "FDBK": "A growl on every sound.",
+          "HANDS": "More hands on the clap.",
+          "DUCK": "The kick ducks the tracks that are not drums."
+        }
+      },
+      "extra": [
+        "Pick a sound on the LANES pages by playing its key (the kick is the first C). Save a changed kit with SAVE > USER before saving the project."
+      ]
+    },
+    "SHAPES": {
+      "one": "A second synth engine with 43 shapes, from analog waves to vowels, FM, strings and drums, with a filter and crush after.",
+      "box": "a module, offered unticked",
+      "home": {
+        "WAVE": "The shape.",
+        "TIMB": "Timbre; what it does depends on the shape.",
+        "COLR": "Color, by shape.",
+        "CUT": "Filter cutoff."
+      },
+      "pages": {
+        "EDIT 1": {
+          "WAVE": "The shape.",
+          "TIMB": "Timbre.",
+          "COLR": "Color.",
+          "CUT": "Filter cutoff; full is open."
+        },
+        "EDIT 2": {
+          "RES": "Resonance.",
+          "DRV": "Soft drive.",
+          "BITS": "Fewer bits for grit.",
+          "RATE": "Sample-rate reduction."
+        }
+      },
+      "extra": []
+    },
+    "WHEEL": {
+      "one": "A drawbar organ with percussion, click, drive and a rotary speaker.",
+      "box": "a module, offered unticked",
+      "home": {
+        "REG": "The registration: which drawbars.",
+        "PERC": "Percussion.",
+        "DRV": "Drive.",
+        "ROTR": "Rotary speaker: off, slow or fast."
+      },
+      "pages": {
+        "EDIT 1": {
+          "REG": "The registration.",
+          "SUB": "The low drawbars.",
+          "BODY": "The middle drawbars.",
+          "TOP": "The high drawbars."
+        },
+        "EDIT 2": {
+          "PERC": "Percussion: off, second or third; normal, soft or slow.",
+          "CLICK": "Key click.",
+          "DRV": "Drive.",
+          "ROTR": "Rotary speaker: off, slow or fast."
+        }
+      },
+      "extra": []
+    },
+    "PROPHET": {
+      "one": "A two-oscillator analog-style synth in the Prophet-5 manner, with its own set of pages.",
+      "box": "a module, offered unticked",
+      "home": {
+        "CUTOFF": "Filter cutoff.",
+        "RES": "Resonance.",
+        "ENV AMT": "How far the filter envelope opens it.",
+        "REL": "Release of the volume."
+      },
+      "pages": {
+        "EDIT 1": {
+          "CUT": "Filter cutoff.",
+          "RES": "Resonance.",
+          "TUNA": "Oscillator A's pitch.",
+          "TUNB": "Oscillator B's pitch."
+        },
+        "EDIT 2": {
+          "PWA": "Pulse width of A.",
+          "PWB": "Pulse width of B.",
+          "MIXA": "Level of A.",
+          "MIXB": "Level of B."
+        }
+      },
+      "extra": [
+        "The Osc, Mixer, Filter, Amp, Mod, LFO, Wheel and Voice sheets hold the rest of the panel."
+      ]
+    }
+  },
+  "enginesText": [
+    "Choose an engine with HOME held and a turn of PRESETS (or on the PRESETS page). PRESETS on its own walks every sound of every installed engine.",
+    "Each engine below has its HOME knobs (what you turn on the main screen), its EDIT pages (press EDIT, then SELECT for the rows) and its factory sounds by role. Every engine also has the ENV, LFO, matrix and VOICE pages described under \"The pages\"."
   ]
 }

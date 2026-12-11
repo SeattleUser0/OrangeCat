@@ -2,13 +2,25 @@
 
 # Orange Cat controls
 
-For the Nightly v0.16.0-6872dc and later (firmware commit 6872dc4d, November 17, 2026). Made from the firmware's tables e3903138: when they change, this page is made again.
+For the Nightly v0.17.0-3a292e and later (firmware commit 3a292ef6, December 9, 2026). Made from the firmware's tables abfa940c: when they change, this page is made again.
 
 What every knob, button and key does on the unit, page by page. It describes the Nightly build: the new interface with HOME's pictures, the four knobs and the EDIT sheets, with the FX order SENDS first and the track's own effects last.
 
 Names are the ones on the screen and the panel: KNOB 1 to KNOB 4, SELECT, PRESETS, ALGORITHM, EDIT, HOME, SEQ, GLO, FX, ARP, SCL, ENV, LFO, REC, PLAY, SAVE, OCT- and OCT+. The 27 keys run from F3 to G5. Keys are named by note: F3, F#3, C4.
 
 The parameter names and ranges in the page tables come straight from the firmware's tables, so they follow it. The sentences about what a control does are written by hand and checked by a test against the same tables.
+
+## Standard 0.17.0 and this Nightly
+
+The Standard is Orange Cat 0.17.0, released November 30, 2026. This guide describes the Nightly, which is the Standard plus the work done since. What the Nightly has and the Standard does not:
+
+- More engines as modules: WAVE (with your own wavetables), FMBELL, SUPERSAW, X0X303, MIXTUR, AETHER, DDDD and BRASS. ARC is offered too.
+- A new installer default: WAVE, SUPERSAW, FMBELL, MIXTUR, X0X303, AETHER and DDDD are ticked, with DUB TAPE and FX LAYER. SHAPES, WHEEL, PROPHET, the MACRO models, BRASS, ARC and REVERB MODES start unticked.
+- Saving a user preset on the new engines.
+- MACRO's five FM keys sounds (FM EPIANO, FM EPIANO 2, FM KEYS A, B and C) and WHEEL's ORGAN BASS.
+- Unticking a module on the installer page removes it from the FM-1.
+
+A project that uses one of the new engines does not open on the Standard: see "Known limits".
 
 ## Controls that work the same everywhere
 
@@ -95,6 +107,535 @@ EDIT opens a sheet: a tab with rows, each row a page. From HOME, or from a page 
 - SELECT walks the rows and on into the next sheet. PRESETS steps the sheets (no wrap). ENV and LFO jump to their rows. EDIT on the FX sheet's pages goes to the sheet after the link.
 - A module engine brings its own EDIT pages; they show only for that engine.
 - OCT+ held opens the sound's sheet. LFO held + a knob is a momentary tweak.
+
+## The engines
+
+Choose an engine with HOME held and a turn of PRESETS (or on the PRESETS page). PRESETS on its own walks every sound of every installed engine.
+
+Each engine below has its HOME knobs (what you turn on the main screen), its EDIT pages (press EDIT, then SELECT for the rows) and its factory sounds by role. Every engine also has the ENV, LFO, matrix and VOICE pages described under "The pages".
+
+### WAVE
+
+Two wavetable oscillators in stereo with a filter, a second envelope, two LFOs and four modulation slots, and room for your own wavetables. On the installer page: a module, ticked by default.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 MORPH | Moves both oscillators through their tables. |
+| KNOB 2 WARP | Warps both oscillators and closes the filter a little. |
+| KNOB 3 TONE | Filter cutoff and resonance together. |
+| KNOB 4 WIDE | Wider unison detune, a little less sub. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 POSA (0 to 100 %) | Where oscillator A reads in its table. |
+| EDIT 1 | KNOB 2 POSB (0 to 100 %) | Where oscillator B reads in its table. |
+| EDIT 1 | KNOB 3 WRPA (0 to 100 %) | How much A is warped. |
+| EDIT 1 | KNOB 4 WRPB (0 to 100 %) | How much B is warped. |
+| EDIT 2 | KNOB 1 CUT (0 to 100 %) | Filter cutoff. |
+| EDIT 2 | KNOB 2 RES (0 to 100 %) | Filter resonance. |
+| EDIT 2 | KNOB 3 DTUN (0 to 100 %) | Detune between the unison copies. |
+| EDIT 2 | KNOB 4 SUB (0 to 100 %) | A sine an octave under A. |
+| WAVE OSC A | KNOB 1 TAB A (BASIC to USER 16 (20 values)) | A's wavetable: BASIC, PULSE, VOWEL, BRIGHT, or your USER 1 to 16. |
+| WAVE OSC A | KNOB 2 WARP A (BEND, SYNC, MIRROR) | How A is warped: BEND, SYNC or MIRROR. |
+| WAVE OSC A | KNOB 3 UNI A (1 to 8) | Copies of A in unison. |
+| WAVE OSC A | KNOB 4 LVL A (0 to 100 %) | A's level. |
+| WAVE OSC B | KNOB 1 TAB B (BASIC to USER 16 (20 values)) | B's wavetable. |
+| WAVE OSC B | KNOB 2 WARP B (BEND, SYNC, MIRROR) | How B is warped. |
+| WAVE OSC B | KNOB 3 UNI B (1 to 8) | Copies of B in unison. |
+| WAVE OSC B | KNOB 4 LVL B (0 to 100 %) | B's level. |
+| WAVE TUNE | KNOB 1 OCT A (-2 to +2) | A's octave. |
+| WAVE TUNE | KNOB 2 SEMI A (-12 to +12) | A's semitones. |
+| WAVE TUNE | KNOB 3 OCT B (-2 to +2) | B's octave. |
+| WAVE TUNE | KNOB 4 SEMI B (-12 to +12) | B's semitones. |
+| WAVE FILTER | KNOB 1 FILTER (LP, BP, HP, NOTCH, LADDER) | The filter: LP, BP, HP, NOTCH or LADDER. |
+| WAVE FILTER | KNOB 2 KEYTRK (0 to 100 %) | How far the cutoff follows the key you play. |
+| WAVE FILTER | KNOB 3 NOISE (0 to 100 %) | Noise mixed in. |
+| WAVE FILTER | KNOB 4 LEVEL (0 to 127) | The sound's level. |
+| WAVE ENV 2 | KNOB 1 ATTACK (0 to 100 %) | The second envelope's attack. |
+| WAVE ENV 2 | KNOB 2 DECAY (0 to 100 %) | Its decay. |
+| WAVE ENV 2 | KNOB 3 SUSTN (0 to 100 %) | Its sustain. |
+| WAVE ENV 2 | KNOB 4 RELEAS (0 to 100 %) | Its release. This envelope moves what the MOD pages send it to; the volume uses the ENV page. |
+| WAVE LFO | KNOB 1 RATE 1 (0 to 100 %) | LFO 1's speed. |
+| WAVE LFO | KNOB 2 SHAPE1 (TRI, SAW, SQUARE, S&H, TRI KEY, SAW KEY, SQR KEY, S&H KEY) | Triangle, saw, square or sample and hold. The KEY ones restart on each note. |
+| WAVE LFO | KNOB 3 RATE 2 (0 to 100 %) | LFO 2's speed. |
+| WAVE LFO | KNOB 4 SHAPE2 (TRI, SAW, SQUARE, S&H, TRI KEY, SAW KEY, SQR KEY, S&H KEY) | LFO 2's shape. |
+| WAVE MOD 1 | KNOB 1 SRC (ENV 2, LFO 1, LFO 2, VELO, KEY) | What does the moving: ENV 2, LFO 1, LFO 2, how hard the note is (VELO) or which key (KEY). |
+| WAVE MOD 1 | KNOB 2 DEST (POS A, POS B, WARP A, WARP B, CUT, RES, PITCH, LVL A, LVL B) | What it moves: a position, a warp, the cutoff, resonance, pitch or a level. |
+| WAVE MOD 1 | KNOB 3 AMT (-127 to +127) | How much, up or down. |
+| WAVE MOD 2 | KNOB 1 SRC (ENV 2, LFO 1, LFO 2, VELO, KEY) | What does the moving: ENV 2, LFO 1, LFO 2, how hard the note is (VELO) or which key (KEY). |
+| WAVE MOD 2 | KNOB 2 DEST (POS A, POS B, WARP A, WARP B, CUT, RES, PITCH, LVL A, LVL B) | What it moves: a position, a warp, the cutoff, resonance, pitch or a level. |
+| WAVE MOD 2 | KNOB 3 AMT (-127 to +127) | How much, up or down. |
+| WAVE MOD 3 | KNOB 1 SRC (ENV 2, LFO 1, LFO 2, VELO, KEY) | What does the moving: ENV 2, LFO 1, LFO 2, how hard the note is (VELO) or which key (KEY). |
+| WAVE MOD 3 | KNOB 2 DEST (POS A, POS B, WARP A, WARP B, CUT, RES, PITCH, LVL A, LVL B) | What it moves: a position, a warp, the cutoff, resonance, pitch or a level. |
+| WAVE MOD 3 | KNOB 3 AMT (-127 to +127) | How much, up or down. |
+| WAVE MOD 4 | KNOB 1 SRC (ENV 2, LFO 1, LFO 2, VELO, KEY) | What does the moving: ENV 2, LFO 1, LFO 2, how hard the note is (VELO) or which key (KEY). |
+| WAVE MOD 4 | KNOB 2 DEST (POS A, POS B, WARP A, WARP B, CUT, RES, PITCH, LVL A, LVL B) | What it moves: a position, a warp, the cutoff, resonance, pitch or a level. |
+| WAVE MOD 4 | KNOB 3 AMT (-127 to +127) | How much, up or down. |
+| WAVE STEREO | KNOB 1 WIDTH (0 to 100 %) | How far the unison copies spread left and right. The reverb and delay sends, DUB TAPE and the USB track outputs take the sound in mono. |
+
+- Stereo. Up to eight notes on a track (about six with no unison, three with both oscillators at four copies), fewer when the audio is busy.
+- Your own wavetables: load WAV files with the installer page's "WAVE: your own wavetables" box (1 to 16 tables of 2 to 64 frames). Whatever the FM-1's sample slot holds is replaced.
+
+Factory sounds (36), by role:
+
+| Role | Sounds |
+|---|---|
+| Bass | WAVE BASS, SUB WOBBLE, PULSE BASS, GROWL BASS, SYNC BASS, ACID WAVE |
+| Lead | WAVE LEAD, SYNC LEAD, TALK LEAD, SCREAM SYNC, MORPH LEAD, SQUARE LEAD |
+| Keys | WAVE KEYS, GLASS KEYS, WAVE TINE, VOWEL KEYS, CLAV WAVE |
+| Pad | WAVE PAD, PWM STRINGS, MORPH PAD, CHOIR TABLE, GLASS PAD, PWM PAD, DARK DRONE |
+| Pluck | WAVE PLUCK, PULSE PLUCK, WAVE MALLET, VOWEL PLUCK, HARP TABLE |
+| FX (textures) | VOX MORPH, S&H SWARM, WIND TABLE, METAL SCAN, FORMANT SWEEP |
+| Other | USER TABLE A, USER TABLE B |
+
+### FMBELL
+
+Two-operator FM: bells, glass, electric piano and FM bass. On the installer page: a module, ticked by default.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 RAT | The ratio between the two operators: the character of the tone. |
+| KNOB 2 INDX | How much FM: brighter as you turn up. |
+| KNOB 3 DCAY | How fast the brightness dies away. |
+| KNOB 4 FDBK | Feedback: grit and noise. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 RAT (0 to 127) | Ratio, 0.5 to 8 in half steps. |
+| EDIT 1 | KNOB 2 INDX (0 to 100 %) | FM amount. |
+| EDIT 1 | KNOB 3 DCAY (0 to 100 %) | How fast the brightness decays. |
+| EDIT 1 | KNOB 4 FDBK (0 to 100 %) | Operator feedback. |
+| EDIT 2 | KNOB 4 LEVL (0 to 127) | The sound's level; the middle is as made. |
+
+Factory sounds (7), by role:
+
+| Role | Sounds |
+|---|---|
+| Bass | FM BASS |
+| Lead | FM LEAD |
+| Keys | E PIANO |
+| Pad | FM PAD |
+| Pluck | FM BELL, GLASS |
+| FX (textures) | FM NOISE |
+
+### SUPERSAW
+
+A stack of detuned saws with a sub, for wide leads and pads. On the installer page: a module, ticked by default.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 WIDTH | Detune: wider as you turn up, with the sub slightly down. |
+| KNOB 2 MRPH | From saw toward pulse. |
+| KNOB 3 SUB | A sine an octave down. |
+| KNOB 4 DRIVE | Drive, with a little more sub. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 DTUN (0 to 100 %) | How far the saws are detuned. |
+| EDIT 1 | KNOB 2 MRPH (0 to 100 %) | From saw to pulse. |
+| EDIT 1 | KNOB 3 SUB (0 to 100 %) | The level of the sine an octave down. |
+| EDIT 1 | KNOB 4 DRIV (0 to 100 %) | Drive. |
+| EDIT 2 | KNOB 4 LEVL (0 to 127) | The sound's level; the middle is as made. |
+
+Factory sounds (9), by role:
+
+| Role | Sounds |
+|---|---|
+| Bass | DRIVE BAS, SUB BASS |
+| Lead | SQR LEAD, TRANCE LEAD |
+| Keys | SAW KEYS |
+| Pad | SUPERSAW, SAW PAD |
+| Pluck | SAW PLUCK |
+| FX (textures) | HOOVER |
+
+### X0X303
+
+A one-voice acid bass line in the 303 style, with accent and slide. On the installer page: a module, ticked by default.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 CUT | Filter cutoff. |
+| KNOB 2 RES | Filter resonance. |
+| KNOB 3 ENV | How far the envelope opens the filter, and how long it lasts. |
+| KNOB 4 ACID | Drive, accent and a little resonance: the squelch. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 CUT (0 to 100 %) | Filter cutoff. |
+| EDIT 1 | KNOB 2 RES (0 to 100 %) | Resonance. |
+| EDIT 1 | KNOB 3 ENV (0 to 100 %) | How far the envelope opens the filter. |
+| EDIT 1 | KNOB 4 DEC (0 to 100 %) | How long the envelope takes to close. |
+| EDIT 2 | KNOB 1 ACC (0 to 100 %) | How much an accented note stands out. |
+| EDIT 2 | KNOB 2 WAVE (0 to 1) | Saw (0) or square (1). |
+| EDIT 2 | KNOB 3 DRIV (0 to 100 %) | Drive. |
+| EDIT 2 | KNOB 4 SLID (0 to 100 %) | How long a slide takes. |
+
+- An accent is a hard-hit note (velocity 120 or more); accented sequencer steps are. The FM-1's keys do not accent.
+- Overlapping notes, or SLIDE on a step, slide without a new attack.
+- The 303 has its own envelope: the ENV pages, glide, pitch bend, the LFO on pitch and microtonal scales do not reach it.
+
+Factory sounds (5), by role:
+
+| Role | Sounds |
+|---|---|
+| Bass | 303, DEEP 303, RAT 303, SQR ACID |
+| Pluck | 303 PLUCK |
+
+### MIXTUR
+
+A subharmonic organ in the manner of the Mixtur-Trautonium: the key you play is the top note, and undertones sit below it. On the installer page: a module, ticked by default.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 VOWEL | Moves the two formants apart or together: vowel colors. |
+| KNOB 2 BRITE | Brighter. |
+| KNOB 3 RES | Formant resonance. |
+| KNOB 4 SIZE | Moves both formants together: a bigger or smaller body. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 DIVA (0 to 127) | The first undertone: off, or which division of the key (1 to 24; about five knob values a step). |
+| EDIT 1 | KNOB 2 DIVB (0 to 127) | The second undertone. |
+| EDIT 1 | KNOB 3 DIVC (0 to 127) | The third. |
+| EDIT 1 | KNOB 4 DIVD (0 to 127) | The fourth. |
+| EDIT 2 | KNOB 1 F1 (0 to 127) | First formant, about 180 to 4000 Hz. |
+| EDIT 2 | KNOB 2 F2 (0 to 127) | Second formant, about 500 to 5700 Hz. |
+| EDIT 2 | KNOB 3 RES (0 to 127) | Formant resonance; 0 is the usual amount. |
+| EDIT 2 | KNOB 4 LEVL (0 to 127) | The sound's level; the middle is as made. |
+
+Factory sounds (7), by role:
+
+| Role | Sounds |
+|---|---|
+| Lead | MIX LEAD |
+| Keys | MIXTUR |
+| Pad | MIX ORGAN, VOWEL O, SUBHARM |
+| FX (textures) | DRONE CHOIR, BIRDS |
+
+### AETHER
+
+A theremin voice. The FM-1 has no tilt sensor, so the TILT knob stands in for tilting it. On the installer page: a module, ticked by default.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 RNG | How far TILT bends the pitch. |
+| KNOB 2 TIMB | From a pure sine toward a reedy tone. |
+| KNOB 3 VIB | Vibrato made by moving TILT. |
+| KNOB 4 TILT | The bend itself: turn it as you would tilt a theremin. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 RNG (0 to 127) | Bend range, 1 to 24 semitones. |
+| EDIT 1 | KNOB 2 TIMB (0 to 100 %) | Sine to reedy. |
+| EDIT 1 | KNOB 3 VIB (0 to 100 %) | Vibrato from the movement of TILT. |
+| EDIT 1 | KNOB 4 LEVL (0 to 127) | The sound's level; the middle is as made. |
+| EDIT 2 | KNOB 1 SWEP (0 to 127) | 0 is off; above it TILT sweeps by itself, faster as you turn up. |
+| EDIT 2 | KNOB 2 FULL (0 to 127) | How much tilt gives the full range (0 is 30 degrees). |
+| EDIT 2 | KNOB 3 RATE (0 to 127) | Vibrato speed, 3 to 8 Hz (0 is 4.25). |
+| EDIT 2 | KNOB 4 TILT (-100 to +98 %) | The tilt, down or up. |
+
+- Meant to be played one note at a time.
+
+Factory sounds (4), by role:
+
+| Role | Sounds |
+|---|---|
+| Lead | THEREMIN, AETHER |
+| Pad | REEDY |
+| FX (textures) | SIREN |
+
+### DDDD
+
+A wall of noise that all your keys share: drones, crackle and screams. On the installer page: a module, ticked by default.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 SRC | What makes the noise: from noise to crackle, chaos and metal. |
+| KNOB 2 FDBK | Feedback; past about 80 % it screams. |
+| KNOB 3 DSTR | Distortion: fold, then clip, then crush. |
+| KNOB 4 HAND | Random movement; it stutters at the top. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 SRC (0 to 127) | Noise, crackle, chaos, metal. |
+| EDIT 1 | KNOB 2 FDBK (0 to 100 %) | Feedback. |
+| EDIT 1 | KNOB 3 DSTR (0 to 100 %) | Fold, clip, crush. |
+| EDIT 1 | KNOB 4 HAND (0 to 100 %) | Random movement. |
+| EDIT 2 | KNOB 1 FILT (0 to 127) | Filter: low-pass, then band-pass, then high-pass. |
+| EDIT 2 | KNOB 2 SPRD (0 to 100 %) | Spreads the taps apart. |
+| EDIT 2 | KNOB 3 CRSH (0 to 100 %) | Sample-rate crush. |
+| EDIT 2 | KNOB 4 LEVL (0 to 127) | The sound's level; the middle is as made. |
+
+- All keys play one wall; the newest four add their own echo taps to it.
+
+Factory sounds (4), by role:
+
+| Role | Sounds |
+|---|---|
+| FX (textures) | WALL, CRACKLE, SCREAM, STUTTER |
+
+### ARC
+
+A singing arc lamp: reedy, hissing, unstable tones, with an optional second lamp. On the installer page: a module, offered unticked.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 CURR | Current: from a sine through a reed to a scream. |
+| KNOB 2 CARB | Adds even harmonics. |
+| KNOB 3 HISS | Hiss. |
+| KNOB 4 STRK | The strike: the pitch sags and ignites, and sputters while you hold. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 CURR (0 to 100 %) | Sine, reed, scream. |
+| EDIT 1 | KNOB 2 CARB (0 to 100 %) | Even harmonics. |
+| EDIT 1 | KNOB 3 HISS (0 to 100 %) | Hiss. |
+| EDIT 1 | KNOB 4 STRK (0 to 100 %) | Pitch sag and ignition burst. |
+| EDIT 2 | KNOB 1 RATI (0 to 127) | The second lamp's pitch against the first, half to double (0 is the same). |
+| EDIT 2 | KNOB 2 COUP (0 to 100 %) | How much of the second lamp; 0 is off. |
+| EDIT 2 | KNOB 3 BRIT (0 to 127) | Brightness; 0 is neutral. |
+| EDIT 2 | KNOB 4 LEVL (0 to 127) | The sound's level; the middle is as made. |
+
+Factory sounds (6), by role:
+
+| Role | Sounds |
+|---|---|
+| Bass | ARC BASS |
+| Lead | REED |
+| Keys | ARC KEYS |
+| Pad | ARC, BEATING |
+| FX (textures) | SCREAM |
+
+### BRASS
+
+A brass voice: swelling horns, tubas and stabs. On the installer page: a module, offered unticked.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 BRITE | Brighter as you turn up. |
+| KNOB 2 SWEEP | How far the envelope opens the sound. |
+| KNOB 3 VIB | Vibrato depth, and a little faster. |
+| KNOB 4 BLARE | Brightness and sweep together. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 STRT (0 to 100 %) | Where the sound starts: turned up it is a plain sine. |
+| EDIT 1 | KNOB 2 SWP (0 to 100 %) | How far the envelope opens it. |
+| EDIT 1 | KNOB 3 VIBD (0 to 100 %) | Vibrato depth. |
+| EDIT 1 | KNOB 4 VIBR (0 to 100 %) | Vibrato speed. Vibrato fades in once the note holds. |
+| EDIT 2 | KNOB 4 LEVL (0 to 127) | The sound's level; the middle is as made. |
+
+Factory sounds (6), by role:
+
+| Role | Sounds |
+|---|---|
+| Bass | TUBA |
+| Lead | HORN LD, BRASS |
+| Keys | BRASS STAB |
+| Pad | BRASS SECTION, SOFT HORN |
+
+### MACRO
+
+The main synth engine: 25 sound models, each shaped by HARM, TIMB and MRPH. VA is built in; the others come in the MACRO models module you pick on the installer page. On the installer page: built in.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 HARM | Harmonics; what it does depends on the model. |
+| KNOB 2 TIMB | Timbre, by model. |
+| KNOB 3 MRPH | Morph, by model. |
+| KNOB 4 PLUCK | Right for a plucked, woody sound; left for a swell. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 MODL (VA to SPEECH (25 values)) | The sound model. |
+| EDIT 1 | KNOB 2 HARM (0 to 100 %) | Harmonics. |
+| EDIT 1 | KNOB 3 TIMB (0 to 100 %) | Timbre. |
+| EDIT 1 | KNOB 4 MRPH (0 to 100 %) | Morph. |
+| EDIT 2 | KNOB 1 AUX (0 to 100 %) | Blends to the model's second output. |
+| EDIT 2 | KNOB 2 LPG (0 to 100 %) | A low-pass gate; 0 is off. |
+| EDIT 2 | KNOB 3 DECY (0 to 100 %) | The length of a second envelope each note starts. |
+| EDIT 2 | KNOB 4 TMOD (-100 to +98 %) | How much that envelope moves TIMB, up or down. |
+
+Factory sounds (52), by role:
+
+| Role | Sounds |
+|---|---|
+| Bass | VA BASS, FM BASS, VCF BASS |
+| Lead | VA SYNC LEAD, FOLD LEAD, PD RESO LEAD, CHIP ARP, CHIP LEAD, WAVETABLE 8BIT |
+| Keys | CHORD STAB, PD KEYS, DX EPIANO, DX BANK A 11, DX BANK B 1, DX BANK C 1, WAVETABLE KEYS, FM EPIANO, FM EPIANO 2, FM KEYS A, FM KEYS B, FM KEYS C |
+| Organ | ORGAN DRAWBAR, STRING ORGAN |
+| Pad | ADDITIVE PAD, CHORD MINOR, SWARM PAD, TERRAIN DRONE, WAVETABLE PAD |
+| Pluck | FOLD PLUCK, PLUCKED STRING, MALLET, HARP, TERRAIN PLUCK |
+| Bells | FM BELL, GLASS BELL |
+| Strings | LOW STRING, STRING CHORDS, STRING ENSEMBLE |
+| Brass | VCF BRASS |
+| Drums | KICK DEEP, KICK 909, SNARE, HI-HAT, OPEN HAT |
+| FX (textures) | GRAIN SWEEP, NOISE WIND, NOISE SWEEP, DUST RAIN |
+| Other | FORMANT VOX, VOWEL, SAM VOICE, LPC WORDS |
+
+### DRUM-X
+
+A drum kit of eight synthesized sounds, each blending between two patches. On the installer page: built in.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 MRPH | Blends every sound from patch A to patch B. |
+| KNOB 2 TUNE | Tunes the whole kit up or down. |
+| KNOB 3 TONE | Darker or brighter. |
+| KNOB 4 DECY | Longer or shorter. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 MRPH (0 to 100 %) | Patch A to patch B. |
+| EDIT 1 | KNOB 2 TUNE (0 to 100 %) | Up or down 12 semitones. |
+| EDIT 1 | KNOB 3 TONE (0 to 100 %) | Color. |
+| EDIT 1 | KNOB 4 DECY (0 to 100 %) | Length. |
+| EDIT 2 | KNOB 1 NOIS (0 to 100 %) | Noise in each sound. |
+| EDIT 2 | KNOB 2 FM (0 to 100 %) | A short FM strike on each hit. |
+| EDIT 2 | KNOB 3 FOLD (0 to 100 %) | Wavefolder on each sound. |
+| EDIT 2 | KNOB 4 DRV (0 to 100 %) | Soft clip on the whole kit. |
+| LANES | KNOB 1 BD LV (0 to 100 %) | The level of the picked sound (the first card names it). |
+| LANES | KNOB 2 TUNE (-12.0 to +11.8 st) | Its tuning. |
+| LANES | KNOB 3 DECAY (-100 to +98 %) | Its length. |
+| LANES | KNOB 4 PAN (L100 to C to R98) | Its place, left to right. |
+| LANES 2 | KNOB 1 BD LY (0 to 15) | Its second oscillator: an edge up to a clang. |
+| LANES 2 | KNOB 2 PUNCH (0 to 15) | Drives the hit. |
+| LANES 2 | KNOB 3 ATK+ (0 to 15) | Fades the hit in. |
+| LANES 2 | KNOB 4 BEND (-12 to +12 st) | Glides each hit up or down. |
+| LANES 3 | KNOB 1 TONE (0 to 15) | A band-pass on the hats, rim and bell. |
+| LANES 3 | KNOB 2 FDBK (0 to 15) | A growl on every sound. |
+| LANES 3 | KNOB 3 HANDS (0 to 15) | More hands on the clap. |
+| LANES 3 | KNOB 4 DUCK (0 to 100 %) | The kick ducks the tracks that are not drums. |
+
+- Pick a sound on the LANES pages by playing its key (the kick is the first C). Save a changed kit with SAVE > USER before saving the project.
+
+Factory sounds (9), by role:
+
+| Role | Sounds |
+|---|---|
+| Drums | DRUM-X, 909 CLUB, 808 BOOM, LOFI DUST, INDUSTRIAL, ACOUSTIC, DUB ROOTS, TECHNO RAW, BREAKS |
+
+### SHAPES
+
+A second synth engine with 43 shapes, from analog waves to vowels, FM, strings and drums, with a filter and crush after. On the installer page: a module, offered unticked.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 WAVE | The shape. |
+| KNOB 2 TIMB | Timbre; what it does depends on the shape. |
+| KNOB 3 COLR | Color, by shape. |
+| KNOB 4 CUT | Filter cutoff. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 WAVE (CSAW to QPSK (43 values)) | The shape. |
+| EDIT 1 | KNOB 2 TIMB (0 to 100 %) | Timbre. |
+| EDIT 1 | KNOB 3 COLR (0 to 100 %) | Color. |
+| EDIT 1 | KNOB 4 CUT (0 to 100 %) | Filter cutoff; full is open. |
+| EDIT 2 | KNOB 1 RES (0 to 100 %) | Resonance. |
+| EDIT 2 | KNOB 2 DRV (0 to 100 %) | Soft drive. |
+| EDIT 2 | KNOB 3 BITS (16, 12, 8, 5, 4, 3, 2) | Fewer bits for grit. |
+| EDIT 2 | KNOB 4 RATE (OFF, 1/2, 1/3, 1/4, 1/6, 1/12, 1/24) | Sample-rate reduction. |
+
+Factory sounds (24), by role:
+
+| Role | Sounds |
+|---|---|
+| Bass | CSAW BASS, SUB BASS |
+| Lead | MORPH LEAD, SYNC LEAD, FEEDBACK FM |
+| Keys | TOY CHIP, FM KEYS |
+| Pad | TRIPLE SAW PAD, SAW SWARM |
+| Pluck | PLUCK |
+| Bells | RING BELL, BELL |
+| Strings | BOWED |
+| Wind | BLOWN, FLUTE |
+| Drums | TOM, KICK, CYMBAL, SNARE |
+| FX (textures) | RESO LPF |
+| Other | VOSIM VOX, VOWEL, FOF CHOIR, HARMONICS |
+
+### WHEEL
+
+A drawbar organ with percussion, click, drive and a rotary speaker. On the installer page: a module, offered unticked.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 REG | The registration: which drawbars. |
+| KNOB 2 PERC | Percussion. |
+| KNOB 3 DRV | Drive. |
+| KNOB 4 ROTR | Rotary speaker: off, slow or fast. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 REG (FLUTE to FULL (16 values)) | The registration. |
+| EDIT 1 | KNOB 2 SUB (-8 to 8) | The low drawbars. |
+| EDIT 1 | KNOB 3 BODY (-8 to 8) | The middle drawbars. |
+| EDIT 1 | KNOB 4 TOP (-8 to 8) | The high drawbars. |
+| EDIT 2 | KNOB 1 PERC (OFF, 2ND, 3RD, 2SOFT, 3SOFT, 2SLOW, 3SLOW) | Percussion: off, second or third; normal, soft or slow. |
+| EDIT 2 | KNOB 2 CLICK (0 to 100 %) | Key click. |
+| EDIT 2 | KNOB 3 DRV (0 to 100 %) | Drive. |
+| EDIT 2 | KNOB 4 ROTR (OFF, SLOW, FAST) | Rotary speaker: off, slow or fast. |
+
+Factory sounds (6), by role:
+
+| Role | Sounds |
+|---|---|
+| Bass | ORGAN BASS |
+| Lead | ROCK DRIVE |
+| Keys | FULL ORGAN, JAZZ PERC, GOSPEL |
+| Pad | SOFT FLUTE |
+
+### PROPHET
+
+A two-oscillator analog-style synth in the Prophet-5 manner, with its own set of pages. On the installer page: a module, offered unticked.
+
+| HOME knob | Does |
+|---|---|
+| KNOB 1 CUTOFF | Filter cutoff. |
+| KNOB 2 RES | Resonance. |
+| KNOB 3 ENV AMT | How far the filter envelope opens it. |
+| KNOB 4 REL | Release of the volume. |
+
+| Page | Knob (range) | Does |
+|---|---|---|
+| EDIT 1 | KNOB 1 CUT (-63 to 63) | Filter cutoff. |
+| EDIT 1 | KNOB 2 RES (-63 to 63) | Resonance. |
+| EDIT 1 | KNOB 3 TUNA (-24 to +24 st) | Oscillator A's pitch. |
+| EDIT 1 | KNOB 4 TUNB (-24 to +24 st) | Oscillator B's pitch. |
+| EDIT 2 | KNOB 1 PWA (-63 to 63) | Pulse width of A. |
+| EDIT 2 | KNOB 2 PWB (-63 to 63) | Pulse width of B. |
+| EDIT 2 | KNOB 3 MIXA (-63 to 63) | Level of A. |
+| EDIT 2 | KNOB 4 MIXB (-63 to 63) | Level of B. |
+
+- Osc sheet, P5 OSC A: FREQ A, SAW A, PULSE A, WIDTH A.
+- Osc sheet, P5 OSC B: FREQ B, FINE B, WIDTH B, KEY B.
+- Osc sheet, P5 B WAVES: SAW B, TRI B, PULSE B, LOW B.
+- Mixer sheet, P5 MIXER: OSC A, OSC B, NOISE, SYNC.
+- Filter sheet, P5 FILTER: CUTOFF, RES, KEY, MODEL.
+- Filter sheet, P5 FLT ENV: ATK, DEC, SUS, REL.
+- Amp sheet, P5 AMP ENV: ATK, DEC, SUS, REL.
+- LFO sheet, P5 LFO: RATE, SAW, TRI, SQUARE.
+- Wheel sheet, P5 WHEEL: INITIAL, N MIX, FREQ A, FREQ B.
+- Wheel sheet, P5 WHEEL 2: PW A, PW B, FILTER, GLIDE.
+
+- The Osc, Mixer, Filter, Amp, Mod, LFO, Wheel and Voice sheets hold the rest of the panel.
+
+Factory sounds (201), by role:
+
+| Role | Sounds |
+|---|---|
+| Bass | Funk Bass II, Bass Face, Tumescent Bass, Fat Poly Bass, Fat Bass Stack, Uptight Bass, Impact Bass, Lagoon Bass, Feature My Bass, Bassment, Tight Bass (556?), BASS IN FIFTHS |
+| Lead | Blow by Blow, Synchrotrill, Hum-Along Solo, Morse Code Lead, Unisawyer, Dirty Lead, Skreamer Solo, Velo Res Lead 2, Syncwave, Naive Melody, SYNC I, UNISON GLIDE W RES, SYNC II, OCTAVE SAWTEETH, SLOW SYNC |
+| Keys | Forever Keys, Clavicle, Reed EP, Harpsi-Vibe, Vintage Wurly, Furry Tines, Harpsicrud, MUTED CLAVINET, PERCUSSIVE E PIANO, HARPSICHORD, TOY PIANO, ELECTRIC PIANO I |
+| Organ | PDG Organ, Trembling Organ, Tangerine Chrch Thm, Pipe Organisation, Organ Perc, Organizer, Leslied, PERCUSSIVE ORGAN, HARMONIUM, ORGAN W RESONANCE, REED ORGAN, PIPE ORGAN FLUTES |
+| Pad | Formant Seraphim, TaariChoir, Reedy String Pad, Unicorn Dreams, Choral Voices, Another Ocean, Pedaling Sweep, No Parking Swell, Instability Pad, Vocal Pad, Ghostly Glow, Hollow Dreams, Dream of Orgonon, Soft Swell, Sync Swellpad, HOLLOW SOUND |
+| Pluck | Sticky Plucks, Watery Plucks, Pulse Pluck, Pluck Hollow, Pluckity Duck, Sitarama, Nylon Fingers, Pretty Pluck, Maneater Ping, Pluckyness, FM Pluck, RANDOM ARPEGGIATOR, SAWTOOTH ARPEGGIATOR |
+| Bells | 18 sounds: Antique Bell, Synctink, Blinker Bells, Punchy Bells, Small Gong, Carillons, Marimba, Bell Tree, Rod Strike, Tuned Percussion, and more |
+| Strings | Cars Strings, 80s Horror Strings, High Strings, Reverberant Strings, Old String Machine, LOW STRINGS, HIGH STRINGS |
+| Brass | Stabby Brass, Afterblow Horn, Soft Moving Brass, Pink Neon Brass, Soft Brass, Iconic Brass, Bull By The Horns, BRASS, TRUMPET FLUTE |
+| Wind | Digi-Recorder, Recorder, FM Clarinet, FLUTES |
+| Drums | The Hats, Congo Bongo, SurdoTaiko, J3 808, Timpanally |
+| FX (textures) | 17 sounds: Sci-Fi Echo, Robot Hamsters, CATS MEOW, DOG, Mouse Blaster, Riser Chord, Rewind, 80s Sci Fi Drop, Cyberian Winds, Metal Dronespace, and more |
+| Other | 61 sounds: INIT PROPHET, It's a Prophet 5, After Ringer, No Whining, Fantastic Five, Velocipeed, Canned Happiness, Born in the 80's, Whiny Opener, Cocktail Hour, and more |
 
 ## Shortcut layers: GLO, SCL, ARP and FX held
 
@@ -452,7 +993,7 @@ The EDIT button opens the sheets (see "EDIT: the sheets"). Pages here are rows o
 - MACRO: KNOB 1 MODL (VA to SPEECH (25 values)), KNOB 2 HARM (0 to 100 %), KNOB 3 TIMB (0 to 100 %), KNOB 4 MRPH (0 to 100 %).
 - DRUM-X: KNOB 1 MRPH (0 to 100 %), KNOB 2 TUNE (0 to 100 %), KNOB 3 TONE (0 to 100 %), KNOB 4 DECY (0 to 100 %).
 
-- A knob with a long name list (MODL) opens a picker card. Other engines (modules) have their own labels and show only for that engine.
+- A knob with a long name list (MODL) opens a picker card. The engine modules have their own labels: see "The engines".
 
 #### EDIT 2
 
@@ -585,7 +1126,7 @@ SAVE tapped opens PROJECT. Tapped again: USER. SELECT inside the family steps PR
 Only through SELECT inside the SAVE family (PROJECT, then PRESETS, then USER). A SAVE tap goes to PROJECT. The PRESETS encoder on HOME browses sounds without this page.
 
 - KNOB 1: LIST (All, Faves, Recent, then Bass, Lead, Pad, Keys, Organ, Strings, Brass, Wind, Pluck, Bells, Drums, FX, Other). The list to browse. No wrap.
-- KNOB 2: SOUND. The sound in the list (the same as the PRESETS encoder). One sound a click; it wraps at both ends, on a fast turn too. Only sounds that can play are listed, in every list (ALL, FAV, RECENT and the categories): a user sound, a RECENT entry or a MACRO sound whose engine or model module is not installed is hidden. Nothing is deleted: it comes back when the module is installed. A track whose sound is hidden keeps it (the screen says MODULE MISSING); the first click from it goes to its neighbour in the list's order, not to the list's other end. A fast turn loads when it rests.
+- KNOB 2: SOUND. The sound in the list (the same as the PRESETS encoder). One sound a click; it wraps at both ends, on a fast turn too. Only sounds that can play are listed, in every list (ALL, FAV, RECENT and the categories): a user sound, a RECENT entry or a MACRO sound whose engine or model module is not installed is hidden. Nothing is deleted: it comes back when the module is installed. A track whose sound is hidden keeps it (for SHAPES, WHEEL, PROPHET and MACRO models the screen says MODULE MISSING; the other engines show no message); the first click from it goes to its neighbour in the list's order, not to the list's other end. A fast turn loads when it rests.
 - KNOB 3: FAV (right marks, left unmarks). The shown sound's favourite star.
 - KNOB 4: ENGINE. Next or previous engine; it loads that engine's first sound.
 
@@ -787,6 +1328,27 @@ The keys:
 | A#4 | RISE | CC 21 (64 or more is down) |
 | B4 | CUT | CC 17 (64 or more is down) |
 
+## Recording HOLD, DIVE, RISE and KICK
+
+You need DUB TAPE installed and a track with ECHO above 0.
+
+- Open the DUB page: tap HOME on HOME until DUB shows (it appears when the selected track's ECHO is above 0).
+- While DUB is on the screen the keys of the fourth octave perform: C#4 is KICK, D#4 is HOLD, G#4 is DIVE, A#4 is RISE, B4 is CUT. The white keys C4 to A4 throw the echo at 10, 30, 50, 70, 85 and 100 % of SEND.
+- To record: arm the track with REC, press PLAY, then play the keys. Each press and release is recorded in the pattern (up to 128 in a pattern) and plays back with it. The screen says BLACK: RECORDED.
+- To take it back, hold EDIT (undo). The recorded keys do not show on the NOTES, TRACKER or GRID pages.
+
+## Installing
+
+Have the FM-1 on normally, not in update mode. Save a complete backup in the editor first. Connect the FM-1 to the computer by USB, stop the sequencer, open the installer page, choose Nightly and press Install. Choose Standard to go back.
+
+Coming from the Standard, Install asks one question, because the set the page ticks does not fit beside SHAPES, WHEEL and the MACRO models that the Standard put on the FM-1. The question names what Install removes from the FM-1 and what it adds, all in this one Install. Answer yes to go on, or no and nothing is written.
+
+- Ticking and unticking engines: tick a box and Install adds that engine; untick a box the FM-1 holds and Install removes it, after naming it and asking. A box that starts unticked never removes anything. A removed module is not put back until you tick it and install again.
+- The room meter under the boxes counts what fits. SHAPES, WHEEL and the MACRO models do not fit beside the whole default set: untick engines you do not want to make room.
+- The box "WAVE: your own wavetables" loads your WAV files (Serum's files work) into the FM-1's sample slot. Whatever the slot holds is replaced. The presets USER TABLE A and B play them.
+
+A song whose engine is not installed still opens, and nothing in it is lost: the track keeps its engine, its sound and its notes, but it is silent until you install the engine again. PRESETS does not list that engine's sounds meanwhile. SHAPES, WHEEL and PROPHET show MODULE MISSING; a missing MACRO model shows it too and plays VA instead. The other engine modules, WAVE to BRASS, show no message: if a track has gone quiet, check that its engine is installed.
+
 ## GRID keys
 
 GRID is a SEQ page for pitched tracks. It has two stages and the corner of the screen says which: STEP (outlined) or NOTE (filled, with a frame round the screen).
@@ -870,6 +1432,17 @@ Sometimes the modules you ticked need more room than the FM-1 has, whatever the 
 - If the module that gives way is already in the FM-1, it stays there as it is: giving way never erases it.
 - The choice belongs to what you ticked and to the unit as the page read it. Tick or untick something, or read the unit again (Install reads it first), and the page asks again.
 - Rather keep every effect? Leave a model or a wave bank out of the MACRO pick until the room meter says it fits.
+
+## Known limits
+
+The Nightly's known limits, as the release notes list them.
+
+- Going back to 0.17.0 or older: a project that uses one of the new engines is refused by the older firmware as a whole (it stays in storage and opens again on this Nightly). User presets of the new engines show as OLD FORMAT there; the older firmware overwrites one only after you confirm.
+- WAVE plays in stereo. When the audio is busy it plays fewer voices, so chords on several WAVE tracks can thin out. Up to two WAVE tracks play cleanly; more can thin out or click on busy steps.
+- DUB TAPE may not start beside DDDD chords on all four tracks; it shows DUB FULL.
+- DDDD chords on all four tracks can click rarely (about once in three minutes of playing).
+- DUB TAPE can drop out for a moment beside WHEEL on all four tracks.
+- On Linux the page can miss the FM-1 coming back after a firmware write ("The FM-1 did not come back after the write"). Reload the page and press Install again: what is already written is left as it is, and the rest is written (tried on the unit, November 30).
 
 ## The system menu
 
