@@ -1,6 +1,6 @@
 # Orange Cat Quick Guide
 
-For the Nightly v0.17.0-3a292e. Every knob, button and key, page by page, is in [the controls guide](CONTROLS.md), which also covers installing and the known limits.
+For the Nightly v0.17.0-3a292e and later. Every knob, button and key, page by page, is in [the controls guide](CONTROLS.md), which also covers installing and the known limits.
 
 ## Getting around
 

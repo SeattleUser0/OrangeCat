@@ -9,8 +9,8 @@ This is the list of changes a player can see or that touch the data on the unit,
 
 *Session B's engines and WAVE, merged after Release 3 (BUILD.md 7.45 and the next section). In the Nightly only; the Standard stays 0.17.0.*
 
-**New engines, as modules you can choose on the installer page** (each has its own box, unticked; the room meter counts a ticked one):
-- **X0X303**, an acid bass line voice; **SUPERSAW**, the detuned saw stack; **BRASS**, **MIXTUR**, **FMBELL**, **AETHER** and **DDDD**, op1r engines; each with four knobs and its own presets.
+**New engines, as modules you can choose on the installer page** (each has its own box; the Nightly's page ticks WAVE, SUPERSAW, FMBELL, MIXTUR, X0X303, AETHER and DDDD, and leaves BRASS and ARC unticked; the room meter counts a ticked one):
+- **X0X303**, an acid bass line voice; **SUPERSAW**, the detuned saw stack; **BRASS**, **MIXTUR**, **FMBELL**, **AETHER**, **DDDD** and **ARC**, op1r engines; each with four knobs and its own presets.
 - **WAVE**, Orange Cat's own wavetable engine (engine 32), with its sound pages and factory presets.
 - **Your own wavetables for WAVE:** the page's "WAVE: your own wavetables" box loads WAV files (Serum's files work) into the FM-1's **sample slot**. Whatever the slot holds, a sample or older tables, is replaced. WAVE's presets USER TABLE A and B play them.
 - **WAVE beside DDDD chords:** WAVE on two tracks with DDDD on two no longer clicks when both play chords on the same step. Some WAVE notes of such a step can start up to 2.9 ms later (one audio half); before, the audio itself ran late and clicked.
