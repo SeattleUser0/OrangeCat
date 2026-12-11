@@ -31,7 +31,8 @@ int main(void)
     host_tracks_init();
 #ifdef DUMP_UNIT
     oc_host_fw = &FW_API;
-    {   fw_mod_hdr_t h = OC_MODULE_HDR;
+    {   static fw_mod_hdr_t h;                      /* (static: the registry keeps the header) */
+        h = OC_MODULE_HDR;
         if (eng_register(&h, oc_host_module_engine()) != EM_OK) { fprintf(stderr, "web_engines: engine %u not registered\n", (unsigned)DUMP_ENGINE); return 1; }
     }
 #endif
