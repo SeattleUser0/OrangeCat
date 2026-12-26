@@ -19,7 +19,7 @@ tools/module/wave/wave_tables.h (ours, from gen_wave_tables.py).
 | Loop cost | wave_voice 245 loop instructions, no divide (target, tools/engine_gate.py) |
 | Host | 82 to 106 ns a voice-sample at unison 1, 125 to 129 at unison 4 + 4 (load 12; SEM 29 in the same run): **about 300 to 380 us a voice-half at unison 1 and 450 at 4 + 4 on the unit** (SEM's 105 us scaled), stereo +25 to +28 % |
 | Voices a track, two cores | by time about 8 at unison 4 + 4 (2,000 us on CPU0, x 1.8 with CPU1); **the shared budget decides first: about 6 at unison 1, 3 at 4 + 4** (its units hook: 3 + (uni A + uni B) / 4) |
-| Presets | WAVE BASS, WAVE LEAD, SYNC LEAD, WAVE KEYS, WAVE PAD, PWM STRINGS, WAVE PLUCK, VOX MORPH, and (M4) USER TABLE A and B (the bank's tables): levelled to the roles' medians by the render analysis; audition `~/oc-audition/wave-2026-11-21/` (mono, stereo) |
+| Presets | WAVE BASS, WAVE LEAD, SYNC LEAD, WAVE KEYS, WAVE PAD, PWM STRINGS, WAVE PLUCK, VOX MORPH, and (M4) USER TABLE A and B (the bank's tables): levelled to the roles' medians by the render analysis; audition `~/OrangeCat-work/audition/wave-2026-11-21/` (mono, stereo) |
 | Installer | offered unticked (web/make_site.py ENGINE_OPTIONAL 32); the page's planner proved with it (358,560 and 375,345 plans, 0 disagree) |
 | Stereo | behind OC_STEREO, no interface move (docs/candidates/wave_stereo.md) |
 
@@ -126,13 +126,13 @@ the device's 1400ceef).
 Cut: MIRROR LEAD. **It fits:** the module is 28,620 B of its 7 sectors' 28,672 (52 B left; 26,756 B before), and 28,672 B (none left) after the overflow fix below. That leaves no room for one more preset (about 72
 B each). The reworked maybes replace rows of the same size.
 
-**What the presets hold:** the rows come from the audition's patches (`~/oc-tmp/aud/wave_design.json`, with the levels he heard). The audition set the track's
+**What the presets hold:** the rows come from the audition's patches (`~/OrangeCat-work/old/aud/wave_design.json`, with the levels he heard). The audition set the track's
 ENV -> FILTER to 64, one past that control's range (-64..63), and a preset holds 63. With 63 every one is at the same level (within 0.1 dB) and brightness
 (within 1 %), not the same bytes. With 64 all 26 match the audition's files byte for byte, so the rows are right and only that one step differs. The ten
 earlier presets render as before (their golden lines kept; their indices moved). tests/wave_bank_render_test.c finds USER TABLE A and B by name;
 tests/wave_patch_test.c's preset indices follow the new order.
 
-**Round 3** (`~/oc-audition/round3-2026-11-23/`, stereo, a README), with FMBELL's FM LEAD and AETHER's two (engines_b.md 13):
+**Round 3** (`~/OrangeCat-work/audition/round3-2026-11-23/`, stereo, a README), with FMBELL's FM LEAD and AETHER's two (engines_b.md 13):
 - ACID WAVE: its filter never moved (ENV -> FILTER and the sustain held the ladder open: a 5 dB sweep a note). Now half closed with ENV -> FILTER off, and
   swept by ENV 2: 16 dB a note, as bright at its peak as X0X303's SQR ACID.
 - MORPH LEAD: the darkest lead and slow to speak. A BRIGHT oscillator beside it, a faster morph, ENV 2 on B's position: 723 Hz (from 561), speaks in 60 ms.

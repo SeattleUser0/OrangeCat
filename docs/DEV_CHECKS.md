@@ -33,6 +33,19 @@ tools/suite_lock.sh --build <build or single test>
 `~/.profile` exports `FM1_TOOLS`, `JIELI_TOOLCHAIN` and `AC79_SDK` for the layout of BUILDING.md's "Building on a Linux PC", and
 `build.sh` defaults to the same layout, so a login shell needs none of them.
 
+## Where work goes on the NUC (the owner's rule, December 25, 2026)
+
+The home folder holds `~/OrangeCat` and one work folder beside it, `~/OrangeCat-work`. No session creates another Orange Cat folder in `~`.
+
+1. **Worktrees and scratch clones go under `~/OrangeCat-work/worktrees/<name>`**: `git -C ~/OrangeCat worktree add ~/OrangeCat-work/worktrees/<name> <branch>`.
+   The pinned suite worktree goes there too.
+2. **Remove one when its branch is merged or abandoned**, by the session that made it: push anything unpushed first (an abandoned branch as
+   `archive/<name>`), then `git worktree remove`, and `git worktree prune`. A round is not finished while its worktrees are still there.
+3. `~/OrangeCat-work/tmp` is TMPDIR (`~/.profile`): scratch only, emptied without notice between rounds. Anything a doc cites or a later round
+   needs does not stay there. `~/OrangeCat-work/audition` holds the owner's auditions, `~/OrangeCat-work/old` what waits for the owner's decision.
+4. The old `~/oc-*` folders were removed that day. A `~/oc-<name>` worktree named in an older note is gone; its branch is on origin, and what was
+   unpushed or uncommitted in it is `archive/oc-<name>`.
+
 ## Tests on the unit: unattended (the owner's rule, November 21, 2026; SPEC.md 13.1)
 
 **The soak windows (the owner, November 23, 2026; Pacific):** 07:00-09:15, 13:00-15:15, 21:00-23:15 and 23:30-01:45. No other suite, build, flash or browser on the NUC while a soak runs (the marker `/tmp/oc-soak-running` says when one does); a soak that sees outside load mid-run is INVALID and is redone in the next free window. Q1's design blocks by day: a replicate's four cells run in one day's four windows (the 23:30 window counts toward the day it starts).

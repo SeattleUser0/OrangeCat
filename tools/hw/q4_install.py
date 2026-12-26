@@ -826,7 +826,7 @@ def main():
     ap.add_argument("--answers", default=ANSWERS, help="the page's questions answered by rule (default tools/hw/q4_answers_example.json); an unmatched one stops the run")
     ap.add_argument("--confirm", action="append", choices=("WIPE", "STOCK", "INSTALL", "SEED"), help="the word that stands for a typed confirmation, for this invocation (logged)")
     ap.add_argument("--host-renders", default=None, help="case a: the host's MACRO VA renders ({key}-0.15.0.wav and {key}-<fix>.wav, r32_render.c; "
-                    "default ~/oc-audition/macro-upgrade-2026-11-28): the owner's decision of November 28")
+                    "default ~/OrangeCat-work/audition/macro-upgrade-2026-11-28): the owner's decision of November 28")
     ap.add_argument("--from", dest="from_dir", help="a-judge: the OUT of a finished case a (its views, backups, renders); nothing is sent to a unit")
     ap.add_argument("--backup", help="b's wipes: a backup file already taken (it must read back); else one is taken first")
     A = ap.parse_args()

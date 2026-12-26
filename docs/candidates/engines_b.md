@@ -111,7 +111,7 @@ An OC_CANDIDATES build: `tools/hw/ci_step.py build --switch OC_CANDIDATES=1`.
 through the firmware's whole voice and mix path with a phrase for its role (a bass line of eighths, a legato lead line, a held pad of two chords, chord
 stabs for keys, a sixteenth arpeggio for plucks, a drum pattern; the role from browse.c's category letters), and measured: level (RMS over the active
 frames), peak, clipping, DC, spectral centroid, the share below 150 Hz, attack and decay of the first note, sustain. The scratch tools are in
-`~/oc-tmp/aud/` (preset_audition.c, aud_analyse.py, design.py, knobs.py). **The level targets** are the shipping engines' own medians by role
+`~/OrangeCat-work/old/aud/` (preset_audition.c, aud_analyse.py, design.py, knobs.py). **The level targets** are the shipping engines' own medians by role
 (dBFS RMS): bass -12, lead -13.5, pad -14.5, keys -16.5, pluck -15.5, texture -15, drum -13.5.
 
 **What the analysis found.** The shipping engines sit about -15 dBFS; **the four candidates sat 6 to 20 dB under them** (X0X303 -34, MIXTUR -30, BRASS
@@ -119,7 +119,7 @@ frames), peak, clipping, DC, spectral centroid, the share below 150 Hz, attack a
 outliers are MACRO LOW STRING (-25.2 dB) and HI-HAT (-25.3), SNARE (-20.2), CHORD STAB (-22.0), FOLD PLUCK (-20.5); the Prophet's quietest program is at
 -32.4. No preset of any engine clips.
 
-**Auditions: `~/oc-audition/engines-b-2026-11-21/`** (host renders, 16-bit stereo WAV): `modules/` the four modules' presets as they now are,
+**Auditions: `~/OrangeCat-work/audition/engines-b-2026-11-21/`** (host renders, 16-bit stereo WAV): `modules/` the four modules' presets as they now are,
 `shipping/` the shipping engines' starter picks, `proposals/` new presets proposed for shipping engines (not in the code: for the owner's ears first).
 
 ### The four modules (in the code, levelled)
@@ -219,7 +219,7 @@ build's built-in WHEEL render it alike; its test counts six). JAZZ PERC and ROCK
   installed after the stage's module. **Not tested on the page:** the give-way question with an engine ticked (the page test has no models master for it).
 - **Room**: Release 3's default set fills 21 of 21 sectors, so ticking any of the four asks what gives way: X0X303 3, SUPERSAW 1, BRASS 4, MIXTUR 2.
 
-## 11. The second audition (`~/oc-audition/engines-b-2026-11-21-round2/`, values in its values.tsv)
+## 11. The second audition (`~/OrangeCat-work/audition/engines-b-2026-11-21-round2/`, values in its values.tsv)
 
 **The nine maybes, what made each weaker than its kept neighbours, and the rework** (levels by the render analysis; the original values stay in the
 code until the owner chooses):
@@ -273,7 +273,7 @@ test-step environment, at 00072d9b: ALL HOST TESTS PASSED in 15,883 s.**
 ## 13. The owner's second audition, applied, and round 3 (November 23)
 
 **In the code (commit 5507b066), in his order:** bass, lead, keys, pad, pluck, texture, then the maybes. The values are the audition's
-(`~/oc-audition/engines-b-2026-11-21-round2/values.tsv`), and each of those presets renders byte for byte the file he heard (28 of 28, compared from the
+(`~/OrangeCat-work/audition/engines-b-2026-11-21-round2/values.tsv`), and each of those presets renders byte for byte the file he heard (28 of 28, compared from the
 preset index with no overrides). The golden lines moved only for presets whose values changed.
 
 | Engine | Presets (0 ..) | Maybes (after) | Cut |
@@ -297,7 +297,7 @@ Every round-2 sound was marked: none is left unmarked. The four kept next-batch 
 and op1r's VOL (the volume tilt, P_E3) does nothing here because the stand-in's X is 0. P_E3 is now the glue's LEVL; op1_glue.h reads the slot the module
 names (OP1G_LEVEL_SLOT: 7 for the others, 3 for AETHER). The four presets hold 64 there and render byte for byte as before.
 
-**Round 3** (`~/oc-audition/round3-2026-11-23/`, stereo, with its README): FM LEAD, AETHER and SIREN reworked once, beside WAVE's four (wave_engine.md 5).
+**Round 3** (`~/OrangeCat-work/audition/round3-2026-11-23/`, stereo, with its README): FM LEAD, AETHER and SIREN reworked once, beside WAVE's four (wave_engine.md 5).
 The code keeps the values he heard until he picks. FM LEAD: feedback 46 (from 50) and index 80 (from 70), so less buzz (782 Hz, from 2,582) but still bright.
 AETHER: timbre 120 and LEVL 82, apart from THEREMIN (which it rendered almost exactly like) and at the leads' level. **SIREN is a fixed tone as a factory
 preset:** it needs TILT to move, and a factory preset (preset_t) cannot route the track's LFO to E8. Round 3 renders it with that route (a user preset can

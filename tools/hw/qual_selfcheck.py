@@ -1965,7 +1965,7 @@ def q4a_hidden_checks(Q4, UO, EM):
         attempt("q4a hidden: the q4c files (read only): objects 3 and 5 and the version 2 phrases are hidden by 0.15.0, equal to the pre-a1 backup; "
                 "the upgrade's stored diff has no unexplained range",
                 lambda: sorted(h["slots"]) == ["2", "4"] and {"2", "9", "21", "22"} <= set(h["phrases"]) and r["ok"] and not h["refused"])
-        host = os.path.expanduser("~/oc-audition/macro-upgrade-2026-11-28")
+        host = os.path.expanduser("~/OrangeCat-work/audition/macro-upgrade-2026-11-28")
         if os.path.isdir(host):
             attempt("q4a nov28: the q4c case a judged again (a-judge, no unit) with the owner's decisions of November 28 (U71's envelope 0.6 dB against "
                     "the host's 0.557, within its repeats' 0.5): KEPT", lambda: _a_judge(Q4, Q4C, "Q4-1-a", host) == 0)

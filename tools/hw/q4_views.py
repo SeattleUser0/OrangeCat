@@ -661,7 +661,7 @@ CLAMP_SRC = ("the owner's decision of November 28: the read view clamps a former
              "range; params.c:223 MODE 64..127; v0.15.0 core.h:269 ids 45..48 reserved, stored 0); the stored library record byte for byte the same")
 VA_SRC = ("the owner's decision of November 28: MACRO VA starts the same way every time (9fc31036; CHANGES.md Release 3): the unit's change across the "
           "upgrade matches the host's (the render with the fix minus the 0.15.0 render, r32_render.c) within the object's tolerance plus the capture chain's")
-HOST_RENDERS = os.path.expanduser("~/oc-audition/macro-upgrade-2026-11-28")
+HOST_RENDERS = os.path.expanduser("~/OrangeCat-work/audition/macro-upgrade-2026-11-28")
 CHAIN = {"level_db": 0.2, "spectral_db": 1.2, "envelope_db": 0.0}   # (TOL_FLOOR level; capture.py TOL_DB: the AUDIO4c against a digital render;
                                                           #  the envelope within the repeats' tolerance alone: the owner, November 28)
 
